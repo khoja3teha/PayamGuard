@@ -1,0 +1,38 @@
+package ir.payamguard.sms.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+
+@Database(
+    entities = [
+        FilterRuleEntity::class,
+        QuarantinedMessageEntity::class,
+        ContactPreferenceEntity::class
+    ],
+    version = 2,
+    exportSchema = false
+)
+abstract class PayamGuardDatabase : RoomDatabase() {
+    abstract fun filterRuleDao(): FilterRuleDao
+    abstract fun quarantinedMessageDao(): QuarantinedMessageDao
+    abstract fun contactPreferenceDao(): ContactPreferenceDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: PayamGuardDatabase? = null
+
+        fun getInstance(context: Context): PayamGuardDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    PayamGuardDatabase::class.java,
+                    "payamguard.db"
+                ).fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it }
+            }
+        }
+    }
+}
