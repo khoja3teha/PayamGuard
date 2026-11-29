@@ -9,18 +9,18 @@ data class AppSettings(
     val blockAdPrefixes: Boolean = true,
     val language: String = "fa",
     val themeMode: String = "DARK",          // "DARK", "AMOLED", "LIGHT", "SYSTEM"
-    val accentColor: String = "PEACH",         // "PEACH", "EMERALD", "OCEAN", "VIOLET", "AMBER", "ROSE"
+    val accentColor: String = "PEACH",       // "PEACH", "EMERALD", "OCEAN", "VIOLET", "AMBER", "ROSE"
     val fontFamily: String = "DEFAULT",
     val fontScale: Float = 1.0f,
     val iconSizeDp: Float = 24f,
-    val bubbleCornerDp: Float = 18f,
-    val showInboxCardBorder: Boolean = true, // گزینه حذف کادر پیام در صفحه اصلی
+    val bubbleCornerDp: Float = 20f,
+    val showInboxCardBorder: Boolean = false,// پیش‌فرض بدون کادر و یکپارچه (مدرن)
     val customAppTitle: String = "",
     // تاریخ شمسی / میلادی و کالیبراسیون
     val calendarType: String = "JALALI",     // "JALALI", "GREGORIAN"
-    val jalaliDayOffset: Int = 0,           // کالیبراسیون روز تاریخ شمسی (-3 .. +3)
-    // پس‌زمینه و رنگ بالن گفتگو
-    val chatBgMode: String = "DEFAULT",      // "DEFAULT", "PLAIN", "CUSTOM_IMAGE"
+    val jalaliDayOffset: Int = 0,
+    // پس‌زمینه پترن‌دار / عکس و رنگ بالن گفتگو
+    val chatBgMode: String = "GEOMETRIC",    // "NONE", "GEOMETRIC", "DOODLE", "AURORA", "TOPO", "GRID", "CUSTOM_IMAGE"
     val customChatBgUri: String = "",
     val sentBubbleColor: String = "PEACH",   // "PEACH", "EMERALD", "OCEAN", "VIOLET", "ROSE"
     val receivedBubbleColor: String = "DARK_SURFACE", // "DARK_SURFACE", "SLATE", "WARM_GRAY"
@@ -33,15 +33,15 @@ data class AppSettings(
     val notifFilterMode: String = "ALL",     // "ALL", "BANK_ONLY", "SELECTED_CONTACTS", "NONE"
     val bubblesMode: String = "SELECTED",    // "ALL", "SELECTED", "NONE"
     // ژست‌های حرکتی، آرشیو و پیش‌نمایش لینک
-    val swipeRightAction: String = "ARCHIVE",// "ARCHIVE", "PIN", "BLOCK", "MARK_READ", "NONE"
-    val swipeLeftAction: String = "BLOCK",   // "ARCHIVE", "PIN", "BLOCK", "MARK_READ", "NONE"
-    val archiveOnTopPull: Boolean = true,    // نمایش پوشه آرشیو با کشیدن لیست به پایین
+    val swipeRightAction: String = "ARCHIVE",
+    val swipeLeftAction: String = "BLOCK",
+    val archiveOnTopPull: Boolean = true,
     val safeLinkPreviewEnabled: Boolean = true,
     val inboxPrivacyBlurPreview: Boolean = false
 )
 
 class SettingsPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("payamguard_prefs_v4", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("payamguard_prefs_v5", Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
         smartFilterEnabled = prefs.getBoolean("smart_filter", true),
@@ -54,12 +54,12 @@ class SettingsPrefs(context: Context) {
         fontFamily = prefs.getString("font_family", "DEFAULT") ?: "DEFAULT",
         fontScale = prefs.getFloat("font_scale", 1.0f),
         iconSizeDp = prefs.getFloat("icon_size_dp", 24f),
-        bubbleCornerDp = prefs.getFloat("bubble_corner_dp", 18f),
-        showInboxCardBorder = prefs.getBoolean("show_inbox_card", true),
+        bubbleCornerDp = prefs.getFloat("bubble_corner_dp", 20f),
+        showInboxCardBorder = prefs.getBoolean("show_inbox_card", false),
         customAppTitle = prefs.getString("custom_app_title", "") ?: "",
         calendarType = prefs.getString("calendar_type", "JALALI") ?: "JALALI",
         jalaliDayOffset = prefs.getInt("jalali_offset", 0),
-        chatBgMode = prefs.getString("chat_bg_mode", "DEFAULT") ?: "DEFAULT",
+        chatBgMode = prefs.getString("chat_bg_mode", "GEOMETRIC") ?: "GEOMETRIC",
         customChatBgUri = prefs.getString("custom_chat_bg_uri", "") ?: "",
         sentBubbleColor = prefs.getString("sent_bubble_color", "PEACH") ?: "PEACH",
         receivedBubbleColor = prefs.getString("received_bubble_color", "DARK_SURFACE") ?: "DARK_SURFACE",
