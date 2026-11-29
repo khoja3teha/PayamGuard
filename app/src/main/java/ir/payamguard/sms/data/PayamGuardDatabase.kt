@@ -9,15 +9,17 @@ import androidx.room.RoomDatabase
     entities = [
         FilterRuleEntity::class,
         QuarantinedMessageEntity::class,
-        ContactPreferenceEntity::class
+        ContactPreferenceEntity::class,
+        StarredMessageEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PayamGuardDatabase : RoomDatabase() {
     abstract fun filterRuleDao(): FilterRuleDao
     abstract fun quarantinedMessageDao(): QuarantinedMessageDao
     abstract fun contactPreferenceDao(): ContactPreferenceDao
+    abstract fun starredMessageDao(): StarredMessageDao
 
     companion object {
         @Volatile

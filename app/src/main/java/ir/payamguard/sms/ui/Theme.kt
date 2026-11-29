@@ -17,11 +17,27 @@ import ir.payamguard.sms.data.AppSettings
 val LocalIconSize = compositionLocalOf<Dp> { 24.dp }
 
 private fun accentPalette(accent: String): Triple<Color, Color, Color> = when (accent) {
-    "OCEAN" -> Triple(Color(0xFF0EA5E9), Color(0xFF0C4A6E), Color(0xFFE0F2FE))
-    "VIOLET" -> Triple(Color(0xFFA855F7), Color(0xFF581C87), Color(0xFFF3E8FF))
-    "AMBER" -> Triple(Color(0xFFF59E0B), Color(0xFF78350F), Color(0xFFFEF3C7))
-    "ROSE" -> Triple(Color(0xFFF43F5E), Color(0xFF881337), Color(0xFFFFE4E6))
-    else -> Triple(Color(0xFF10B981), Color(0xFF064E3B), Color(0xFFD1FAE5))
+    "PEACH" -> Triple(Color(0xFFF5B895), Color(0xFF5C3A28), Color(0xFFFFEFE5))
+    "OCEAN" -> Triple(Color(0xFF38BDF8), Color(0xFF0C4A6E), Color(0xFFE0F2FE))
+    "VIOLET" -> Triple(Color(0xFFC084FC), Color(0xFF581C87), Color(0xFFF3E8FF))
+    "AMBER" -> Triple(Color(0xFFFBBF24), Color(0xFF78350F), Color(0xFFFEF3C7))
+    "ROSE" -> Triple(Color(0xFFFB7185), Color(0xFF881337), Color(0xFFFFE4E6))
+    else -> Triple(Color(0xFF34D399), Color(0xFF064E3B), Color(0xFFD1FAE5))
+}
+
+fun resolveSentBubbleColor(key: String, fallbackPrimary: Color): Color = when (key) {
+    "PEACH" -> Color(0xFFF5B895)
+    "EMERALD" -> Color(0xFF34D399)
+    "OCEAN" -> Color(0xFF38BDF8)
+    "VIOLET" -> Color(0xFFC084FC)
+    "ROSE" -> Color(0xFFFB7185)
+    else -> fallbackPrimary
+}
+
+fun resolveReceivedBubbleColor(key: String, isDark: Boolean): Color = when (key) {
+    "SLATE" -> if (isDark) Color(0xFF27303F) else Color(0xFFE2E8F0)
+    "WARM_GRAY" -> if (isDark) Color(0xFF2B2623) else Color(0xFFEDE8E4)
+    else -> if (isDark) Color(0xFF211D1B) else Color(0xFFF1F5F9)
 }
 
 private fun resolveFontFamily(name: String): FontFamily = when (name) {
@@ -61,13 +77,13 @@ fun PayamGuardTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val colorScheme = if (isDark) {
         darkColorScheme(
             primary = primary,
-            onPrimary = Color(0xFF041C1A),
+            onPrimary = Color(0xFF1C1410),
             primaryContainer = darkContainer,
             onPrimaryContainer = lightContainer,
             secondary = Color(0xFF38BDF8),
-            background = if (isAmoled) Color.Black else Color(0xFF0B1426),
-            surface = if (isAmoled) Color(0xFF0B0F17) else Color(0xFF162238),
-            surfaceVariant = if (isAmoled) Color(0xFF171E2C) else Color(0xFF283752),
+            background = if (isAmoled) Color.Black else Color(0xFF13110F),
+            surface = if (isAmoled) Color(0xFF0A0A0A) else Color(0xFF1C1917),
+            surfaceVariant = if (isAmoled) Color(0xFF18181B) else Color(0xFF2D2724),
             onBackground = Color(0xFFF8FAFC),
             onSurface = Color(0xFFF8FAFC),
             error = Color(0xFFF87171)
@@ -75,7 +91,7 @@ fun PayamGuardTheme(settings: AppSettings, content: @Composable () -> Unit) {
     } else {
         lightColorScheme(
             primary = primary,
-            onPrimary = Color.White,
+            onPrimary = Color(0xFF1E293B),
             primaryContainer = lightContainer,
             onPrimaryContainer = darkContainer,
             secondary = Color(0xFF0284C7),

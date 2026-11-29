@@ -42,9 +42,7 @@ class BubbleActivity : ComponentActivity() {
                     ConversationScreen(
                         address = address,
                         displayName = name,
-                        isPinned = pref?.isPinned == true,
-                        isBubbleEnabled = pref?.bubbleEnabled == true,
-                        isMuted = pref?.isMuted == true,
+                        pref = pref,
                         viewModel = viewModel,
                         strings = strings,
                         onBack = { finish() }

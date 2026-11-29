@@ -26,5 +26,17 @@ data class ContactPreferenceEntity(
     @PrimaryKey val normalizedAddress: String,
     val isPinned: Boolean = false,
     val bubbleEnabled: Boolean = false,
-    val isMuted: Boolean = false
+    val isMuted: Boolean = false,
+    val isArchived: Boolean = false,
+    val notifOnlyMode: Boolean = false, // اگر در لیست نوتیفیکیشن انتخابی باشد
+    val chatBubbleColor: String = "DEFAULT", // "DEFAULT", "PEACH", "EMERALD", "OCEAN", "VIOLET"
+    val groupMembers: String = "" // لیست شماره‌های اضافه‌شده برای ارسال گروهی (جداشده با کاما)
+)
+
+@Entity(tableName = "starred_messages")
+data class StarredMessageEntity(
+    @PrimaryKey val messageKey: String,
+    val address: String,
+    val body: String,
+    val timestamp: Long
 )

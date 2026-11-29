@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Telephony
 import android.telephony.SmsManager
@@ -28,12 +29,14 @@ data class ConversationSummary(
     val address: String,
     val normalizedAddress: String,
     val displayName: String,
+    val avatarBitmap: Bitmap?,
     val lastMessage: String,
     val timestamp: Long,
     val unreadCount: Int,
     val isPinned: Boolean,
     val bubbleEnabled: Boolean,
-    val isMuted: Boolean
+    val isMuted: Boolean,
+    val isArchived: Boolean
 )
 
 object DeviceSmsHelper {
@@ -65,11 +68,13 @@ object DeviceSmsHelper {
     fun loadConversations(
         context: Context,
         blockedSenders: Set<String>,
-        contactPrefs: Map<String, ContactPreferenceEntity>
+        contactPrefs: Map<String, ContactPreferenceEntity>,
+        archivedOnly: Boolean
     ): List<ConversationSummary> {
         if (!hasReadSmsPermission(context)) return emptyList()
         val map = linkedMapOf<String, MutableList<SmsItem>>()
-        val contactCache = hashMapOf<String, String?>()
+        val contactNameCache = hashMapOf<String, String?>()
+        val contactPhotoCache = hashMapOf<String, Bitmap?>()
 
         try {
             val projection = arrayOf(
@@ -97,7 +102,7 @@ object DeviceSmsHelper {
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
 
                 var count = 0
-                while (c.moveToNext() && count < 800) {
+                while (c.moveToNext() && count < 1000) {
                     val addr = c.getString(addrIdx) ?: "ناشناس"
                     val norm = SpamFilterEngine.normalizePhone(addr)
                     if (blockedSenders.any { norm.equals(it, true) || norm.startsWith(it, true) }) {
@@ -121,21 +126,30 @@ object DeviceSmsHelper {
 
         return map.entries.mapNotNull { (norm, list) ->
             val latest = list.firstOrNull() ?: return@mapNotNull null
-            val name = contactCache.getOrPut(latest.address) {
+            val pref = contactPrefs[norm]
+            val isArch = pref?.isArchived == true
+            if (isArch != archivedOnly) return@mapNotNull null
+
+            val name = contactNameCache.getOrPut(latest.address) {
                 DeviceContactsHelper.lookupContactName(context, latest.address)
             } ?: latest.address
-            val pref = contactPrefs[norm]
+            val photo = contactPhotoCache.getOrPut(latest.address) {
+                DeviceContactsHelper.lookupContactPhoto(context, latest.address)
+            }
+
             ConversationSummary(
                 threadId = latest.threadId,
                 address = latest.address,
                 normalizedAddress = norm,
                 displayName = name,
+                avatarBitmap = photo,
                 lastMessage = latest.body,
                 timestamp = latest.date,
                 unreadCount = list.count { !it.read && it.type == Telephony.Sms.MESSAGE_TYPE_INBOX },
                 isPinned = pref?.isPinned == true,
                 bubbleEnabled = pref?.bubbleEnabled == true,
-                isMuted = pref?.isMuted == true
+                isMuted = pref?.isMuted == true,
+                isArchived = isArch
             )
         }.sortedWith(
             compareByDescending<ConversationSummary> { it.isPinned }
@@ -195,6 +209,32 @@ object DeviceSmsHelper {
         return result
     }
 
+    fun deleteMessageById(context: Context, messageId: Long): Boolean {
+        if (!isDefaultSmsApp(context) || messageId <= 0) return false
+        return try {
+            context.contentResolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms._ID} = ?",
+                arrayOf(messageId.toString())
+            ) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun deleteThreadById(context: Context, threadId: Long): Boolean {
+        if (!isDefaultSmsApp(context) || threadId <= 0) return false
+        return try {
+            context.contentResolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms.THREAD_ID} = ?",
+                arrayOf(threadId.toString())
+            ) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun markThreadAsRead(context: Context, threadId: Long) {
         if (!isDefaultSmsApp(context) || threadId <= 0) return
         try {
@@ -207,6 +247,23 @@ object DeviceSmsHelper {
                 values,
                 "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0",
                 arrayOf(threadId.toString())
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    fun markAllThreadsAsRead(context: Context) {
+        if (!isDefaultSmsApp(context)) return
+        try {
+            val values = ContentValues().apply {
+                put(Telephony.Sms.READ, 1)
+                put(Telephony.Sms.SEEN, 1)
+            }
+            context.contentResolver.update(
+                Telephony.Sms.CONTENT_URI,
+                values,
+                "${Telephony.Sms.READ} = 0",
+                null
             )
         } catch (_: Exception) {
         }

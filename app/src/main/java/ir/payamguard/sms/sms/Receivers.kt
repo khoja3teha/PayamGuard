@@ -64,8 +64,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         displayName = contactName ?: address,
                         body = body,
                         settings = settings,
-                        contactBubbleEnabled = contactPref?.bubbleEnabled == true,
-                        contactMuted = contactPref?.isMuted == true
+                        pref = contactPref
                     )
                 }
             } finally {

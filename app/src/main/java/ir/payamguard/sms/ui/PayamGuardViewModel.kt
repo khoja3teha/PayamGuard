@@ -9,6 +9,7 @@ import ir.payamguard.sms.data.FilterRuleEntity
 import ir.payamguard.sms.data.PayamGuardDatabase
 import ir.payamguard.sms.data.QuarantinedMessageEntity
 import ir.payamguard.sms.data.SettingsPrefs
+import ir.payamguard.sms.data.StarredMessageEntity
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.DeviceSmsHelper
@@ -27,6 +28,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val ruleDao = db.filterRuleDao()
     private val quarantineDao = db.quarantinedMessageDao()
     private val contactPrefDao = db.contactPreferenceDao()
+    private val starredDao = db.starredMessageDao()
     private val settingsPrefs = SettingsPrefs(context)
 
     val rules: StateFlow<List<FilterRuleEntity>> = ruleDao.observeAll()
@@ -38,8 +40,14 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     val contactPrefs: StateFlow<List<ContactPreferenceEntity>> = contactPrefDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val starredMessages: StateFlow<List<StarredMessageEntity>> = starredDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _conversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
     val conversations: StateFlow<List<ConversationSummary>> = _conversations.asStateFlow()
+
+    private val _archivedConversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
+    val archivedConversations: StateFlow<List<ConversationSummary>> = _archivedConversations.asStateFlow()
 
     private val _activeMessages = MutableStateFlow<List<SmsItem>>(emptyList())
     val activeMessages: StateFlow<List<SmsItem>> = _activeMessages.asStateFlow()
@@ -59,19 +67,30 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 .map { SpamFilterEngine.normalizePhone(it.pattern) }
                 .toSet()
             val prefMap = contactPrefDao.getAll().associateBy { it.normalizedAddress }
-            _conversations.value = DeviceSmsHelper.loadConversations(context, blocked, prefMap)
+            _conversations.value = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = false)
+            _archivedConversations.value = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = true)
         }
     }
 
-    fun loadConversation(address: String) {
+    fun loadConversation(address: String, threadIdToMarkRead: Long = -1L) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (threadIdToMarkRead > 0) {
+                DeviceSmsHelper.markThreadAsRead(context, threadIdToMarkRead)
+            }
             _activeMessages.value = DeviceSmsHelper.loadMessagesForAddress(context, address)
+            refreshAll()
         }
     }
 
-    fun sendSms(address: String, text: String, onDone: (Boolean) -> Unit = {}) {
+    fun sendSms(address: String, text: String, extraRecipientsCsv: String = "", onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             val ok = DeviceSmsHelper.sendSms(context, address, text)
+            val extras = extraRecipientsCsv.split(",", "،", ";")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            for (extra in extras) {
+                DeviceSmsHelper.sendSms(context, extra, text)
+            }
             if (ok) {
                 _activeMessages.value = DeviceSmsHelper.loadMessagesForAddress(context, address)
                 refreshAll()
@@ -80,9 +99,55 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun deleteMessage(address: String, messageId: Long, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = DeviceSmsHelper.deleteMessageById(context, messageId)
+            if (ok) {
+                _activeMessages.value = DeviceSmsHelper.loadMessagesForAddress(context, address)
+                refreshAll()
+            }
+            launch(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    fun deleteThread(threadId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            DeviceSmsHelper.deleteThreadById(context, threadId)
+            refreshAll()
+        }
+    }
+
+    fun toggleStarMessage(address: String, msg: SmsItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val key = "${SpamFilterEngine.normalizePhone(address)}_${msg.id}_${msg.date}"
+            val exists = starredDao.getAll().any { it.messageKey == key }
+            if (exists) {
+                starredDao.deleteByKey(key)
+            } else {
+                starredDao.upsert(StarredMessageEntity(key, address, msg.body, msg.date))
+            }
+        }
+    }
+
     fun markThreadRead(threadId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             DeviceSmsHelper.markThreadAsRead(context, threadId)
+            refreshAll()
+        }
+    }
+
+    fun markAllRead() {
+        viewModelScope.launch(Dispatchers.IO) {
+            DeviceSmsHelper.markAllThreadsAsRead(context)
+            refreshAll()
+        }
+    }
+
+    fun setArchived(address: String, archived: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val norm = SpamFilterEngine.normalizePhone(address)
+            val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+            contactPrefDao.upsert(current.copy(isArchived = archived))
             refreshAll()
         }
     }
@@ -115,6 +180,32 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             contactPrefDao.upsert(current.copy(isMuted = newVal))
             refreshAll()
             launch(Dispatchers.Main) { onResult(newVal) }
+        }
+    }
+
+    fun toggleContactNotifOnly(address: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val norm = SpamFilterEngine.normalizePhone(address)
+            val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+            val newVal = !current.notifOnlyMode
+            contactPrefDao.upsert(current.copy(notifOnlyMode = newVal))
+            launch(Dispatchers.Main) { onResult(newVal) }
+        }
+    }
+
+    fun updateContactBubbleColor(address: String, colorKey: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val norm = SpamFilterEngine.normalizePhone(address)
+            val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+            contactPrefDao.upsert(current.copy(chatBubbleColor = colorKey))
+        }
+    }
+
+    fun updateGroupMembers(address: String, membersCsv: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val norm = SpamFilterEngine.normalizePhone(address)
+            val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+            contactPrefDao.upsert(current.copy(groupMembers = membersCsv.trim()))
         }
     }
 

@@ -1,6 +1,0 @@
-<resources>
-    <style name="Theme.PayamGuard" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#13110F</item>
-        <item name="android:navigationBarColor">#13110F</item>
-    </style>
-</resources>

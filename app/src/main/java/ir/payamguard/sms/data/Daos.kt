@@ -54,3 +54,18 @@ interface ContactPreferenceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(pref: ContactPreferenceEntity)
 }
+
+@Dao
+interface StarredMessageDao {
+    @Query("SELECT * FROM starred_messages ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<StarredMessageEntity>>
+
+    @Query("SELECT * FROM starred_messages")
+    suspend fun getAll(): List<StarredMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: StarredMessageEntity)
+
+    @Query("DELETE FROM starred_messages WHERE messageKey = :key")
+    suspend fun deleteByKey(key: String)
+}

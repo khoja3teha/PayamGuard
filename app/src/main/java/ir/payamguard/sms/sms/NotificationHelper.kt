@@ -20,10 +20,11 @@ import ir.payamguard.sms.BubbleActivity
 import ir.payamguard.sms.MainActivity
 import ir.payamguard.sms.R
 import ir.payamguard.sms.data.AppSettings
+import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.domain.OtpExtractor
 
 object NotificationHelper {
-    const val CHANNEL_ID = "payamguard_sms_channel_v3"
+    const val CHANNEL_ID = "payamguard_sms_channel_v4"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -58,16 +59,30 @@ object NotificationHelper {
         context.startActivity(intent)
     }
 
+    fun shouldShowNotification(
+        body: String,
+        settings: AppSettings,
+        pref: ContactPreferenceEntity?
+    ): Boolean {
+        if (!settings.notificationsEnabled) return false
+        if (pref?.isMuted == true) return false
+        return when (settings.notifFilterMode) {
+            "NONE" -> false
+            "BANK_ONLY" -> OtpExtractor.isBankOrOtpMessage(body) || pref?.notifOnlyMode == true
+            "SELECTED_CONTACTS" -> pref?.notifOnlyMode == true
+            else -> true
+        }
+    }
+
     fun showIncomingSmsNotification(
         context: Context,
         sender: String,
         displayName: String,
         body: String,
         settings: AppSettings,
-        contactBubbleEnabled: Boolean,
-        contactMuted: Boolean
+        pref: ContactPreferenceEntity?
     ) {
-        if (!settings.notificationsEnabled || contactMuted) return
+        if (!shouldShowNotification(body, settings, pref)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
@@ -104,7 +119,7 @@ object NotificationHelper {
 
         val shouldBubble = when (settings.bubblesMode) {
             "ALL" -> true
-            "SELECTED" -> contactBubbleEnabled
+            "SELECTED" -> pref?.bubbleEnabled == true
             else -> false
         }
 
