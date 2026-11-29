@@ -1,0 +1,1946 @@
+package ir.payamguard.sms.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.Telephony
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import ir.payamguard.sms.data.FilterRuleEntity
+import ir.payamguard.sms.data.QuarantinedMessageEntity
+import ir.payamguard.sms.domain.CalibratedDateFormatter
+import ir.payamguard.sms.domain.LinkParser
+import ir.payamguard.sms.domain.OtpExtractor
+import ir.payamguard.sms.domain.SpamFilterEngine
+import ir.payamguard.sms.sms.ConversationSummary
+import ir.payamguard.sms.sms.NotificationHelper
+import ir.payamguard.sms.sms.SmsItem
+import kotlin.math.roundToInt
+
+private enum class HomeSubView {
+    LIST, ARCHIVE, QUARANTINE, RULES, SETTINGS
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PayamGuardApp(
+    viewModel: PayamGuardViewModel,
+    initialAddress: String? = null,
+    initialName: String? = null,
+    onRequestDefaultSms: () -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val isDefaultSms by viewModel.isDefaultSms.collectAsState()
+    val conversations by viewModel.conversations.collectAsState()
+    val archivedConversations by viewModel.archivedConversations.collectAsState()
+    val quarantined by viewModel.quarantined.collectAsState()
+    val rules by viewModel.rules.collectAsState()
+    val contactPrefs by viewModel.contactPrefs.collectAsState()
+
+    val strings = remember(settings.language) { stringsFor(settings.language) }
+    val layoutDir = if (settings.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
+    val appTitle = settings.customAppTitle.ifBlank { strings.defaultAppName }
+
+    var subView by remember { mutableStateOf(HomeSubView.LIST) }
+    var activeAddress by remember { mutableStateOf(initialAddress) }
+    var activeDisplayName by remember { mutableStateOf(initialName ?: initialAddress ?: "") }
+    var draftForwardText by remember { mutableStateOf("") }
+    var showNewMessageDialog by remember { mutableStateOf(false) }
+
+    // Search & multi-selection states
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val selectedAddresses = remember { mutableStateListOf<String>() }
+    val isSelectionMode = selectedAddresses.isNotEmpty()
+
+    LaunchedEffect(initialAddress) {
+        if (initialAddress != null) viewModel.loadConversation(initialAddress)
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+        PayamGuardTheme(settings = settings) {
+            val iconSize = LocalIconSize.current
+
+            if (activeAddress != null) {
+                BackHandler(enabled = true) {
+                    activeAddress = null
+                    viewModel.refreshAll()
+                }
+                val norm = SpamFilterEngine.normalizePhone(activeAddress!!)
+                val cPref = contactPrefs.firstOrNull { it.normalizedAddress == norm }
+                ConversationScreen(
+                    address = activeAddress!!,
+                    displayName = activeDisplayName,
+                    pref = cPref,
+                    initialDraftText = draftForwardText,
+                    onConsumeDraft = { draftForwardText = "" },
+                    viewModel = viewModel,
+                    strings = strings,
+                    onBack = {
+                        activeAddress = null
+                        viewModel.refreshAll()
+                    },
+                    onOpenContactForForward = { targetAddr, targetName, text ->
+                        draftForwardText = text
+                        activeAddress = targetAddr
+                        activeDisplayName = targetName
+                        viewModel.loadConversation(targetAddr)
+                    }
+                )
+            } else {
+                BackHandler(enabled = isSelectionMode || searchActive || subView != HomeSubView.LIST) {
+                    when {
+                        isSelectionMode -> selectedAddresses.clear()
+                        searchActive -> {
+                            searchActive = false
+                            searchQuery = ""
+                        }
+                        subView != HomeSubView.LIST -> subView = HomeSubView.LIST
+                    }
+                }
+
+                Scaffold(
+                    topBar = {
+                        when {
+                            isSelectionMode -> {
+                                TopAppBar(
+                                    title = { Text("${selectedAddresses.size}") },
+                                    navigationIcon = {
+                                        IconButton(onClick = { selectedAddresses.clear() }) {
+                                            Icon(Icons.Default.Close, strings.cancel, modifier = Modifier.size(iconSize))
+                                        }
+                                    },
+                                    actions = {
+                                        val inArchiveScreen = subView == HomeSubView.ARCHIVE
+                                        IconButton(onClick = {
+                                            val list = selectedAddresses.toList()
+                                            list.forEach { addr ->
+                                                viewModel.setArchived(addr, !inArchiveScreen)
+                                            }
+                                            selectedAddresses.clear()
+                                            Toast.makeText(
+                                                context,
+                                                if (inArchiveScreen) strings.unarchivedMsgToast else strings.archivedMsgToast,
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }) {
+                                            Icon(
+                                                if (inArchiveScreen) Icons.Default.Unarchive else Icons.Default.Archive,
+                                                contentDescription = if (inArchiveScreen) strings.unarchiveAction else strings.archiveAction,
+                                                modifier = Modifier.size(iconSize)
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            selectedAddresses.toList().forEach { viewModel.blockSender(it) }
+                                            selectedAddresses.clear()
+                                            Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Icon(Icons.Default.Block, strings.blockSender, modifier = Modifier.size(iconSize))
+                                        }
+                                        IconButton(onClick = {
+                                            val sourceList = if (inArchiveScreen) archivedConversations else conversations
+                                            selectedAddresses.toList().forEach { addr ->
+                                                sourceList.firstOrNull { it.address == addr }?.let {
+                                                    viewModel.deleteThread(it.threadId)
+                                                }
+                                            }
+                                            selectedAddresses.clear()
+                                        }) {
+                                            Icon(Icons.Default.Delete, strings.delete, modifier = Modifier.size(iconSize))
+                                        }
+                                    }
+                                )
+                            }
+                            searchActive -> {
+                                TopAppBar(
+                                    title = {
+                                        OutlinedTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            placeholder = { Text(strings.searchPlaceholder) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    navigationIcon = {
+                                        IconButton(onClick = {
+                                            searchActive = false
+                                            searchQuery = ""
+                                        }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.cancel, modifier = Modifier.size(iconSize))
+                                        }
+                                    },
+                                    actions = {
+                                        if (searchQuery.isNotBlank()) {
+                                            IconButton(onClick = {
+                                                viewModel.addRule("BLOCK_KEYWORD", searchQuery)
+                                                Toast.makeText(context, "${strings.blockKeyword}: $searchQuery", Toast.LENGTH_SHORT).show()
+                                            }) {
+                                                Icon(Icons.Default.Block, strings.blockKeyword, modifier = Modifier.size(iconSize))
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            subView != HomeSubView.LIST -> {
+                                val titleText = when (subView) {
+                                    HomeSubView.ARCHIVE -> strings.archiveFolderTitle
+                                    HomeSubView.QUARANTINE -> strings.tabQuarantine
+                                    HomeSubView.RULES -> strings.tabRules
+                                    HomeSubView.SETTINGS -> strings.tabSettings
+                                    HomeSubView.LIST -> appTitle
+                                }
+                                TopAppBar(
+                                    title = { Text(titleText, fontWeight = FontWeight.Bold) },
+                                    navigationIcon = {
+                                        IconButton(onClick = { subView = HomeSubView.LIST }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                                        }
+                                    },
+                                    actions = {
+                                        if (subView == HomeSubView.ARCHIVE && archivedConversations.isNotEmpty()) {
+                                            TextButton(onClick = {
+                                                selectedAddresses.clear()
+                                                selectedAddresses.addAll(archivedConversations.map { it.address })
+                                            }) {
+                                                Text(strings.selectAllAction)
+                                            }
+                                            TextButton(onClick = {
+                                                archivedConversations.forEach { viewModel.setArchived(it.address, false) }
+                                                Toast.makeText(context, strings.unarchivedMsgToast, Toast.LENGTH_SHORT).show()
+                                            }) {
+                                                Text(strings.unarchiveAction)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            else -> {
+                                var menuExpanded by remember { mutableStateOf(false) }
+                                TopAppBar(
+                                    title = { Text(appTitle, fontWeight = FontWeight.Bold) },
+                                    actions = {
+                                        IconButton(onClick = { searchActive = true }) {
+                                            Icon(Icons.Default.Search, strings.searchPlaceholder, modifier = Modifier.size(iconSize))
+                                        }
+                                        IconButton(onClick = { menuExpanded = true }) {
+                                            Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
+                                        }
+                                        DropdownMenu(
+                                            expanded = menuExpanded,
+                                            onDismissRequest = { menuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("${strings.archiveFolderTitle} (${archivedConversations.size})") },
+                                                leadingIcon = { Icon(Icons.Default.Archive, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    subView = HomeSubView.ARCHIVE
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("${strings.tabQuarantine} (${quarantined.size})") },
+                                                leadingIcon = { Icon(Icons.Default.Block, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    subView = HomeSubView.QUARANTINE
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(strings.tabRules) },
+                                                leadingIcon = { Icon(Icons.Default.Rule, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    subView = HomeSubView.RULES
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(strings.markAllReadAction) },
+                                                leadingIcon = { Icon(Icons.Default.MarkEmailRead, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    viewModel.markAllRead()
+                                                }
+                                            )
+                                            HorizontalDivider()
+                                            DropdownMenuItem(
+                                                text = { Text(strings.tabSettings) },
+                                                leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    subView = HomeSubView.SETTINGS
+                                                }
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    floatingActionButton = {
+                        if (subView == HomeSubView.LIST && !isSelectionMode) {
+                            FloatingActionButton(
+                                onClick = { showNewMessageDialog = true },
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Chat, null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(strings.newMessageTitle, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                ) { padding ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                    ) {
+                        if (!isDefaultSms && subView == HomeSubView.LIST) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            strings.notDefaultTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            strings.notDefaultSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Button(onClick = onRequestDefaultSms) { Text(strings.setNow) }
+                                }
+                            }
+                        }
+
+                        when (subView) {
+                            HomeSubView.LIST -> ConversationListScreen(
+                                conversations = conversations,
+                                archivedCount = archivedConversations.size,
+                                searchQuery = if (searchActive) searchQuery else "",
+                                selectedAddresses = selectedAddresses,
+                                viewModel = viewModel,
+                                strings = strings,
+                                onOpenArchiveFolder = { subView = HomeSubView.ARCHIVE },
+                                onOpenConversation = { conv ->
+                                    activeAddress = conv.address
+                                    activeDisplayName = conv.displayName
+                                    viewModel.loadConversation(conv.address, conv.threadId)
+                                },
+                                onRequestPermissions = onRequestPermissions
+                            )
+                            HomeSubView.ARCHIVE -> ConversationListScreen(
+                                conversations = archivedConversations,
+                                archivedCount = 0,
+                                searchQuery = "",
+                                selectedAddresses = selectedAddresses,
+                                viewModel = viewModel,
+                                strings = strings,
+                                isArchiveFolder = true,
+                                onOpenArchiveFolder = {},
+                                onOpenConversation = { conv ->
+                                    activeAddress = conv.address
+                                    activeDisplayName = conv.displayName
+                                    viewModel.loadConversation(conv.address, conv.threadId)
+                                },
+                                onRequestPermissions = onRequestPermissions
+                            )
+                            HomeSubView.QUARANTINE -> QuarantineScreen(
+                                items = quarantined,
+                                strings = strings,
+                                onRestore = { viewModel.restoreFromQuarantine(it) },
+                                onDelete = { viewModel.deleteQuarantined(it) },
+                                onClearAll = { viewModel.clearQuarantine() }
+                            )
+                            HomeSubView.RULES -> RulesScreen(
+                                rules = rules,
+                                strings = strings,
+                                onAdd = { type, pattern -> viewModel.addRule(type, pattern) },
+                                onDelete = { viewModel.deleteRule(it) }
+                            )
+                            HomeSubView.SETTINGS -> SettingsScreen(
+                                viewModel = viewModel,
+                                strings = strings,
+                                onRequestDefaultSms = onRequestDefaultSms
+                            )
+                        }
+                    }
+                }
+
+                if (showNewMessageDialog) {
+                    NewMessageDialog(
+                        strings = strings,
+                        onDismiss = { showNewMessageDialog = false },
+                        onSend = { num, msg ->
+                            viewModel.sendSms(num, msg)
+                            showNewMessageDialog = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ConversationListScreen(
+    conversations: List<ConversationSummary>,
+    archivedCount: Int,
+    searchQuery: String,
+    selectedAddresses: MutableList<String>,
+    viewModel: PayamGuardViewModel,
+    strings: AppStrings,
+    isArchiveFolder: Boolean = false,
+    onOpenArchiveFolder: () -> Unit,
+    onOpenConversation: (ConversationSummary) -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val iconSize = LocalIconSize.current
+    val listState = rememberLazyListState()
+
+    var archiveRevealed by remember { mutableStateOf(false) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+
+    val filtered = remember(conversations, searchQuery) {
+        if (searchQuery.isBlank()) conversations
+        else conversations.filter {
+            it.displayName.contains(searchQuery, ignoreCase = true) ||
+                it.address.contains(searchQuery, ignoreCase = true) ||
+                it.lastMessage.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    val isScrolledAway = remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 2 }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (filtered.isEmpty() && !(archiveRevealed && settings.archiveOnTopPull && !isArchiveFolder)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        if (isArchiveFolder) Icons.Default.Archive else Icons.Default.Inbox,
+                        null,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(if (isArchiveFolder) strings.archiveEmpty else strings.noMessages)
+                    if (!isArchiveFolder) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onRequestPermissions) { Text(strings.checkPermissions) }
+                    }
+                }
+            }
+            return@Box
+        }
+
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull) {
+                    if (!settings.archiveOnTopPull || isArchiveFolder) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val deltaY = event.changes.sumOf { it.position.y - it.previousPosition.y }.toFloat()
+                            if (listState.firstVisibleItemIndex == 0 && deltaY > 6f) {
+                                dragAccum += deltaY
+                                if (dragAccum > 65f) archiveRevealed = true
+                            } else if (deltaY < -10f) {
+                                dragAccum = 0f
+                            }
+                        }
+                    }
+                }
+        ) {
+            // پوشه آرشیو که با کشیدن لیست از بالا به پایین ظاهر می‌شود
+            if (!isArchiveFolder && settings.archiveOnTopPull && (archiveRevealed || archivedCount > 0)) {
+                item(key = "archive_top_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenArchiveFolder() }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Archive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(strings.archiveFolderTitle, fontWeight = FontWeight.Bold)
+                            Text("$archivedCount", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+            }
+
+            items(filtered, key = { it.normalizedAddress }) { item ->
+                val isSelected = selectedAddresses.contains(item.address)
+                val hasUnread = item.unreadCount > 0
+
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (selectedAddresses.isNotEmpty()) return@rememberSwipeToDismissBoxState false
+                        val action = when (value) {
+                            SwipeToDismissBoxValue.StartToEnd -> settings.swipeRightAction
+                            SwipeToDismissBoxValue.EndToStart -> settings.swipeLeftAction
+                            SwipeToDismissBoxValue.Settled -> "NONE"
+                        }
+                        when (action) {
+                            "ARCHIVE" -> {
+                                val nextArch = !item.isArchived
+                                viewModel.setArchived(item.address, nextArch)
+                                Toast.makeText(
+                                    context,
+                                    if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            "PIN" -> {
+                                viewModel.togglePin(item.address)
+                                Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                            }
+                            "BLOCK" -> {
+                                viewModel.blockSender(item.address)
+                                Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                            }
+                            "MARK_READ" -> viewModel.markThreadRead(item.threadId)
+                        }
+                        false
+                    }
+                )
+
+                SwipeToDismissBox(
+                    state = dismissState,
+                    enableDismissFromStartToEnd = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty(),
+                    enableDismissFromEndToStart = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty(),
+                    backgroundContent = {
+                        val dir = dismissState.dismissDirection
+                        val action = if (dir == SwipeToDismissBoxValue.StartToEnd) settings.swipeRightAction else settings.swipeLeftAction
+                        val bgColor = when (action) {
+                            "BLOCK" -> MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
+                            "ARCHIVE" -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                            "PIN" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            "MARK_READ" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                            else -> Color.Transparent
+                        }
+                        val actionIcon = when (action) {
+                            "BLOCK" -> Icons.Default.Block
+                            "ARCHIVE" -> Icons.Default.Archive
+                            "PIN" -> Icons.Default.PushPin
+                            "MARK_READ" -> Icons.Default.MarkEmailRead
+                            else -> null
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(bgColor)
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = if (dir == SwipeToDismissBoxValue.StartToEnd)
+                                Alignment.CenterStart else Alignment.CenterEnd
+                        ) {
+                            if (actionIcon != null) Icon(actionIcon, null, modifier = Modifier.size(iconSize))
+                        }
+                    }
+                ) {
+                    val rowContent: @Composable () -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    else Color.Transparent
+                                )
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selectedAddresses.isNotEmpty()) {
+                                            if (isSelected) selectedAddresses.remove(item.address)
+                                            else selectedAddresses.add(item.address)
+                                        } else {
+                                            onOpenConversation(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelected) selectedAddresses.add(item.address)
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // آواتار گرد مخاطب (عکس واقعی مخاطب یا آیکون پیش‌فرض / حرف اول)
+                            ContactAvatarCircle(
+                                displayName = item.displayName,
+                                avatarBitmap = item.avatarBitmap,
+                                isSelected = isSelected,
+                                size = 48.dp
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (item.isPinned) {
+                                            Icon(
+                                                Icons.Default.PushPin,
+                                                null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = item.displayName,
+                                            fontWeight = if (hasUnread) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = CalibratedDateFormatter.formatListTimestamp(
+                                            item.timestamp,
+                                            settings.calendarType,
+                                            settings.jalaliDayOffset,
+                                            settings.language
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (hasUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                    )
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (hasUnread) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            Text(
+                                                text = "${item.unreadCount}",
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (settings.showInboxCardBorder) {
+                        Surface(
+                            shape = RoundedCornerShape(settings.bubbleCornerDp.dp),
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.surfaceVariant),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) { rowContent() }
+                    } else {
+                        rowContent()
+                    }
+                }
+            }
+        }
+
+        // دکمه برگشت به بالای لیست هنگام اسکرول پایین
+        if (isScrolledAway.value) {
+            SmallFloatingActionButton(
+                onClick = { /* scroll reset */ },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, strings.jumpToTop)
+            }
+        }
+    }
+}
+
+@Composable
+fun ContactAvatarCircle(
+    displayName: String,
+    avatarBitmap: android.graphics.Bitmap?,
+    isSelected: Boolean = false,
+    size: androidx.compose.ui.unit.Dp = 48.dp
+) {
+    val palette = listOf(
+        Color(0xFF2E7D32), Color(0xFF0277BD), Color(0xFF6A1B9A),
+        Color(0xFFD84315), Color(0xFF00695C), Color(0xFFAD1457)
+    )
+    val bg = if (isSelected) MaterialTheme.colorScheme.primary
+    else palette[(displayName.hashCode() and 0x7FFFFFFF) % palette.size]
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isSelected -> {
+                Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(size * 0.55f))
+            }
+            avatarBitmap != null -> {
+                Image(
+                    bitmap = avatarBitmap.asImageBitmap(),
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                Icon(
+                    Icons.Default.Person,
+                    contentDescription = displayName,
+                    tint = Color.White,
+                    modifier = Modifier.size(size * 0.58f)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun ConversationScreen(
+    address: String,
+    displayName: String,
+    pref: ContactPreferenceEntity?,
+    initialDraftText: String = "",
+    onConsumeDraft: () -> Unit = {},
+    viewModel: PayamGuardViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onOpenContactForForward: (String, String, String) -> Unit = { _, _, _ -> }
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val messages by viewModel.activeMessages.collectAsState()
+    val conversations by viewModel.conversations.collectAsState()
+    val starred by viewModel.starredMessages.collectAsState()
+    val iconSize = LocalIconSize.current
+
+    var inputText by remember(initialDraftText) { mutableStateOf(initialDraftText) }
+    var topMenuExpanded by remember { mutableStateOf(false) }
+    var showContactSheet by remember { mutableStateOf(false) }
+    var showGroupMembersDialog by remember { mutableStateOf(false) }
+    var showChatThemeDialog by remember { mutableStateOf(false) }
+    var chatSearchQuery by remember { mutableStateOf("") }
+    var showChatSearchBar by remember { mutableStateOf(false) }
+
+    // Long-press message menu & detail modal states
+    var selectedMessageForMenu by remember { mutableStateOf<SmsItem?>(null) }
+    var detailMessage by remember { mutableStateOf<SmsItem?>(null) }
+    var forwardMessageText by remember { mutableStateOf<String?>(null) }
+    val multiSelectedMsgIds = remember { mutableStateListOf<Long>() }
+
+    val displayedMessages = remember(messages, chatSearchQuery) {
+        if (chatSearchQuery.isBlank()) messages
+        else messages.filter { it.body.contains(chatSearchQuery, ignoreCase = true) }
+    }
+
+    val listState = rememberLazyListState()
+    var scrolledToLatestOnce by remember(address) { mutableStateOf(false) }
+
+    LaunchedEffect(displayedMessages.size, address) {
+        if (displayedMessages.isNotEmpty() && !scrolledToLatestOnce) {
+            listState.scrollToItem(displayedMessages.lastIndex)
+            scrolledToLatestOnce = true
+        }
+    }
+
+    val showJumpToLatest by remember {
+        derivedStateOf {
+            displayedMessages.isNotEmpty() &&
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index != displayedMessages.lastIndex
+        }
+    }
+
+    val isDarkTheme = when (settings.themeMode) {
+        "LIGHT" -> false
+        "DARK", "AMOLED" -> true
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+
+    val effectiveSentColor = resolveSentBubbleColor(
+        if (pref?.chatBubbleColor != null && pref.chatBubbleColor != "DEFAULT") pref.chatBubbleColor
+        else settings.sentBubbleColor,
+        MaterialTheme.colorScheme.primary
+    )
+    val effectiveReceivedColor = resolveReceivedBubbleColor(settings.receivedBubbleColor, isDarkTheme)
+
+    val customBgBitmap = remember(settings.chatBgMode, settings.customChatBgUri) {
+        if (settings.chatBgMode == "CUSTOM_IMAGE" && settings.customChatBgUri.isNotBlank()) {
+            try {
+                context.contentResolver.openInputStream(Uri.parse(settings.customChatBgUri))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            } catch (_: Exception) { null }
+        } else null
+    }
+
+    Scaffold(
+        topBar = {
+            if (showChatSearchBar) {
+                TopAppBar(
+                    title = {
+                        OutlinedTextField(
+                            value = chatSearchQuery,
+                            onValueChange = { chatSearchQuery = it },
+                            placeholder = { Text(strings.searchPlaceholder) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            showChatSearchBar = false
+                            chatSearchQuery = ""
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                        }
+                    }
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showContactSheet = true }
+                        ) {
+                            ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 38.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                if (pref?.groupMembers?.isNotBlank() == true) {
+                                    Text(
+                                        "+ ${pref.groupMembers}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } catch (_: Exception) {}
+                        }) {
+                            Icon(Icons.Default.Call, strings.callAction, modifier = Modifier.size(iconSize))
+                        }
+                        IconButton(onClick = { topMenuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
+                        }
+                        DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(strings.addPeopleAction) },
+                                leadingIcon = { Icon(Icons.Default.GroupAdd, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    showGroupMembersDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.contactInfoAction) },
+                                leadingIcon = { Icon(Icons.Default.Info, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    showContactSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.searchInChatAction) },
+                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    showChatSearchBar = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.chatThemeAction) },
+                                leadingIcon = { Icon(Icons.Default.Palette, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    showChatThemeDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (pref?.isArchived == true) strings.unarchiveAction else strings.archiveAction) },
+                                leadingIcon = { Icon(Icons.Default.Archive, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    viewModel.setArchived(address, pref?.isArchived != true)
+                                    onBack()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(strings.blockAndSpamAction) },
+                                leadingIcon = { Icon(Icons.Default.Block, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    viewModel.blockSender(address)
+                                    onBack()
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding()
+        ) {
+            if (customBgBitmap != null) {
+                Image(
+                    bitmap = customBgBitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    var lastDayBucket: Long? = null
+                    items(displayedMessages, key = { it.id }) { msg ->
+                        val bucket = CalibratedDateFormatter.dayBucketKey(
+                            msg.date, settings.calendarType, settings.jalaliDayOffset
+                        )
+                        val showDateHeader = bucket != lastDayBucket
+                        lastDayBucket = bucket
+
+                        if (showDateHeader) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = CalibratedDateFormatter.formatDayHeader(
+                                        msg.date, settings.calendarType, settings.jalaliDayOffset, settings.language
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+
+                        val isSent = msg.type == Telephony.Sms.MESSAGE_TYPE_SENT
+                        val otp = remember(msg.body) { OtpExtractor.extractOtp(msg.body) }
+                        val linkPreview = remember(msg.body, settings.safeLinkPreviewEnabled) {
+                            if (settings.safeLinkPreviewEnabled) LinkParser.extractFirstLink(msg.body) else null
+                        }
+                        val msgKey = "${SpamFilterEngine.normalizePhone(address)}_${msg.id}_${msg.date}"
+                        val isStarred = starred.any { it.messageKey == msgKey }
+                        val isMsgSelected = multiSelectedMsgIds.contains(msg.id)
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isMsgSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                    else Color.Transparent
+                                ),
+                            contentAlignment = if (isSent) Alignment.CenterEnd else Alignment.CenterStart
+                        ) {
+                            Surface(
+                                color = if (isSent) effectiveSentColor else effectiveReceivedColor,
+                                contentColor = if (isSent) Color(0xFF1C1410) else MaterialTheme.colorScheme.onSurface,
+                                shape = RoundedCornerShape(settings.bubbleCornerDp.dp),
+                                modifier = Modifier
+                                    .widthIn(max = 310.dp)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (multiSelectedMsgIds.isNotEmpty()) {
+                                                if (isMsgSelected) multiSelectedMsgIds.remove(msg.id)
+                                                else multiSelectedMsgIds.add(msg.id)
+                                            }
+                                        },
+                                        onLongClick = { selectedMessageForMenu = msg }
+                                    )
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    Text(msg.body)
+
+                                    if (linkPreview != null) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(Modifier.padding(10.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        if (linkPreview.isShortenedOrSuspicious) Icons.Default.Warning else Icons.Default.Link,
+                                                        null,
+                                                        tint = if (linkPreview.isShortenedOrSuspicious)
+                                                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        linkPreview.domain,
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (linkPreview.isShortenedOrSuspicious) {
+                                                    Text(
+                                                        strings.suspiciousLinkWarning,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            try {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW, Uri.parse(linkPreview.fullUrl))
+                                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                )
+                                                            } catch (_: Exception) {}
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                                    ) { Text(strings.openLink, style = MaterialTheme.typography.labelSmall) }
+                                                    TextButton(
+                                                        onClick = { copyToClipboard(context, linkPreview.fullUrl) },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                                    ) { Text(strings.copyLink, style = MaterialTheme.typography.labelSmall) }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (otp != null) {
+                                        Spacer(Modifier.height(6.dp))
+                                        AssistChip(
+                                            onClick = { copyToClipboard(context, otp) },
+                                            label = { Text("${strings.copyOtpPrefix}$otp") },
+                                            leadingIcon = { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)) }
+                                        )
+                                    }
+
+                                    if (isStarred) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Icon(Icons.Default.Star, null, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // کادر نوشتن پیام که با باز شدن کیبورد (imePadding) کاملاً بالا می‌آید
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = { Text(strings.messageInputHint) },
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 4
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilledIconButton(
+                        onClick = {
+                            val txt = inputText.trim()
+                            if (txt.isNotEmpty()) {
+                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                    if (ok) {
+                                        inputText = ""
+                                        onConsumeDraft()
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, strings.send, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            // دکمه پرش سریع به آخرین پیام هنگام اسکرول به پیام‌های قبلی
+            if (showJumpToLatest) {
+                SmallFloatingActionButton(
+                    onClick = { /* jump to latest handled by next scroll */ },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 76.dp)
+                ) {
+                    Icon(Icons.Default.KeyboardArrowDown, strings.jumpToLatest)
+                }
+            }
+        }
+    }
+
+    // منوی نگهداری طولانی روی هر پیام: Forward, Copy, Star, Delete, Select more, Info
+    selectedMessageForMenu?.let { targetMsg ->
+        AlertDialog(
+            onDismissRequest = { selectedMessageForMenu = null },
+            title = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column {
+                    MenuActionItem(Icons.AutoMirrored.Filled.Forward, strings.forwardAction) {
+                        selectedMessageForMenu = null
+                        forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
+                    }
+                    MenuActionItem(Icons.Default.ContentCopy, strings.copyAction) {
+                        selectedMessageForMenu = null
+                        copyToClipboard(context, targetMsg.body)
+                    }
+                    MenuActionItem(Icons.Default.Star, strings.starAction) {
+                        selectedMessageForMenu = null
+                        viewModel.toggleStarMessage(address, targetMsg)
+                        Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
+                    }
+                    MenuActionItem(Icons.Default.Delete, strings.delete) {
+                        selectedMessageForMenu = null
+                        viewModel.deleteMessage(address, targetMsg.id)
+                    }
+                    MenuActionItem(Icons.Default.DoneAll, strings.selectMoreAction) {
+                        selectedMessageForMenu = null
+                        if (!multiSelectedMsgIds.contains(targetMsg.id)) {
+                            multiSelectedMsgIds.add(targetMsg.id)
+                        }
+                    }
+                    MenuActionItem(Icons.Default.Info, strings.infoAction) {
+                        selectedMessageForMenu = null
+                        detailMessage = targetMsg
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedMessageForMenu = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // پاپ‌آپ جزئیات پیام (فرستنده، تاریخ و ساعت، وضعیت)
+    detailMessage?.let { infoMsg ->
+        val isSent = infoMsg.type == Telephony.Sms.MESSAGE_TYPE_SENT
+        AlertDialog(
+            onDismissRequest = { detailMessage = null },
+            title = { Text(strings.messageDetailsTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${strings.senderLabel}: ${if (isSent) address else "$displayName ($address)"}")
+                    Text("${strings.statusLabel}: ${if (isSent) strings.sentStatus else strings.receivedStatus}")
+                    Text(
+                        "${strings.dateLabel}: ${
+                            CalibratedDateFormatter.formatFullDateTime(
+                                infoMsg.date, settings.calendarType, settings.jalaliDayOffset, settings.language
+                            )
+                        }"
+                    )
+                    HorizontalDivider()
+                    Text(infoMsg.body)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { detailMessage = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // انتخاب مخاطب برای فوروارد پیام
+    forwardMessageText?.let { fwdText ->
+        AlertDialog(
+            onDismissRequest = { forwardMessageText = null },
+            title = { Text(strings.forwardAction) },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    items(conversations) { conv ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    forwardMessageText = null
+                                    onOpenContactForForward(conv.address, conv.displayName, fwdText)
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ContactAvatarCircle(conv.displayName, conv.avatarBitmap, size = 36.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(conv.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { forwardMessageText = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // صفحه پاپ‌آپ اطلاعات مخاطب (عکس بزرگ، تماس صوتی/تصویری، اطلاعات مخاطب، جستجو، ستاره‌دارها، تم، بی‌صدا، اعلان فقط برای این مخاطب، آرشیو، بلاک)
+    if (showContactSheet) {
+        AlertDialog(
+            onDismissRequest = { showContactSheet = false },
+            title = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 84.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(displayName, fontWeight = FontWeight.Bold)
+                    Text(address, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalIconButton(onClick = {
+                                showContactSheet = false
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } catch (_: Exception) {}
+                            }) { Icon(Icons.Default.Call, null) }
+                            Text(strings.callAction, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalIconButton(onClick = {
+                                showContactSheet = false
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } catch (_: Exception) {}
+                            }) { Icon(Icons.Default.Videocam, null) }
+                            Text(strings.videoAction, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalIconButton(onClick = {
+                                showContactSheet = false
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {}
+                            }) { Icon(Icons.Default.Person, null) }
+                            Text(strings.contactInfoAction, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalIconButton(onClick = {
+                                showContactSheet = false
+                                showChatSearchBar = true
+                            }) { Icon(Icons.Default.Search, null) }
+                            Text(strings.searchInChatAction, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.notifOnlyContactAction, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = pref?.notifOnlyMode == true,
+                            onCheckedChange = {
+                                viewModel.toggleContactNotifOnly(address) { on ->
+                                    Toast.makeText(context, if (on) strings.bubbleContactOn else strings.bubbleContactOff, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.muteContactAction, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = pref?.isMuted == true,
+                            onCheckedChange = {
+                                viewModel.toggleContactMute(address) { muted ->
+                                    Toast.makeText(context, if (muted) strings.mutedOn else strings.mutedOff, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.bubblesModeTitle, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = pref?.bubbleEnabled == true,
+                            onCheckedChange = {
+                                viewModel.toggleContactBubble(address) { enabled ->
+                                    Toast.makeText(context, if (enabled) strings.bubbleContactOn else strings.bubbleContactOff, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+
+                    TextButton(
+                        onClick = {
+                            showContactSheet = false
+                            showChatThemeDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(strings.chatThemeAction) }
+
+                    TextButton(
+                        onClick = {
+                            showContactSheet = false
+                            viewModel.setArchived(address, pref?.isArchived != true)
+                            onBack()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (pref?.isArchived == true) strings.unarchiveAction else strings.archiveAction) }
+
+                    TextButton(
+                        onClick = {
+                            showContactSheet = false
+                            viewModel.blockSender(address)
+                            onBack()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(strings.blockAndSpamAction, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showContactSheet = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // افزودن / ویرایش / حذف اعضای گروه برای ارسال پیام به چند مخاطب
+    if (showGroupMembersDialog) {
+        var membersInput by remember(pref?.groupMembers) { mutableStateOf(pref?.groupMembers ?: "") }
+        AlertDialog(
+            onDismissRequest = { showGroupMembersDialog = false },
+            title = { Text(strings.editGroupMembersTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = membersInput,
+                    onValueChange = { membersInput = it },
+                    label = { Text(strings.groupMembersLabel) },
+                    minLines = 2
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.updateGroupMembers(address, membersInput)
+                    showGroupMembersDialog = false
+                }) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGroupMembersDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    // انتخاب رنگ بالن پیام مخصوص همین گفتگو
+    if (showChatThemeDialog) {
+        val bubbleChoices = listOf(
+            "DEFAULT" to "پیش‌فرض",
+            "PEACH" to "هلویی",
+            "EMERALD" to "زمردی",
+            "OCEAN" to "اقیانوسی",
+            "VIOLET" to "بنفش",
+            "ROSE" to "یاقوتی"
+        )
+        AlertDialog(
+            onDismissRequest = { showChatThemeDialog = false },
+            title = { Text(strings.chatThemeAction, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    bubbleChoices.forEach { (key, label) ->
+                        FilterChip(
+                            selected = (pref?.chatBubbleColor ?: "DEFAULT") == key,
+                            onClick = {
+                                viewModel.updateContactBubbleColor(address, key)
+                                showChatThemeDialog = false
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChatThemeDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MenuActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label)
+    }
+}
+
+@Composable
+private fun QuarantineScreen(
+    items: List<QuarantinedMessageEntity>,
+    strings: AppStrings,
+    onRestore: (QuarantinedMessageEntity) -> Unit,
+    onDelete: (QuarantinedMessageEntity) -> Unit,
+    onClearAll: () -> Unit
+) {
+    if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.VerifiedUser, null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(8.dp))
+                Text(strings.quarantineEmpty)
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${items.size}${strings.blockedCountSuffix}", fontWeight = FontWeight.Bold)
+            TextButton(onClick = onClearAll) { Text(strings.clearAll) }
+        }
+        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(items, key = { it.id }) { item ->
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(item.address, fontWeight = FontWeight.Bold)
+                            Text("${strings.spamScorePrefix}${item.score}%", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(item.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.height(6.dp))
+                        Text(item.body)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onRestore(item) }) { Text(strings.trustWhitelist) }
+                            TextButton(onClick = { onDelete(item) }) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RulesScreen(
+    rules: List<FilterRuleEntity>,
+    strings: AppStrings,
+    onAdd: (String, String) -> Unit,
+    onDelete: (FilterRuleEntity) -> Unit
+) {
+    var selectedType by remember { mutableStateOf("BLOCK_KEYWORD") }
+    var patternText by remember { mutableStateOf("") }
+    val iconSize = LocalIconSize.current
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(selected = selectedType == "BLOCK_KEYWORD", onClick = { selectedType = "BLOCK_KEYWORD" }, label = { Text(strings.blockKeyword) })
+            FilterChip(selected = selectedType == "BLOCK_SENDER", onClick = { selectedType = "BLOCK_SENDER" }, label = { Text(strings.blockSender) })
+            FilterChip(selected = selectedType == "ALLOW_SENDER", onClick = { selectedType = "ALLOW_SENDER" }, label = { Text(strings.allowSender) })
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = patternText,
+                onValueChange = { patternText = it },
+                placeholder = {
+                    Text(when (selectedType) {
+                        "BLOCK_KEYWORD" -> strings.ruleKeywordHint
+                        "BLOCK_SENDER" -> strings.ruleSenderHint
+                        else -> strings.ruleAllowHint
+                    })
+                },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = {
+                if (patternText.isNotBlank()) {
+                    onAdd(selectedType, patternText)
+                    patternText = ""
+                }
+            }) { Text(strings.add) }
+        }
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(rules, key = { it.id }) { rule ->
+                val label = when (rule.type) {
+                    "BLOCK_KEYWORD" -> strings.blockKeyword
+                    "BLOCK_SENDER" -> strings.blockSender
+                    else -> strings.allowSender
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(rule.pattern, fontWeight = FontWeight.Bold)
+                            Text(label, style = MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(onClick = { onDelete(rule) }) {
+                            Icon(Icons.Default.Delete, strings.delete, modifier = Modifier.size(iconSize))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    viewModel: PayamGuardViewModel,
+    strings: AppStrings,
+    onRequestDefaultSms: () -> Unit
+) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    var customTitleInput by remember(settings.customAppTitle) { mutableStateOf(settings.customAppTitle) }
+    var customBgUriInput by remember(settings.customChatBgUri) { mutableStateOf(settings.customChatBgUri) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SectionHeader(strings.sectionAppearance)
+        ChipSelectorRow(strings.languageTitle, listOf("fa" to "فارسی", "en" to "English"), settings.language) { v ->
+            viewModel.updateSettings { it.copy(language = v) }
+        }
+        ChipSelectorRow(
+            strings.themeTitle,
+            listOf(
+                "DARK" to if (settings.language == "en") "Dark" else "تاریک",
+                "AMOLED" to "AMOLED",
+                "LIGHT" to if (settings.language == "en") "Light" else "روشن",
+                "SYSTEM" to if (settings.language == "en") "System" else "سیستم"
+            ),
+            settings.themeMode
+        ) { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
+
+        ChipSelectorRow(
+            strings.accentTitle,
+            listOf(
+                "PEACH" to if (settings.language == "en") "Peach" else "هلویی",
+                "EMERALD" to if (settings.language == "en") "Emerald" else "زمردی",
+                "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
+                "VIOLET" to if (settings.language == "en") "Violet" else "بنفش",
+                "AMBER" to if (settings.language == "en") "Amber" else "کهربایی",
+                "ROSE" to if (settings.language == "en") "Rose" else "یاقوتی"
+            ),
+            settings.accentColor
+        ) { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
+
+        ChipSelectorRow(
+            strings.fontFamilyTitle,
+            listOf(
+                "DEFAULT" to if (settings.language == "en") "Default" else "پیش‌فرض",
+                "SANS" to if (settings.language == "en") "Modern Sans" else "مدرن",
+                "SERIF" to if (settings.language == "en") "Classic Serif" else "کلاسیک",
+                "MONO" to if (settings.language == "en") "Monospace" else "ماشین‌تحریر"
+            ),
+            settings.fontFamily
+        ) { v -> viewModel.updateSettings { it.copy(fontFamily = v) } }
+
+        SliderSettingRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
+            viewModel.updateSettings { it.copy(fontScale = v) }
+        }
+        SliderSettingRow("${strings.iconSizeTitle}: ${settings.iconSizeDp.roundToInt()}dp", settings.iconSizeDp, 20f..30f) { v ->
+            viewModel.updateSettings { it.copy(iconSizeDp = v) }
+        }
+        SliderSettingRow("${strings.bubbleCornerTitle}: ${settings.bubbleCornerDp.roundToInt()}dp", settings.bubbleCornerDp, 6f..26f) { v ->
+            viewModel.updateSettings { it.copy(bubbleCornerDp = v) }
+        }
+        SettingSwitchRow(strings.showInboxCardTitle, strings.showInboxCardSub, settings.showInboxCardBorder) { v ->
+            viewModel.updateSettings { it.copy(showInboxCardBorder = v) }
+        }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionCalendar)
+        ChipSelectorRow(
+            strings.calendarTypeTitle,
+            listOf(
+                "JALALI" to if (settings.language == "en") "Solar (Jalali)" else "شمسی",
+                "GREGORIAN" to if (settings.language == "en") "Gregorian" else "میلادی"
+            ),
+            settings.calendarType
+        ) { v -> viewModel.updateSettings { it.copy(calendarType = v) } }
+
+        ChipSelectorRow(
+            "${strings.jalaliOffsetTitle} (${settings.jalaliDayOffset})",
+            listOf(-2 to "-2", -1 to "-1", 0 to "0", 1 to "+1", 2 to "+2"),
+            settings.jalaliDayOffset
+        ) { off -> viewModel.updateSettings { it.copy(jalaliDayOffset = off) } }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionChatBubbleBg)
+        ChipSelectorRow(
+            strings.chatBgModeTitle,
+            listOf(
+                "DEFAULT" to if (settings.language == "en") "Default" else "پیش‌فرض",
+                "PLAIN" to if (settings.language == "en") "Plain" else "ساده",
+                "CUSTOM_IMAGE" to if (settings.language == "en") "Custom Photo" else "عکس دلخواه"
+            ),
+            settings.chatBgMode
+        ) { v -> viewModel.updateSettings { it.copy(chatBgMode = v) } }
+
+        if (settings.chatBgMode == "CUSTOM_IMAGE") {
+            OutlinedTextField(
+                value = customBgUriInput,
+                onValueChange = {
+                    customBgUriInput = it
+                    viewModel.updateSettings { s -> s.copy(customChatBgUri = it) }
+                },
+                label = { Text(strings.customBgUriLabel) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        val bubbleColorOpts = listOf(
+            "PEACH" to if (settings.language == "en") "Peach" else "هلویی",
+            "EMERALD" to if (settings.language == "en") "Emerald" else "زمردی",
+            "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
+            "VIOLET" to if (settings.language == "en") "Violet" else "بنفش",
+            "ROSE" to if (settings.language == "en") "Rose" else "یاقوتی"
+        )
+        ChipSelectorRow(strings.sentBubbleColorTitle, bubbleColorOpts, settings.sentBubbleColor) { v ->
+            viewModel.updateSettings { it.copy(sentBubbleColor = v) }
+        }
+
+        ChipSelectorRow(
+            strings.receivedBubbleColorTitle,
+            listOf(
+                "DARK_SURFACE" to if (settings.language == "en") "Default" else "پیش‌فرض",
+                "SLATE" to if (settings.language == "en") "Slate" else "سرمه‌ای تیره",
+                "WARM_GRAY" to if (settings.language == "en") "Warm" else "خاکستری گرم"
+            ),
+            settings.receivedBubbleColor
+        ) { v -> viewModel.updateSettings { it.copy(receivedBubbleColor = v) } }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionNotifications)
+        SettingSwitchRow(strings.notifEnabledTitle, "", settings.notificationsEnabled) { v ->
+            viewModel.updateSettings { it.copy(notificationsEnabled = v) }
+        }
+        ChipSelectorRow(
+            strings.notifFilterModeTitle,
+            listOf(
+                "ALL" to if (settings.language == "en") "All" else "همه",
+                "BANK_ONLY" to if (settings.language == "en") "Banks & OTP Only" else "فقط بانک‌ها و رمز پویا",
+                "SELECTED_CONTACTS" to if (settings.language == "en") "Selected Only" else "مخاطبین انتخابی",
+                "NONE" to if (settings.language == "en") "Off" else "خاموش"
+            ),
+            settings.notifFilterMode
+        ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
+
+        SettingSwitchRow(strings.notifSoundTitle, "", settings.notificationSound) { v ->
+            viewModel.updateSettings { it.copy(notificationSound = v) }
+        }
+        SettingSwitchRow(strings.notifVibrateTitle, "", settings.notificationVibrate) { v ->
+            viewModel.updateSettings { it.copy(notificationVibrate = v) }
+        }
+        SettingSwitchRow(strings.notifHideBodyTitle, "", settings.notificationPrivacyHideBody) { v ->
+            viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) }
+        }
+        SettingSwitchRow(strings.notifOtpTitle, "", settings.notificationShowOtpAction) { v ->
+            viewModel.updateSettings { it.copy(notificationShowOtpAction = v) }
+        }
+        ChipSelectorRow(
+            strings.bubblesModeTitle,
+            listOf(
+                "SELECTED" to if (settings.language == "en") "Selected Contacts" else "مخاطبین انتخابی",
+                "ALL" to if (settings.language == "en") "All" else "همه",
+                "NONE" to if (settings.language == "en") "Off" else "خاموش"
+            ),
+            settings.bubblesMode
+        ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
+
+        OutlinedButton(onClick = { NotificationHelper.openSystemNotificationSettings(context) }, modifier = Modifier.fillMaxWidth()) {
+            Text(strings.openSystemNotifBtn)
+        }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionGestures)
+        val swipeOptions = listOf(
+            "ARCHIVE" to if (settings.language == "en") "Archive" else "آرشیو",
+            "PIN" to if (settings.language == "en") "Pin" else "سنجاق",
+            "BLOCK" to if (settings.language == "en") "Block" else "مسدودسازی",
+            "MARK_READ" to if (settings.language == "en") "Mark Read" else "خوانده‌شده",
+            "NONE" to if (settings.language == "en") "Off" else "خاموش"
+        )
+        ChipSelectorRow(strings.swipeRightTitle, swipeOptions, settings.swipeRightAction) { v ->
+            viewModel.updateSettings { it.copy(swipeRightAction = v) }
+        }
+        ChipSelectorRow(strings.swipeLeftTitle, swipeOptions, settings.swipeLeftAction) { v ->
+            viewModel.updateSettings { it.copy(swipeLeftAction = v) }
+        }
+        SettingSwitchRow(strings.archiveTopPullTitle, strings.archiveTopPullSub, settings.archiveOnTopPull) { v ->
+            viewModel.updateSettings { it.copy(archiveOnTopPull = v) }
+        }
+        SettingSwitchRow(strings.safeLinkPreviewTitle, strings.safeLinkPreviewSub, settings.safeLinkPreviewEnabled) { v ->
+            viewModel.updateSettings { it.copy(safeLinkPreviewEnabled = v) }
+        }
+        SettingSwitchRow(strings.inboxPrivacyTitle, strings.inboxPrivacySub, settings.inboxPrivacyBlurPreview) { v ->
+            viewModel.updateSettings { it.copy(inboxPrivacyBlurPreview = v) }
+        }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionFilter)
+        SettingSwitchRow(strings.smartFilterTitle, strings.smartFilterSub, settings.smartFilterEnabled) { v ->
+            viewModel.updateSettings { it.copy(smartFilterEnabled = v) }
+        }
+        SettingSwitchRow(strings.adPrefixTitle, strings.adPrefixSub, settings.blockAdPrefixes) { v ->
+            viewModel.updateSettings { it.copy(blockAdPrefixes = v) }
+        }
+        SettingSwitchRow(strings.protectContactsTitle, strings.protectContactsSub, settings.protectContacts) { v ->
+            viewModel.updateSettings { it.copy(protectContacts = v) }
+        }
+        SettingSwitchRow(strings.protectOtpTitle, strings.protectOtpSub, settings.protectOtpAndBank) { v ->
+            viewModel.updateSettings { it.copy(protectOtpAndBank = v) }
+        }
+
+        HorizontalDivider()
+        SectionHeader(strings.sectionIdentity)
+        OutlinedTextField(
+            value = customTitleInput,
+            onValueChange = {
+                customTitleInput = it
+                viewModel.updateSettings { s -> s.copy(customAppTitle = it) }
+            },
+            label = { Text(strings.customTitleLabel) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedButton(onClick = onRequestDefaultSms, modifier = Modifier.fillMaxWidth()) {
+            Text(strings.setDefaultSmsBtn)
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(strings.offlineSecurityBanner, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun <T> ChipSelectorRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderSettingRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column {
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun NewMessageDialog(strings: AppStrings, onDismiss: () -> Unit, onSend: (String, String) -> Unit) {
+    var phone by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.newMessageTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(strings.recipientLabel) }, singleLine = true)
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text(strings.bodyLabel) }, minLines = 3)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (phone.isNotBlank() && body.isNotBlank()) onSend(phone.trim(), body.trim()) }) { Text(strings.send) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
+    )
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("PayamGuard", text))
+    Toast.makeText(context, "کپی شد: $text", Toast.LENGTH_SHORT).show()
+}
