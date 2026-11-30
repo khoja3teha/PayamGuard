@@ -298,13 +298,39 @@ fun PayamGuardApp(
                                 else -> {
                                     var menuExpanded by remember { mutableStateOf(false) }
                                     TopAppBar(
-                                        title = { Text(appTitle, fontWeight = FontWeight.ExtraBold) },
+                                        colors = TopAppBarDefaults.topAppBarColors(
+                                            containerColor = MaterialTheme.colorScheme.background,
+                                            titleContentColor = MaterialTheme.colorScheme.onBackground
+                                        ),
+                                        title = {
+                                            Text(
+                                                appTitle,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
                                         actions = {
                                             IconButton(onClick = { searchActive = true }) {
                                                 Icon(Icons.Default.Search, strings.searchPlaceholder, modifier = Modifier.size(iconSize))
                                             }
-                                            IconButton(onClick = { menuExpanded = true }) {
-                                                Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(end = 12.dp, start = 4.dp)
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .border(2.dp, Color(0xFF4C8BF5), CircleShape)
+                                                    .padding(3.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF0E6B58))
+                                                    .clickable { menuExpanded = true },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "a",
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.titleMedium
+                                                )
                                             }
                                             DropdownMenu(
                                                 expanded = menuExpanded,
@@ -374,11 +400,11 @@ fun PayamGuardApp(
                             ) {
                                 ExtendedFloatingActionButton(
                                     onClick = { showNewMessageDialog = true },
-                                    shape = RoundedCornerShape(18.dp),
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    icon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(20.dp)) },
-                                    text = { Text(strings.newMessageTitle, fontWeight = FontWeight.Bold) }
+                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    icon = { Icon(Icons.Default.ChatBubbleOutline, null, modifier = Modifier.size(20.dp)) },
+                                    text = { Text(strings.newMessageTitle, fontWeight = FontWeight.SemiBold) }
                                 )
                             }
                         }
@@ -537,6 +563,11 @@ private fun ConversationListScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surface
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (filtered.isEmpty() && !(archiveRevealed && settings.archiveOnTopPull && !isArchiveFolder)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -555,7 +586,7 @@ private fun ConversationListScreen(
                     }
                 }
             }
-            return@Box
+            return@Surface
         }
 
         LazyColumn(
@@ -827,6 +858,7 @@ private fun ConversationListScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -834,27 +866,27 @@ fun ContactAvatarCircle(
     displayName: String,
     avatarBitmap: android.graphics.Bitmap?,
     isSelected: Boolean = false,
-    size: androidx.compose.ui.unit.Dp = 48.dp
+    size: androidx.compose.ui.unit.Dp = 46.dp
 ) {
-    val gradients = listOf(
-        listOf(Color(0xFF34D399), Color(0xFF059669)),
-        listOf(Color(0xFF38BDF8), Color(0xFF0284C7)),
-        listOf(Color(0xFFC084FC), Color(0xFF7E22CE)),
-        listOf(Color(0xFFFB7185), Color(0xFFE11D48)),
-        listOf(Color(0xFFFBBF24), Color(0xFFD97706)),
-        listOf(Color(0xFF818CF8), Color(0xFF4F46E5))
+    val palette = listOf(
+        Color(0xFFEB6A5E), // Coral red
+        Color(0xFFF06292), // Vibrant pink
+        Color(0xFFB388FF), // Soft purple
+        Color(0xFF4DD0E1), // Cyan
+        Color(0xFF66BB6A), // Fresh green
+        Color(0xFFFF8A65)  // Warm orange
     )
-    val pair = gradients[(displayName.hashCode() and 0x7FFFFFFF) % gradients.size]
-    val firstLetter = displayName.trim().firstOrNull { it.isLetter() }?.uppercaseChar()?.toString()
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primary
+    else palette[(displayName.hashCode() and 0x7FFFFFFF) % palette.size]
+    val darkIconTint = Color(0xFF1F1B17)
+    val isPhoneOrShortCode = displayName.trim().all { it.isDigit() || it == '+' || it == ' ' || it == '-' }
+    val firstLetter = if (!isPhoneOrShortCode) displayName.trim().firstOrNull { it.isLetter() }?.toString() else null
 
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                if (isSelected) Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary))
-                else Brush.linearGradient(pair)
-            ),
+            .background(bgColor),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -869,20 +901,20 @@ fun ContactAvatarCircle(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            firstLetter != null -> {
+            firstLetter != null && displayName.length <= 14 && !displayName.contains("_") && !displayName.all { it.isUpperCase() || !it.isLetter() } -> {
                 Text(
                     text = firstLetter,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium
+                    color = darkIconTint,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleLarge
                 )
             }
             else -> {
                 Icon(
                     Icons.Default.Person,
                     contentDescription = displayName,
-                    tint = Color.White,
-                    modifier = Modifier.size(size * 0.54f)
+                    tint = darkIconTint,
+                    modifier = Modifier.size(size * 0.62f)
                 )
             }
         }
