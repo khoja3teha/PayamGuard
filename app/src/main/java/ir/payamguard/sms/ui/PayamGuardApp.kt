@@ -64,6 +64,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import ir.payamguard.sms.sms.DeviceContact
@@ -130,6 +137,7 @@ fun PayamGuardApp(
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var showCommandPalette by remember { mutableStateOf(false) }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
 
@@ -190,6 +198,17 @@ fun PayamGuardApp(
                     }
 
                     Scaffold(
+                        modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                keyEvent.key == Key.K &&
+                                (keyEvent.isMetaPressed || keyEvent.isCtrlPressed)
+                            ) {
+                                showCommandPalette = !showCommandPalette
+                                true
+                            } else {
+                                false
+                            }
+                        },
                         topBar = {
                             when {
                                 isSelectionMode -> {
@@ -332,9 +351,13 @@ fun PayamGuardApp(
                                             )
                                         },
                                         actions = {
-                                            IconButton(onClick = { searchActive = true }) {
-                                                Icon(Icons.Default.Search, strings.searchPlaceholder, modifier = Modifier.size(iconSize))
-                                            }
+                                            CommandPaletteTrigger(
+                                                placeholder = if (settings.language == "en") "Search..." else "جستجو...",
+                                                onClick = { showCommandPalette = true },
+                                                modifier = Modifier
+                                                    .width(154.dp)
+                                                    .padding(end = 6.dp)
+                                            )
                                             Box(
                                                 modifier = Modifier
                                                     .padding(end = 12.dp, start = 4.dp)
@@ -609,6 +632,61 @@ fun PayamGuardApp(
                             }
                         )
                     }
+
+                    if (showCommandPalette) {
+                        CommandPaletteDialog(
+                            conversations = conversations,
+                            suggestions = listOf(
+                                CommandActionItem(Icons.Default.Edit, strings.newMessageTitle, "⌘N", "new sms message پیام جدید") {
+                                    showNewMessageDialog = true
+                                },
+                                CommandActionItem(Icons.Default.Archive, "${strings.archiveFolderTitle} (${archivedConversations.size})", "⌘A", "archive آرشیو") {
+                                    subView = HomeSubView.ARCHIVE
+                                },
+                                CommandActionItem(Icons.Default.Shield, "${strings.tabQuarantine} (${quarantined.size})", "⌘Q", "spam quarantine قرنطینه") {
+                                    subView = HomeSubView.QUARANTINE
+                                },
+                                CommandActionItem(Icons.Default.Rule, strings.tabRules, "⌘R", "rules قوانین") {
+                                    subView = HomeSubView.RULES
+                                },
+                                CommandActionItem(Icons.Default.MarkEmailRead, strings.markAllReadAction, "⇧⌘R", "read خوانده") {
+                                    viewModel.markAllRead()
+                                }
+                            ),
+                            settingsCommands = listOf(
+                                CommandActionItem(Icons.Default.Palette, strings.sectionAppearance, "⌘,", "theme dark light ظاهر تم فونت") {
+                                    settingsCat = SettingsCategory.APPEARANCE
+                                    subView = HomeSubView.SETTINGS
+                                },
+                                CommandActionItem(Icons.Default.Wallpaper, strings.sectionChatBubbleBg, "⌘W", "wallpaper bubble پس‌زمینه") {
+                                    settingsCat = SettingsCategory.WALLPAPER_BUBBLES
+                                    subView = HomeSubView.SETTINGS
+                                },
+                                CommandActionItem(Icons.Default.Mic, strings.sectionVoiceTyping, "⌘V", "voice orb beam صوتی") {
+                                    settingsCat = SettingsCategory.VOICE_TYPING
+                                    subView = HomeSubView.SETTINGS
+                                },
+                                CommandActionItem(Icons.Default.Notifications, strings.sectionNotifications, "⌘B", "notification اعلان") {
+                                    settingsCat = SettingsCategory.NOTIFICATIONS
+                                    subView = HomeSubView.SETTINGS
+                                },
+                                CommandActionItem(Icons.Default.CalendarMonth, strings.sectionCalendar, "⌘D", "calendar jalali تقویم شمسی") {
+                                    settingsCat = SettingsCategory.CALENDAR
+                                    subView = HomeSubView.SETTINGS
+                                },
+                                CommandActionItem(Icons.Default.Info, strings.aboutTitle, "⌘I", "about درباره علی خجسته") {
+                                    subView = HomeSubView.ABOUT
+                                }
+                            ),
+                            strings = strings,
+                            onOpenConversation = { conv ->
+                                activeAddress = conv.address
+                                activeDisplayName = conv.displayName
+                                viewModel.loadConversation(conv.address, conv.threadId)
+                            },
+                            onDismiss = { showCommandPalette = false }
+                        )
+                    }
                 }
             }
         }
@@ -739,143 +817,42 @@ private fun ConversationListScreen(
                 val isSelected = selectedAddresses.contains(item.address)
                 val hasUnread = item.unreadCount > 0
 
-                val density = LocalDensity.current
-                val triggerPx = remember(density) { with(density) { 145.dp.toPx() } } // ~3.5 cm distance, zero velocity trigger
-                val dragOffsetX = remember(item.normalizedAddress) { Animatable(0f) }
                 val canSwipeRight = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty()
                 val canSwipeLeft = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty()
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(item.normalizedAddress, canSwipeRight, canSwipeLeft, settings.swipeRightAction, settings.swipeLeftAction) {
-                            if (!canSwipeRight && !canSwipeLeft) return@pointerInput
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    val finalX = dragOffsetX.value
-                                    scope.launch {
-                                        if (finalX >= triggerPx && canSwipeRight) {
-                                            when (settings.swipeRightAction) {
-                                                "ARCHIVE" -> {
-                                                    val nextArch = !item.isArchived
-                                                    viewModel.setArchived(item.address, nextArch)
-                                                    Toast.makeText(
-                                                        context,
-                                                        if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                                "PIN" -> {
-                                                    viewModel.togglePin(item.address)
-                                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
-                                                }
-                                                "BLOCK" -> {
-                                                    viewModel.blockSender(item.address)
-                                                    Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
-                                                }
-                                                "MARK_READ" -> viewModel.markThreadRead(item.threadId)
-                                            }
-                                        } else if (finalX <= -triggerPx && canSwipeLeft) {
-                                            when (settings.swipeLeftAction) {
-                                                "ARCHIVE" -> {
-                                                    val nextArch = !item.isArchived
-                                                    viewModel.setArchived(item.address, nextArch)
-                                                    Toast.makeText(
-                                                        context,
-                                                        if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                                "PIN" -> {
-                                                    viewModel.togglePin(item.address)
-                                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
-                                                }
-                                                "BLOCK" -> {
-                                                    viewModel.blockSender(item.address)
-                                                    Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
-                                                }
-                                                "MARK_READ" -> viewModel.markThreadRead(item.threadId)
-                                            }
-                                        }
-                                        dragOffsetX.animateTo(0f)
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch { dragOffsetX.animateTo(0f) }
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    val next = dragOffsetX.value + dragAmount
-                                    val clamped = next.coerceIn(
-                                        if (canSwipeLeft) -triggerPx * 1.18f else 0f,
-                                        if (canSwipeRight) triggerPx * 1.18f else 0f
-                                    )
-                                    if (clamped != dragOffsetX.value) {
-                                        change.consume()
-                                        scope.launch { dragOffsetX.snapTo(clamped) }
-                                    }
-                                }
-                            )
+                fun executeSwipeAction(action: String) {
+                    when (action) {
+                        "ARCHIVE" -> {
+                            val nextArch = !item.isArchived
+                            viewModel.setArchived(item.address, nextArch)
+                            Toast.makeText(
+                                context,
+                                if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                ) {
-                    val curX = dragOffsetX.value
-                    val progress = (kotlin.math.abs(curX) / triggerPx).coerceIn(0f, 1f)
-                    if (progress > 0.02f) {
-                        val isRight = curX > 0f
-                        val action = if (isRight) settings.swipeRightAction else settings.swipeLeftAction
-                        val baseTint = when (action) {
-                            "BLOCK" -> MaterialTheme.colorScheme.error
-                            "ARCHIVE" -> MaterialTheme.colorScheme.secondary
-                            "PIN" -> MaterialTheme.colorScheme.primary
-                            "MARK_READ" -> MaterialTheme.colorScheme.primary
-                            else -> Color.Transparent
+                        "PIN" -> {
+                            viewModel.togglePin(item.address)
+                            Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
                         }
-                        val actionIcon = when (action) {
-                            "BLOCK" -> Icons.Default.Block
-                            "ARCHIVE" -> Icons.Default.Archive
-                            "PIN" -> Icons.Default.PushPin
-                            "MARK_READ" -> Icons.Default.MarkEmailRead
-                            else -> null
+                        "BLOCK" -> {
+                            viewModel.blockSender(item.address)
+                            Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
                         }
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(baseTint.copy(alpha = (0.06f + 0.36f * progress).coerceIn(0f, 0.44f)))
-                                .padding(horizontal = 24.dp),
-                            contentAlignment = if (isRight) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
-                        ) {
-                            if (actionIcon != null) {
-                                BorderBeamBox(
-                                    cornerRadius = 24.dp,
-                                    colorVariant = if (action == "BLOCK") "SUNSET" else "OCEAN",
-                                    strength = progress,
-                                    active = progress >= 0.92f,
-                                    modifier = Modifier
-                                        .alpha(progress)
-                                        .scale(0.65f + 0.42f * progress)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .background(baseTint.copy(alpha = 0.28f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            actionIcon,
-                                            null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        "MARK_READ" -> viewModel.markThreadRead(item.threadId)
                     }
+                }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { IntOffset(curX.roundToInt(), 0) }
-                    ) {
+                SwipeableConversationRow(
+                    key = item.normalizedAddress,
+                    enabledRight = canSwipeRight,
+                    enabledLeft = canSwipeLeft,
+                    rightAction = settings.swipeRightAction,
+                    leftAction = settings.swipeLeftAction,
+                    strings = strings,
+                    onTriggerRight = { executeSwipeAction(settings.swipeRightAction) },
+                    onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
+                ) {
                     val rowContent: @Composable () -> Unit = {
                         Row(
                             modifier = Modifier
@@ -996,7 +973,6 @@ private fun ConversationListScreen(
                         ) { rowContent() }
                     } else {
                         rowContent()
-                    }
                     }
                 }
             }
@@ -1842,35 +1818,61 @@ fun ConversationScreen(
     }
 
     selectedMessageForMenu?.let { targetMsg ->
-        LiquidGooeyActionMenu(
-            title = displayName,
-            actions = listOf(
-                LiquidActionItem(Icons.AutoMirrored.Filled.Forward, strings.forwardAction) {
-                    selectedMessageForMenu = null
-                    forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
-                },
-                LiquidActionItem(Icons.Default.ContentCopy, strings.copyAction) {
-                    selectedMessageForMenu = null
-                    copyToClipboard(context, targetMsg.body)
-                },
-                LiquidActionItem(Icons.Default.Star, strings.starAction, Color(0xFFFBBF24)) {
-                    selectedMessageForMenu = null
-                    viewModel.toggleStarMessage(address, targetMsg)
-                    Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
-                },
-                LiquidActionItem(Icons.Default.Delete, strings.delete, MaterialTheme.colorScheme.error) {
-                    selectedMessageForMenu = null
-                    viewModel.deleteMessage(address, targetMsg.id)
-                },
-                LiquidActionItem(Icons.Default.DoneAll, strings.selectMoreAction) {
-                    selectedMessageForMenu = null
-                    if (!multiSelectedMsgIds.contains(targetMsg.id)) multiSelectedMsgIds.add(targetMsg.id)
-                },
-                LiquidActionItem(Icons.Default.Info, strings.infoAction) {
-                    selectedMessageForMenu = null
-                    detailMessage = targetMsg
-                }
-            ),
+        val isSent = targetMsg.type == Telephony.Sms.MESSAGE_TYPE_SENT
+        val targetKey = "${SpamFilterEngine.normalizePhone(address)}_${targetMsg.id}_${targetMsg.date}"
+        val targetStarred = starred.any { it.messageKey == targetKey }
+        val detailsText = buildString {
+            append("${strings.senderLabel}: ${if (isSent) address else "$displayName ($address)"}
+")
+            append("${strings.statusLabel}: ${if (isSent) strings.sentStatus else strings.receivedStatus}
+")
+            append(
+                "${strings.dateLabel}: ${
+                    CalibratedDateFormatter.formatFullDateTime(
+                        targetMsg.date, settings.calendarType, settings.jalaliDayOffset, settings.language
+                    )
+                }"
+            )
+        }
+        MessageContextMenuDialog(
+            senderTitle = displayName,
+            messagePreview = targetMsg.body,
+            isStarred = targetStarred,
+            detailsSummary = detailsText,
+            strings = strings,
+            onCopy = {
+                selectedMessageForMenu = null
+                copyToClipboard(context, targetMsg.body)
+            },
+            onForward = {
+                selectedMessageForMenu = null
+                forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
+            },
+            onSelectMore = {
+                selectedMessageForMenu = null
+                if (!multiSelectedMsgIds.contains(targetMsg.id)) multiSelectedMsgIds.add(targetMsg.id)
+            },
+            onShareExternal = {
+                selectedMessageForMenu = null
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, targetMsg.body)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(shareIntent, strings.shareSubmenuLabel)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Exception) {}
+            },
+            onToggleStar = {
+                viewModel.toggleStarMessage(address, targetMsg)
+                Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
+            },
+            onDelete = {
+                selectedMessageForMenu = null
+                viewModel.deleteMessage(address, targetMsg.id)
+            },
             onDismiss = { selectedMessageForMenu = null }
         )
     }
@@ -2146,33 +2148,117 @@ private fun CategorizedSettingsScreen(
         ) {
             when (cat) {
                 SettingsCategory.HUB -> {
-                    SettingsHubCard(Icons.Default.Palette, strings.sectionAppearance, "${settings.themeMode} • ${settings.accentColor}") {
-                        onSelectCategory(SettingsCategory.APPEARANCE)
-                    }
-                    SettingsHubCard(Icons.Default.Wallpaper, strings.sectionChatBubbleBg, settings.chatBgMode) {
-                        onSelectCategory(SettingsCategory.WALLPAPER_BUBBLES)
-                    }
-                    SettingsHubCard(Icons.Default.Mic, strings.sectionVoiceTyping, "${settings.voiceTypingLanguage} • ${settings.borderBeamVariant}") {
-                        onSelectCategory(SettingsCategory.VOICE_TYPING)
-                    }
-                    SettingsHubCard(Icons.Default.Notifications, strings.sectionNotifications, settings.notifFilterMode) {
-                        onSelectCategory(SettingsCategory.NOTIFICATIONS)
-                    }
-                    SettingsHubCard(Icons.Default.CalendarMonth, strings.sectionCalendar, settings.calendarType) {
-                        onSelectCategory(SettingsCategory.CALENDAR)
-                    }
-                    SettingsHubCard(Icons.Default.Shield, strings.sectionFilter, if (settings.smartFilterEnabled) "فعال" else "خاموش") {
-                        onSelectCategory(SettingsCategory.ANTISPAM)
-                    }
-                    SettingsHubCard(Icons.Default.TouchApp, strings.sectionGestures, "${settings.swipeRightAction} / ${settings.swipeLeftAction}") {
-                        onSelectCategory(SettingsCategory.GESTURES)
-                    }
-                    SettingsHubCard(Icons.Default.Tune, strings.sectionIdentity, settings.customAppTitle.ifBlank { strings.defaultAppName }) {
-                        onSelectCategory(SettingsCategory.IDENTITY)
-                    }
-                    SettingsHubCard(Icons.Default.Info, strings.aboutTitle, strings.aboutCreatorName) {
-                        onOpenAbout()
-                    }
+                    // Section 1: Quick Toggle Cards (Dark Mode, Notifications, Private Mode, Auto Smart Filter)
+                    FigmaSettingsSectionTitle(strings.quickSettingsHeader)
+                    FigmaToggleCardRow(
+                        icon = Icons.Default.DarkMode,
+                        iconTint = Color(0xFFA855F7),
+                        title = strings.darkModeLabel,
+                        subtitle = strings.darkModeSub,
+                        checked = isDark,
+                        onCheckedChange = { dark ->
+                            viewModel.updateSettings { it.copy(themeMode = if (dark) "DARK" else "LIGHT") }
+                        }
+                    )
+                    FigmaToggleCardRow(
+                        icon = Icons.Default.Notifications,
+                        iconTint = Color(0xFF38BDF8),
+                        title = strings.notifEnabledTitle,
+                        subtitle = settings.notifFilterMode,
+                        checked = settings.notificationsEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateSettings { it.copy(notificationsEnabled = enabled) }
+                        }
+                    )
+                    FigmaToggleCardRow(
+                        icon = Icons.Default.Lock,
+                        iconTint = Color(0xFFFB7185),
+                        title = strings.privateModeLabel,
+                        subtitle = strings.privateModeSub,
+                        checked = settings.inboxPrivacyBlurPreview,
+                        onCheckedChange = { priv ->
+                            viewModel.updateSettings {
+                                it.copy(
+                                    inboxPrivacyBlurPreview = priv,
+                                    notificationPrivacyHideBody = priv
+                                )
+                            }
+                        }
+                    )
+                    FigmaToggleCardRow(
+                        icon = Icons.Default.Wifi,
+                        iconTint = Color(0xFF34D399),
+                        title = strings.autoSyncFilterLabel,
+                        subtitle = strings.autoSyncFilterSub,
+                        checked = settings.smartFilterEnabled,
+                        onCheckedChange = { smart ->
+                            viewModel.updateSettings { it.copy(smartFilterEnabled = smart) }
+                        }
+                    )
+
+                    // Section 2: Personalization & Visual Effects
+                    FigmaSettingsSectionTitle(strings.personalizationHeader)
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Palette,
+                        iconTint = Color(0xFFC084FC),
+                        title = strings.sectionAppearance,
+                        badgeValue = settings.accentColor
+                    ) { onSelectCategory(SettingsCategory.APPEARANCE) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Wallpaper,
+                        iconTint = Color(0xFF38BDF8),
+                        title = strings.sectionChatBubbleBg,
+                        badgeValue = settings.chatBgMode
+                    ) { onSelectCategory(SettingsCategory.WALLPAPER_BUBBLES) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Mic,
+                        iconTint = Color(0xFFF59E0B),
+                        title = strings.sectionVoiceTyping,
+                        badgeValue = settings.voiceTypingLanguage
+                    ) { onSelectCategory(SettingsCategory.VOICE_TYPING) }
+
+                    // Section 3: Security, Calendar & Gestures
+                    FigmaSettingsSectionTitle(strings.securityControlsHeader)
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.NotificationsActive,
+                        iconTint = Color(0xFF60A5FA),
+                        title = strings.sectionNotifications,
+                        badgeValue = settings.bubblesMode
+                    ) { onSelectCategory(SettingsCategory.NOTIFICATIONS) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.CalendarMonth,
+                        iconTint = Color(0xFF34D399),
+                        title = strings.sectionCalendar,
+                        badgeValue = settings.calendarType
+                    ) { onSelectCategory(SettingsCategory.CALENDAR) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Shield,
+                        iconTint = Color(0xFFFB7185),
+                        title = strings.sectionFilter,
+                        badgeValue = if (settings.smartFilterEnabled) "ON" else "OFF"
+                    ) { onSelectCategory(SettingsCategory.ANTISPAM) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.TouchApp,
+                        iconTint = Color(0xFFFBBF24),
+                        title = strings.sectionGestures,
+                        badgeValue = "${settings.swipeRightAction}/${settings.swipeLeftAction}"
+                    ) { onSelectCategory(SettingsCategory.GESTURES) }
+
+                    // Section 4: System & About
+                    FigmaSettingsSectionTitle(strings.systemAboutHeader)
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Tune,
+                        iconTint = Color(0xFF94A3B8),
+                        title = strings.sectionIdentity,
+                        badgeValue = settings.customAppTitle.ifBlank { strings.defaultAppName }
+                    ) { onSelectCategory(SettingsCategory.IDENTITY) }
+                    FigmaCategoryCardRow(
+                        icon = Icons.Default.Info,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        title = strings.aboutTitle,
+                        badgeValue = "V2.1"
+                    ) { onOpenAbout() }
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 SettingsCategory.APPEARANCE -> {
