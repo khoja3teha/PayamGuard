@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalDensity
@@ -141,6 +143,7 @@ fun PayamGuardApp(
     var searchQuery by remember { mutableStateOf("") }
     var showCommandPalette by remember { mutableStateOf(false) }
     var showSlideMenu by remember { mutableStateOf(false) }
+    var showAppTour by remember { mutableStateOf(false) }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
 
@@ -347,24 +350,10 @@ fun PayamGuardApp(
                                             containerColor = MaterialTheme.colorScheme.background,
                                             titleContentColor = MaterialTheme.colorScheme.onBackground
                                         ),
-                                        title = {
-                                            Text(
-                                                appTitle,
-                                                style = MaterialTheme.typography.headlineSmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        actions = {
-                                            CommandPaletteTrigger(
-                                                placeholder = if (settings.language == "en") "Search..." else "جستجو...",
-                                                onClick = { showCommandPalette = true },
-                                                modifier = Modifier
-                                                    .width(154.dp)
-                                                    .padding(end = 6.dp)
-                                            )
+                                        navigationIcon = {
                                             Box(
                                                 modifier = Modifier
-                                                    .padding(end = 12.dp, start = 4.dp)
+                                                    .padding(horizontal = 12.dp)
                                                     .size(38.dp)
                                                     .clip(CircleShape)
                                                     .border(2.dp, Color(0xFF4C8BF5), CircleShape)
@@ -379,6 +368,22 @@ fun PayamGuardApp(
                                                     color = Color.White,
                                                     fontWeight = FontWeight.SemiBold,
                                                     style = MaterialTheme.typography.titleMedium
+                                                )
+                                            }
+                                        },
+                                        title = {
+                                            Text(
+                                                appTitle,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        actions = {
+                                            IconButton(onClick = { showCommandPalette = true }) {
+                                                Icon(
+                                                    Icons.Default.Search,
+                                                    contentDescription = strings.searchPlaceholder,
+                                                    modifier = Modifier.size(iconSize)
                                                 )
                                             }
                                         }
@@ -654,6 +659,7 @@ fun PayamGuardApp(
                         visible = showSlideMenu,
                         title = strings.slidePanelTitle,
                         description = strings.slidePanelDesc,
+                        fromRight = settings.language != "en",
                         items = listOf(
                             SlideOverMenuItem(
                                 icon = Icons.Default.BarChart,
@@ -704,10 +710,17 @@ fun PayamGuardApp(
                                 subView = HomeSubView.SETTINGS
                             },
                             SlideOverMenuItem(
+                                icon = Icons.Default.AutoStories,
+                                iconTint = Color(0xFF38BDF8),
+                                label = strings.appGuideMenuTitle
+                            ) {
+                                showAppTour = true
+                            },
+                            SlideOverMenuItem(
                                 icon = Icons.Default.Info,
                                 iconTint = MaterialTheme.colorScheme.primary,
                                 label = strings.aboutTitle,
-                                badge = "V2.4"
+                                badge = "V1.0.0"
                             ) {
                                 subView = HomeSubView.ABOUT
                             }
@@ -715,6 +728,15 @@ fun PayamGuardApp(
                         footerButtonText = strings.slidePanelFooterBtn,
                         onDismiss = { showSlideMenu = false }
                     )
+
+                    if (showAppTour) {
+                        AppTourDialog(
+                            language = settings.language,
+                            borderBeamVariant = settings.borderBeamVariant,
+                            borderBeamStyle = settings.borderBeamStyle,
+                            onDismiss = { showAppTour = false }
+                        )
+                    }
                 }
             }
         }
@@ -1031,12 +1053,24 @@ private fun ConversationListScreen(
                                             "WHITE" -> Color.White
                                             else -> MaterialTheme.colorScheme.primary
                                         }
-                                        Text(
-                                            text = "${item.unreadCount}",
-                                            color = unreadColor,
-                                            fontSize = settings.unreadBadgeSizeSp.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = unreadColor.copy(alpha = 0.20f),
+                                            border = BorderStroke(1.dp, unreadColor.copy(alpha = 0.55f)),
+                                            modifier = Modifier.defaultMinSize(minWidth = 26.dp, minHeight = 26.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${item.unreadCount}",
+                                                    color = unreadColor,
+                                                    fontSize = settings.unreadBadgeSizeSp.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1339,11 +1373,43 @@ fun ConversationScreen(
             }
         }
     ) { padding ->
+        var showZoomBadge by remember { mutableStateOf(false) }
+        val latestFontScale by rememberUpdatedState(settings.fontScale)
+        LaunchedEffect(showZoomBadge, settings.fontScale) {
+            if (showZoomBadge) {
+                delay(1200)
+                showZoomBadge = false
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        var zoomAccum = 1f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount == 0) break
+                            if (pressedCount >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f) {
+                                    zoomAccum *= zoom
+                                    if (kotlin.math.abs(zoomAccum - 1f) > 0.03f) {
+                                        val nextScale = (latestFontScale * zoomAccum).coerceIn(0.80f, 1.50f)
+                                        viewModel.updateSettings { it.copy(fontScale = nextScale) }
+                                        showZoomBadge = true
+                                        zoomAccum = 1f
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    }
+                }
         ) {
             if (customBgBitmap != null) {
                 Image(
@@ -1849,6 +1915,36 @@ fun ConversationScreen(
                 }
             }
 
+            // نمایشگر آنی درصد بزرگ‌نمایی فونت حین زوم با دو انگشت
+            AnimatedVisibility(
+                visible = showZoomBadge,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    tonalElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.TextFields, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "${(settings.fontScale * 100).roundToInt()}%",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+
             // دکمه پرش به آخرین پیام (فعال و با انیمیشن)
             AnimatedVisibility(
                 visible = showJumpToLatest,
@@ -2318,7 +2414,7 @@ private fun CategorizedSettingsScreen(
                         icon = Icons.Default.Info,
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = strings.aboutTitle,
-                        badgeValue = "V2.4"
+                        badgeValue = "V1.0.0"
                     ) { onOpenAbout() }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -2758,18 +2854,25 @@ private fun SettingsHubCard(
 
 @Composable
 private fun AboutAppScreen(strings: AppStrings) {
+    val context = LocalContext.current
+    fun openUrl(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
-                .size(92.dp)
+                .size(88.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(
                     Brush.linearGradient(
@@ -2778,7 +2881,7 @@ private fun AboutAppScreen(strings: AppStrings) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Shield, null, tint = Color.White, modifier = Modifier.size(48.dp))
+            Icon(Icons.Default.Shield, null, tint = Color.White, modifier = Modifier.size(46.dp))
         }
 
         Text(strings.defaultAppName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
@@ -2804,11 +2907,12 @@ private fun AboutAppScreen(strings: AppStrings) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -2821,7 +2925,8 @@ private fun AboutAppScreen(strings: AppStrings) {
                     strings.aboutCreatorName,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -2830,8 +2935,40 @@ private fun AboutAppScreen(strings: AppStrings) {
             strings.aboutDesc,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
         )
+
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = strings.aboutContactHeader,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        FigmaCategoryCardRow(
+            icon = Icons.Default.PhotoCamera,
+            iconTint = Color(0xFFE1306C),
+            title = "Instagram",
+            badgeValue = "@Khoja3teh"
+        ) { openUrl("https://instagram.com/Khoja3teh") }
+
+        FigmaCategoryCardRow(
+            icon = Icons.AutoMirrored.Filled.Send,
+            iconTint = Color(0xFF229ED9),
+            title = "Telegram",
+            badgeValue = "t.me/khoja3teh"
+        ) { openUrl("https://t.me/khoja3teh") }
+
+        FigmaCategoryCardRow(
+            icon = Icons.Default.Code,
+            iconTint = Color(0xFF34D399),
+            title = "GitHub (Open Source)",
+            badgeValue = "khoja3teha/PayamGuard"
+        ) { openUrl("https://github.com/khoja3teha/PayamGuard") }
+
+        Spacer(Modifier.height(16.dp))
     }
 }
 

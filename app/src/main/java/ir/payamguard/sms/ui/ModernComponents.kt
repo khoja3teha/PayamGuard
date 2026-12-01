@@ -943,6 +943,7 @@ fun SlideOverMenuPanel(
     description: String,
     items: List<SlideOverMenuItem>,
     footerButtonText: String,
+    fromRight: Boolean = true,
     onDismiss: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -966,17 +967,18 @@ fun SlideOverMenuPanel(
         AnimatedVisibility(
             visible = visible,
             enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
+                initialOffsetX = { fullWidth -> if (fromRight) fullWidth else -fullWidth },
                 animationSpec = tween(260)
             ) + fadeIn(tween(180)),
             exit = slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
+                targetOffsetX = { fullWidth -> if (fromRight) fullWidth else -fullWidth },
                 animationSpec = tween(220)
             ) + fadeOut(tween(150)),
-            modifier = Modifier.align(AbsoluteAlignment.CenterRight)
+            modifier = Modifier.align(if (fromRight) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft)
         ) {
             Surface(
-                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                shape = if (fromRight) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
                 tonalElevation = 10.dp,
@@ -1537,5 +1539,223 @@ fun SmsStatsDashboardScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+
+private data class TourStep(
+    val icon: ImageVector,
+    val tint: Color,
+    val badge: String,
+    val title: String,
+    val description: String
+)
+
+/**
+ * Figma-grade Interactive App Tour Guide (V1.0.0)
+ */
+@Composable
+fun AppTourDialog(
+    language: String,
+    borderBeamVariant: String,
+    borderBeamStyle: String,
+    onDismiss: () -> Unit
+) {
+    val isEn = language == "en"
+    val steps = remember(isEn) {
+        if (isEn) listOf(
+            TourStep(
+                Icons.Default.Shield, Color(0xFF34D399), "1 / 5",
+                "100% Offline & Free",
+                "Amessages has ZERO Internet permission. Your SMS, banking alerts, and OTP codes never leave your phone."
+            ),
+            TourStep(
+                Icons.Default.Security, Color(0xFFFB7185), "2 / 5",
+                "Smart Anti-Spam Shield",
+                "Pick Gentle, Balanced, or Fortress protection in Rules. It detects obfuscated Persian/English ads, learns from your blocks, and includes a Live Rule Tester."
+            ),
+            TourStep(
+                Icons.Default.TouchApp, Color(0xFF38BDF8), "3 / 5",
+                "Precision Swipes & Profile Card",
+                "Swipe left or right (~3 cm) on any chat to Archive or Block without accidental triggers. Long-press a contact to open its quick profile card."
+            ),
+            TourStep(
+                Icons.Default.ZoomIn, Color(0xFFA855F7), "4 / 5",
+                "Chat Superpowers",
+                "Pinch with two fingers inside any chat to resize text instantly! Tap the mic icon for Voice Typing, or long-press any bubble for the modern Context Menu."
+            ),
+            TourStep(
+                Icons.Default.BarChart, Color(0xFFF59E0B), "5 / 5",
+                "Spotlight Search & Live Stats",
+                "Tap the search icon (or ⌘K) to jump anywhere fast, and check Counters & Stats in the side menu to see animated analytics of your inbox."
+            )
+        ) else listOf(
+            TourStep(
+                Icons.Default.Shield, Color(0xFF34D399), "۱ از ۵",
+                "۱۰۰٪ آفلاین، رایگان و امن",
+                "Amessages هیچ مجوز اینترنتی ندارد. تمام پیامک‌ها، رمزهای پویا و اطلاعات بانکی شما کاملاً محلی روی گوشی خودتان می‌ماند."
+            ),
+            TourStep(
+                Icons.Default.Security, Color(0xFFFB7185), "۲ از ۵",
+                "سپر هوشمند ضداسپم",
+                "در بخش قوانین، پروفایل ملایم، متعادل یا دژ مستحکم را انتخاب کن. ترفندهای تبلیغاتی (مثل تـخـفـیـف) را خنثی می‌کند، از مسدودی‌ها یاد می‌گیرد و تست‌کننده زنده دارد."
+            ),
+            TourStep(
+                Icons.Default.TouchApp, Color(0xFF38BDF8), "۳ از ۵",
+                "سوایپ دقیق و کارت پروفایل",
+                "با کشیدن افقی (حدود ۳ سانت) به چپ یا راست، بدون دست‌خوردن تصادفی، پیام را آرشیو یا مسدود کن. با نگه داشتن روی مخاطب، کارت پروفایل سریع باز می‌شود."
+            ),
+            TourStep(
+                Icons.Default.ZoomIn, Color(0xFFA855F7), "۴ از ۵",
+                "امکانات حرفه‌ای صفحه چت",
+                "داخل صفحه چت با دو انگشت (زوم این و زوم اوت) اندازه متن را آنی بزرگ و کوچک کن! با آیکون میکروفون تایپ صوتی انجام بده و با لمس طولانی روی پیام، منوی مدرن را ببین."
+            ),
+            TourStep(
+                Icons.Default.BarChart, Color(0xFFF59E0B), "۵ از ۵",
+                "جستجوی سریع و شمارنده آمار",
+                "با آیکون ذره‌بین (جستجوی ⌘K) به هر پیام یا تنظیمی بپر، و در بخش «شمارنده و آمار» منوی کناری، آمار زنده پیام‌های بانکی، مخاطبین و تبلیغات را ببین."
+            )
+        )
+    }
+
+    var currentIndex by remember { mutableIntStateOf(0) }
+    val step = steps[currentIndex]
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BorderBeamBox(
+            cornerRadius = 28.dp,
+            colorVariant = borderBeamVariant,
+            borderStyle = borderBeamStyle,
+            innerGlowEnabled = true,
+            innerGlowStyle = "AURORA",
+            active = true,
+            modifier = Modifier.fillMaxWidth(0.90f)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                tonalElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = step.tint.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = step.badge,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = step.tint,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                    }
+
+                    // Hero Icon Container
+                    Box(
+                        modifier = Modifier
+                            .size(86.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(step.tint.copy(alpha = 0.16f))
+                            .border(1.5.dp, step.tint.copy(alpha = 0.45f), RoundedCornerShape(26.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(step.icon, null, tint = step.tint, modifier = Modifier.size(44.dp))
+                    }
+
+                    Text(
+                        text = step.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Text(
+                        text = step.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    // Step Indicator Dots
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        steps.indices.forEach { i ->
+                            val active = i == currentIndex
+                            Box(
+                                modifier = Modifier
+                                    .height(7.dp)
+                                    .width(if (active) 24.dp else 7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) step.tint
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+                                    )
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    // Navigation Buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (currentIndex > 0) {
+                            OutlinedButton(
+                                onClick = { currentIndex-- },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(if (isEn) "Back" else "قبلی")
+                            }
+                        } else {
+                            TextButton(onClick = onDismiss) {
+                                Text(if (isEn) "Skip" else "رد کردن")
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (currentIndex < steps.lastIndex) currentIndex++
+                                else onDismiss()
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = if (currentIndex < steps.lastIndex) {
+                                    if (isEn) "Next" else "بعدی"
+                                } else {
+                                    if (isEn) "Get Started" else "شروع کن!"
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

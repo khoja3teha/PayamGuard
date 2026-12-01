@@ -191,7 +191,9 @@ data class AppStrings(
     val hoverCardHint: String,
     val hoverCardOpenChat: String,
     val hoverCardLastActive: String,
-    val hoverCardUnreadPrefix: String
+    val hoverCardUnreadPrefix: String,
+    val appGuideMenuTitle: String,
+    val aboutContactHeader: String
 )
 
 fun stringsFor(lang: String): AppStrings = if (lang == "en") {
@@ -203,10 +205,10 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         tabSettings = "Settings",
         aboutTitle = "About Amessages",
         aboutCreatorLabel = "Created & Developed by",
-        aboutCreatorName = "Ali Khojasteh",
-        aboutVersionLabel = "Version 2.4 (Smart Anti-Spam Engine)",
+        aboutCreatorName = "Ali Khojasteh Shorbakhorlo",
+        aboutVersionLabel = "Version 1.0.0",
         aboutOfflineBadge = "100% Offline • Zero Internet Permission",
-        aboutDesc = "Amessages is a privacy-first, ultra-fast SMS messenger and smart anti-spam shield built with modern Android design. All filtering, archiving, and OTP detection happen strictly on your device.",
+        aboutDesc = "Amessages is a 100% free, secure, and completely offline SMS messenger with a smart anti-spam shield. All filtering, archiving, and OTP detection happen strictly on your device with zero Internet permission.",
         pickFromGallery = "Choose Photo from Gallery",
         searchPlaceholder = "Search messages, keywords or contacts...",
         notDefaultTitle = "Not set as Default SMS App",
@@ -386,7 +388,9 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         hoverCardHint = "Selected contact details",
         hoverCardOpenChat = "Open Chat",
         hoverCardLastActive = "Last activity",
-        hoverCardUnreadPrefix = "Unread: "
+        hoverCardUnreadPrefix = "Unread: ",
+        appGuideMenuTitle = "App Guide & Tour",
+        aboutContactHeader = "Contact, Feedback & Open Source"
     )
 } else {
     AppStrings(
@@ -397,10 +401,10 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         tabSettings = "تنظیمات",
         aboutTitle = "درباره برنامه",
         aboutCreatorLabel = "طراحی و ساخت",
-        aboutCreatorName = "علی خجسته",
-        aboutVersionLabel = "نسخه V2.4 (موتور هوشمند ضداسپم)",
+        aboutCreatorName = "علی خجسته شورباخورلو",
+        aboutVersionLabel = "نسخه V1.0.0",
         aboutOfflineBadge = "۱۰۰٪ آفلاین • بدون مجوز اینترنت",
-        aboutDesc = "Amessages یک پیام‌رسان پیامکی مدرن، سریع و کاملاً آفلاین با سپر هوشمند ضداسپم است. تمام فیلترها، آرشیو و تشخیص رمز پویا به صورت کاملاً محلی روی گوشی شما انجام می‌شود.",
+        aboutDesc = "این برنامه کاملاً رایگان، امن و ۱۰۰٪ آفلاین است. Amessages یک پیام‌رسان پیامکی مدرن و سریع با سپر هوشمند ضداسپم است که تمام فیلترها، آرشیو و تشخیص رمز پویا را بدون نیاز به اینترنت و صرفاً روی گوشی شما انجام می‌دهد.",
         pickFromGallery = "انتخاب عکس دلخواه از گالری",
         searchPlaceholder = "جستجو در پیام‌ها، کلمات یا مخاطبین...",
         notDefaultTitle = "Amessages هنوز پیش‌فرض نیست",
@@ -580,6 +584,8 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         hoverCardHint = "جزئیات مخاطب انتخاب‌شده",
         hoverCardOpenChat = "باز کردن گفتگو",
         hoverCardLastActive = "آخرین پیام",
-        hoverCardUnreadPrefix = "خوانده‌نشده: "
+        hoverCardUnreadPrefix = "خوانده‌نشده: ",
+        appGuideMenuTitle = "راهنمای استفاده (تور آموزشی)",
+        aboutContactHeader = "ارتباط با سازنده، بازخورد و سورس پروژه"
     )
 }

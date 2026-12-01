@@ -67,12 +67,12 @@ object SpamFilterEngine {
                 else -> sb.append(ch)
             }
         }
-        return sb.toString().replace(Regex("\s+"), " ").trim()
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
     }
 
     fun extractTokens(body: String): List<String> {
         val clean = normalizeForAntiSpam(body)
-        return clean.split(Regex("[^\p{L}\p{N}]+"))
+        return clean.split(Regex("[^\\p{L}\\p{N}]+"))
             .map { it.trim() }
             .filter { it.length >= 3 && !it.all { ch -> ch.isDigit() } && it !in stopWords }
             .distinct()
