@@ -48,7 +48,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import ir.payamguard.sms.sms.DeviceContact
+import ir.payamguard.sms.sms.DeviceContactsHelper
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -75,7 +82,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, WALLPAPER_BUBBLES, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY
+    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -260,6 +267,7 @@ fun PayamGuardApp(
                                             SettingsCategory.HUB -> strings.tabSettings
                                             SettingsCategory.APPEARANCE -> strings.sectionAppearance
                                             SettingsCategory.WALLPAPER_BUBBLES -> strings.sectionChatBubbleBg
+                                            SettingsCategory.VOICE_TYPING -> strings.sectionVoiceTyping
                                             SettingsCategory.NOTIFICATIONS -> strings.sectionNotifications
                                             SettingsCategory.CALENDAR -> strings.sectionCalendar
                                             SettingsCategory.ANTISPAM -> strings.sectionFilter
@@ -514,10 +522,14 @@ fun PayamGuardApp(
                     if (showNewMessageDialog) {
                         NewMessageDialog(
                             strings = strings,
+                            borderBeamEnabled = settings.borderBeamEnabled,
+                            borderBeamVariant = settings.borderBeamVariant,
                             onDismiss = { showNewMessageDialog = false },
-                            onSend = { num, msg ->
-                                viewModel.sendSms(num, msg)
+                            onOpenChat = { num, name ->
                                 showNewMessageDialog = false
+                                activeAddress = num
+                                activeDisplayName = name.ifBlank { num }
+                                viewModel.loadConversation(num)
                             }
                         )
                     }
@@ -652,8 +664,10 @@ private fun ConversationListScreen(
                 val hasUnread = item.unreadCount > 0
 
                 val dismissState = rememberSwipeToDismissBoxState(
+                    positionalThreshold = { totalDistance -> totalDistance * 0.50f },
                     confirmValueChange = { value ->
                         if (selectedAddresses.isNotEmpty()) return@rememberSwipeToDismissBoxState false
+                        if (value == SwipeToDismissBoxValue.Settled) return@rememberSwipeToDismissBoxState false
                         val action = when (value) {
                             SwipeToDismissBoxValue.StartToEnd -> settings.swipeRightAction
                             SwipeToDismissBoxValue.EndToStart -> settings.swipeLeftAction
@@ -689,12 +703,14 @@ private fun ConversationListScreen(
                     enableDismissFromEndToStart = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty(),
                     backgroundContent = {
                         val dir = dismissState.dismissDirection
+                        val rawProgress = dismissState.progress
+                        val progress = if (dir == SwipeToDismissBoxValue.Settled) 0f else rawProgress.coerceIn(0f, 1f)
                         val action = if (dir == SwipeToDismissBoxValue.StartToEnd) settings.swipeRightAction else settings.swipeLeftAction
-                        val bgColor = when (action) {
-                            "BLOCK" -> MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
-                            "ARCHIVE" -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-                            "PIN" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                            "MARK_READ" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        val baseTint = when (action) {
+                            "BLOCK" -> MaterialTheme.colorScheme.error
+                            "ARCHIVE" -> MaterialTheme.colorScheme.secondary
+                            "PIN" -> MaterialTheme.colorScheme.primary
+                            "MARK_READ" -> MaterialTheme.colorScheme.primary
                             else -> Color.Transparent
                         }
                         val actionIcon = when (action) {
@@ -707,12 +723,36 @@ private fun ConversationListScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(bgColor)
-                                .padding(horizontal = 22.dp),
+                                .background(baseTint.copy(alpha = (0.06f + 0.34f * progress).coerceIn(0f, 0.42f)))
+                                .padding(horizontal = 24.dp),
                             contentAlignment = if (dir == SwipeToDismissBoxValue.StartToEnd)
                                 Alignment.CenterStart else Alignment.CenterEnd
                         ) {
-                            if (actionIcon != null) Icon(actionIcon, null, modifier = Modifier.size(iconSize))
+                            if (actionIcon != null && progress > 0.04f) {
+                                BorderBeamBox(
+                                    cornerRadius = 24.dp,
+                                    colorVariant = if (action == "BLOCK") "SUNSET" else "OCEAN",
+                                    strength = progress,
+                                    active = progress >= 0.45f,
+                                    modifier = Modifier
+                                        .alpha(progress)
+                                        .scale(0.65f + 0.45f * progress)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(baseTint.copy(alpha = 0.25f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            actionIcon,
+                                            null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 ) {
@@ -805,18 +845,12 @@ private fun ConversationListScreen(
                                     )
                                     if (hasUnread) {
                                         Spacer(Modifier.width(8.dp))
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary
-                                        ) {
-                                            Text(
-                                                text = "${item.unreadCount}",
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                        Text(
+                                            text = "${item.unreadCount}",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
                                     }
                                 }
                             }
@@ -1291,47 +1325,256 @@ fun ConversationScreen(
                     }
                 }
 
-                // نوار تایپ مدرن
+                val keyboardController = LocalSoftwareKeyboardController.current
+                var showEmojiPicker by remember { mutableStateOf(false) }
+                var isVoiceActive by remember { mutableStateOf(false) }
+                var isVoiceLocked by remember { mutableStateOf(false) }
+                var voiceRms by remember { mutableFloatStateOf(0f) }
+                var voicePartial by remember { mutableStateOf("") }
+
+                val voiceHelper = remember(context, settings.voiceTypingAutoSpace) {
+                    VoiceTypingHelper(
+                        context = context,
+                        onPartial = { p -> voicePartial = p },
+                        onFinal = { finalTxt ->
+                            if (finalTxt.isNotBlank()) {
+                                val sep = if (inputText.isNotBlank() && settings.voiceTypingAutoSpace) " " else ""
+                                inputText = inputText + sep + finalTxt
+                            }
+                            voicePartial = ""
+                        },
+                        onRms = { r -> voiceRms = r },
+                        onError = { err ->
+                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                        },
+                        onEnd = {
+                            if (!isVoiceLocked) {
+                                isVoiceActive = false
+                                voiceRms = 0f
+                            }
+                        }
+                    )
+                }
+
+                DisposableEffect(Unit) {
+                    onDispose { voiceHelper.stopListening() }
+                }
+
+                // پنل انیمیشن Voice Typing (ThinkingOrb) + قفل
+                AnimatedVisibility(
+                    visible = isVoiceActive,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut()
+                ) {
+                    BorderBeamBox(
+                        cornerRadius = 22.dp,
+                        colorVariant = if (isVoiceLocked) "OCEAN" else settings.borderBeamVariant,
+                        active = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (settings.voiceOrbEnabled) {
+                                VoiceListeningOrb(
+                                    rmsLevel = voiceRms,
+                                    size = 48.dp,
+                                    isLocked = isVoiceLocked
+                                )
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = if (voicePartial.isNotBlank()) voicePartial
+                                    else if (isVoiceLocked) strings.voiceLockedTapToStop
+                                    else strings.voiceSlideUpToLock,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = settings.voiceTypingLanguage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Icon(
+                                if (isVoiceLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = null,
+                                tint = if (isVoiceLocked) Color(0xFF34D399) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // نوار تایپ مدرن با BorderBeam + آیکون ایموجی + دکمه ارسال/تایپ صوتی
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = { Text(strings.messageInputHint) },
-                        shape = RoundedCornerShape(26.dp),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 4
-                    )
+                    BorderBeamBox(
+                        cornerRadius = 26.dp,
+                        colorVariant = settings.borderBeamVariant,
+                        active = settings.borderBeamEnabled,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        OutlinedTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            placeholder = { Text(strings.messageInputHint) },
+                            leadingIcon = {
+                                IconButton(onClick = {
+                                    showEmojiPicker = !showEmojiPicker
+                                    if (showEmojiPicker) keyboardController?.hide()
+                                }) {
+                                    Icon(
+                                        if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
+                                        contentDescription = "Emoji",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(26.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 4
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
-                    MetalCircleButton(
-                        onClick = {
-                            val txt = inputText.trim()
-                            if (txt.isNotEmpty()) {
-                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
-                                    if (ok) {
-                                        inputText = ""
-                                        onConsumeDraft()
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.pointerInput(isVoiceActive, isVoiceLocked, settings.voiceTypingLanguage) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent()
+                                    val firstChange = down.changes.firstOrNull { it.pressed } ?: continue
+                                    val downTime = System.currentTimeMillis()
+                                    val startY = firstChange.position.y
+                                    var startedVoiceHere = false
+
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull() ?: break
+                                        val elapsed = System.currentTimeMillis() - downTime
+
+                                        if (ch.pressed && !startedVoiceHere && !isVoiceLocked && elapsed > 360L) {
+                                            startedVoiceHere = true
+                                            isVoiceActive = true
+                                            voiceHelper.startListening(settings.voiceTypingLanguage)
+                                        }
+
+                                        if (ch.pressed && startedVoiceHere && !isVoiceLocked) {
+                                            val dy = ch.position.y - startY
+                                            if (dy < -70f) {
+                                                isVoiceLocked = true
+                                            }
+                                        }
+
+                                        if (!ch.pressed) {
+                                            if (startedVoiceHere && !isVoiceLocked) {
+                                                voiceHelper.stopListening()
+                                                isVoiceActive = false
+                                                voiceRms = 0f
+                                            }
+                                            break
+                                        }
                                     }
                                 }
                             }
-                        },
-                        size = 46.dp,
-                        preset = MetalPreset.CHROMATIC,
-                        strength = 1f,
-                        innerShadow = true,
-                        isDark = isDarkTheme
+                        }
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            strings.send,
-                            tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
-                            modifier = Modifier.size(20.dp)
+                        MetalCircleButton(
+                            onClick = {
+                                if (isVoiceLocked || isVoiceActive) {
+                                    voiceHelper.stopListening()
+                                    isVoiceLocked = false
+                                    isVoiceActive = false
+                                    voiceRms = 0f
+                                } else {
+                                    val txt = inputText.trim()
+                                    if (txt.isNotEmpty()) {
+                                        viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                            if (ok) {
+                                                inputText = ""
+                                                onConsumeDraft()
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            size = 46.dp,
+                            preset = if (isVoiceActive) MetalPreset.GOLD else MetalPreset.CHROMATIC,
+                            strength = 1f,
+                            innerShadow = true,
+                            isDark = isDarkTheme
+                        ) {
+                            Icon(
+                                when {
+                                    isVoiceLocked -> Icons.Default.Stop
+                                    isVoiceActive -> Icons.Default.Mic
+                                    else -> Icons.AutoMirrored.Filled.Send
+                                },
+                                strings.send,
+                                tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // پنل انتخاب ایموجی
+                AnimatedVisibility(visible = showEmojiPicker) {
+                    val emojis = remember {
+                        listOf(
+                            "😀","😂","🤣","😊","😍","🥰","😘","😎","🤔","😅",
+                            "😢","😭","😡","🤯","🥳","😴","🙏","👍","👎","👏",
+                            "🤝","💪","❤️","🧡","💛","💚","💙","💜","🖤","💔",
+                            "🔥","✨","⭐","🎉","🎁","✅","❌","⚠️","📞","💬"
                         )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            emojis.chunked(8).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    rowItems.forEach { emoji ->
+                                        Text(
+                                            text = emoji,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { inputText += emoji }
+                                                .padding(6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1684,6 +1927,9 @@ private fun CategorizedSettingsScreen(
                     SettingsHubCard(Icons.Default.Wallpaper, strings.sectionChatBubbleBg, settings.chatBgMode) {
                         onSelectCategory(SettingsCategory.WALLPAPER_BUBBLES)
                     }
+                    SettingsHubCard(Icons.Default.Mic, strings.sectionVoiceTyping, "${settings.voiceTypingLanguage} • ${settings.borderBeamVariant}") {
+                        onSelectCategory(SettingsCategory.VOICE_TYPING)
+                    }
                     SettingsHubCard(Icons.Default.Notifications, strings.sectionNotifications, settings.notifFilterMode) {
                         onSelectCategory(SettingsCategory.NOTIFICATIONS)
                     }
@@ -1845,6 +2091,42 @@ private fun CategorizedSettingsScreen(
                         ),
                         settings.receivedBubbleColor
                     ) { v -> viewModel.updateSettings { it.copy(receivedBubbleColor = v) } }
+                }
+
+                SettingsCategory.VOICE_TYPING -> {
+                    ChipSelectorRow(
+                        strings.voiceLangTitle,
+                        listOf(
+                            "fa-IR" to "فارسی (ایران)",
+                            "en-US" to "English (US)",
+                            "ar-SA" to "العربية",
+                            "tr-TR" to "Türkçe",
+                            "de-DE" to "Deutsch",
+                            "fr-FR" to "Français"
+                        ),
+                        settings.voiceTypingLanguage
+                    ) { v -> viewModel.updateSettings { it.copy(voiceTypingLanguage = v) } }
+
+                    SettingSwitchRow(strings.voiceAutoSpaceTitle, "", settings.voiceTypingAutoSpace) { v ->
+                        viewModel.updateSettings { it.copy(voiceTypingAutoSpace = v) }
+                    }
+                    SettingSwitchRow(strings.voiceOrbTitle, "", settings.voiceOrbEnabled) { v ->
+                        viewModel.updateSettings { it.copy(voiceOrbEnabled = v) }
+                    }
+                    HorizontalDivider()
+                    SettingSwitchRow(strings.borderBeamTitle, "", settings.borderBeamEnabled) { v ->
+                        viewModel.updateSettings { it.copy(borderBeamEnabled = v) }
+                    }
+                    ChipSelectorRow(
+                        strings.borderBeamVariantTitle,
+                        listOf(
+                            "COLORFUL" to if (settings.language == "en") "Colorful" else "رنگارنگ",
+                            "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
+                            "SUNSET" to if (settings.language == "en") "Sunset" else "غروب",
+                            "MONO" to if (settings.language == "en") "Mono" else "تک‌رنگ"
+                        ),
+                        settings.borderBeamVariant
+                    ) { v -> viewModel.updateSettings { it.copy(borderBeamVariant = v) } }
                 }
 
                 SettingsCategory.NOTIFICATIONS -> {
@@ -2262,20 +2544,98 @@ private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, 
 }
 
 @Composable
-private fun NewMessageDialog(strings: AppStrings, onDismiss: () -> Unit, onSend: (String, String) -> Unit) {
-    var phone by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
+private fun NewMessageDialog(
+    strings: AppStrings,
+    borderBeamEnabled: Boolean,
+    borderBeamVariant: String,
+    onDismiss: () -> Unit,
+    onOpenChat: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val allContacts = remember { DeviceContactsHelper.loadAllContacts(context) }
+    val filteredContacts = remember(query, allContacts) {
+        if (query.isBlank()) allContacts
+        else allContacts.filter {
+            it.name.contains(query, ignoreCase = true) || it.phone.contains(query, ignoreCase = true)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.newMessageTitle) },
+        title = { Text(strings.newMessageTitle, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(strings.recipientLabel) }, singleLine = true)
-                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text(strings.bodyLabel) }, minLines = 3)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BorderBeamBox(
+                    cornerRadius = 18.dp,
+                    colorVariant = borderBeamVariant,
+                    active = borderBeamEnabled
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(strings.searchContactsHint) },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filteredContacts, key = { it.phone }) { contact ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onOpenChat(contact.phone, contact.name) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ContactAvatarCircle(
+                                displayName = contact.name,
+                                avatarBitmap = null,
+                                size = 40.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    contact.name,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    contact.phone,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { if (phone.isNotBlank() && body.isNotBlank()) onSend(phone.trim(), body.trim()) }) { Text(strings.send) }
+            Button(
+                onClick = {
+                    val clean = query.trim()
+                    if (clean.isNotEmpty()) {
+                        val matched = filteredContacts.firstOrNull()
+                        if (matched != null && clean.any { it.isLetter() }) {
+                            onOpenChat(matched.phone, matched.name)
+                        } else {
+                            onOpenChat(clean, clean)
+                        }
+                    }
+                },
+                enabled = query.isNotBlank()
+            ) { Text(strings.nextAction) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )

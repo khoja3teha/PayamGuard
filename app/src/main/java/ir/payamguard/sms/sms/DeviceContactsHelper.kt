@@ -8,6 +8,12 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import ir.payamguard.sms.domain.SpamFilterEngine
+
+data class DeviceContact(
+    val name: String,
+    val phone: String
+)
 
 object DeviceContactsHelper {
     fun lookupContactName(context: Context, phoneNumber: String): String? {
@@ -60,5 +66,40 @@ object DeviceContactsHelper {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun loadAllContacts(context: Context): List<DeviceContact> {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return emptyList()
+
+        val seen = linkedMapOf<String, DeviceContact>()
+        try {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIdx)?.trim() ?: continue
+                    val rawNum = cursor.getString(numIdx)?.trim() ?: continue
+                    if (rawNum.isBlank()) continue
+                    val norm = SpamFilterEngine.normalizePhone(rawNum)
+                    if (!seen.containsKey(norm)) {
+                        seen[norm] = DeviceContact(name = name, phone = rawNum)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return seen.values.toList()
     }
 }

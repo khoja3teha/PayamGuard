@@ -14,30 +14,36 @@ data class AppSettings(
     val fontScale: Float = 1.0f,
     val iconSizeDp: Float = 24f,
     val bubbleCornerDp: Float = 20f,
-    val showInboxCardBorder: Boolean = false,// پیش‌فرض بدون کادر و یکپارچه (مدرن)
+    val showInboxCardBorder: Boolean = false,
     val customAppTitle: String = "",
     // تاریخ شمسی / میلادی و کالیبراسیون
-    val calendarType: String = "JALALI",     // "JALALI", "GREGORIAN"
+    val calendarType: String = "JALALI",
     val jalaliDayOffset: Int = 0,
     // پس‌زمینه پترن‌دار / عکس و رنگ بالن گفتگو
-    val chatBgMode: String = "GEOMETRIC",    // "NONE", "GEOMETRIC", "DOODLE", "AURORA", "TOPO", "GRID", "CUSTOM_IMAGE"
+    val chatBgMode: String = "GEOMETRIC",
     val customChatBgUri: String = "",
-    val sentBubbleColor: String = "PEACH",   // "PEACH", "EMERALD", "OCEAN", "VIOLET", "ROSE"
-    val receivedBubbleColor: String = "DARK_SURFACE", // "DARK_SURFACE", "SLATE", "WARM_GRAY"
+    val sentBubbleColor: String = "PEACH",
+    val receivedBubbleColor: String = "DARK_SURFACE",
     // نوتیفیکیشن و حباب‌ها
     val notificationsEnabled: Boolean = true,
     val notificationSound: Boolean = true,
     val notificationVibrate: Boolean = true,
     val notificationPrivacyHideBody: Boolean = false,
     val notificationShowOtpAction: Boolean = true,
-    val notifFilterMode: String = "ALL",     // "ALL", "BANK_ONLY", "SELECTED_CONTACTS", "NONE"
-    val bubblesMode: String = "SELECTED",    // "ALL", "SELECTED", "NONE"
+    val notifFilterMode: String = "ALL",
+    val bubblesMode: String = "SELECTED",
     // ژست‌های حرکتی، آرشیو و پیش‌نمایش لینک
     val swipeRightAction: String = "ARCHIVE",
     val swipeLeftAction: String = "BLOCK",
     val archiveOnTopPull: Boolean = true,
     val safeLinkPreviewEnabled: Boolean = true,
-    val inboxPrivacyBlurPreview: Boolean = false
+    val inboxPrivacyBlurPreview: Boolean = false,
+    // تایپ صوتی و افکت‌های نوری (V1.8)
+    val voiceTypingLanguage: String = "fa-IR", // "fa-IR", "en-US", "ar-SA", "tr-TR", "de-DE", "fr-FR"
+    val voiceTypingAutoSpace: Boolean = true,
+    val voiceOrbEnabled: Boolean = true,
+    val borderBeamEnabled: Boolean = true,
+    val borderBeamVariant: String = "COLORFUL" // "COLORFUL", "OCEAN", "SUNSET", "MONO"
 )
 
 class SettingsPrefs(context: Context) {
@@ -74,7 +80,12 @@ class SettingsPrefs(context: Context) {
         swipeLeftAction = prefs.getString("swipe_left", "BLOCK") ?: "BLOCK",
         archiveOnTopPull = prefs.getBoolean("archive_top_pull", true),
         safeLinkPreviewEnabled = prefs.getBoolean("safe_link_preview", true),
-        inboxPrivacyBlurPreview = prefs.getBoolean("inbox_privacy_blur", false)
+        inboxPrivacyBlurPreview = prefs.getBoolean("inbox_privacy_blur", false),
+        voiceTypingLanguage = prefs.getString("voice_lang", "fa-IR") ?: "fa-IR",
+        voiceTypingAutoSpace = prefs.getBoolean("voice_auto_space", true),
+        voiceOrbEnabled = prefs.getBoolean("voice_orb_enabled", true),
+        borderBeamEnabled = prefs.getBoolean("border_beam_enabled", true),
+        borderBeamVariant = prefs.getString("border_beam_variant", "COLORFUL") ?: "COLORFUL"
     )
 
     fun save(s: AppSettings) {
@@ -110,6 +121,11 @@ class SettingsPrefs(context: Context) {
             .putBoolean("archive_top_pull", s.archiveOnTopPull)
             .putBoolean("safe_link_preview", s.safeLinkPreviewEnabled)
             .putBoolean("inbox_privacy_blur", s.inboxPrivacyBlurPreview)
+            .putString("voice_lang", s.voiceTypingLanguage)
+            .putBoolean("voice_auto_space", s.voiceTypingAutoSpace)
+            .putBoolean("voice_orb_enabled", s.voiceOrbEnabled)
+            .putBoolean("border_beam_enabled", s.borderBeamEnabled)
+            .putString("border_beam_variant", s.borderBeamVariant)
             .apply()
     }
 }

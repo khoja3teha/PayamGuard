@@ -132,7 +132,17 @@ data class AppStrings(
     val archivedMsgToast: String,
     val unarchivedMsgToast: String,
     val starredMsgToast: String,
-    val forwardedMsgHint: String
+    val forwardedMsgHint: String,
+    val searchContactsHint: String,
+    val nextAction: String,
+    val sectionVoiceTyping: String,
+    val voiceLangTitle: String,
+    val voiceAutoSpaceTitle: String,
+    val voiceOrbTitle: String,
+    val borderBeamTitle: String,
+    val borderBeamVariantTitle: String,
+    val voiceSlideUpToLock: String,
+    val voiceLockedTapToStop: String
 )
 
 fun stringsFor(lang: String): AppStrings = if (lang == "en") {
@@ -145,7 +155,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "About Amessages",
         aboutCreatorLabel = "Created & Developed by",
         aboutCreatorName = "Ali Khojasteh",
-        aboutVersionLabel = "Version 1.7 (Metal Edition)",
+        aboutVersionLabel = "Version 1.8 (Voice & Beam Edition)",
         aboutOfflineBadge = "100% Offline • Zero Internet Permission",
         aboutDesc = "Amessages is a privacy-first, ultra-fast SMS messenger and smart anti-spam shield built with modern Android design. All filtering, archiving, and OTP detection happen strictly on your device.",
         pickFromGallery = "Choose Photo from Gallery",
@@ -268,7 +278,17 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         archivedMsgToast = "Moved to Archive",
         unarchivedMsgToast = "Restored from Archive",
         starredMsgToast = "Star status updated",
-        forwardedMsgHint = "Forwarded: "
+        forwardedMsgHint = "Forwarded: ",
+        searchContactsHint = "Search contacts or enter number...",
+        nextAction = "Next",
+        sectionVoiceTyping = "Voice Typing & Visual Effects",
+        voiceLangTitle = "Voice Typing Language",
+        voiceAutoSpaceTitle = "Auto-space between voice phrases",
+        voiceOrbTitle = "Voice Orb Sound Animation",
+        borderBeamTitle = "BorderBeam Glow on Inputs & Popups",
+        borderBeamVariantTitle = "BorderBeam Color Style",
+        voiceSlideUpToLock = "Slide up to lock",
+        voiceLockedTapToStop = "Locked • Tap mic to stop"
     )
 } else {
     AppStrings(
@@ -280,7 +300,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "درباره برنامه",
         aboutCreatorLabel = "طراحی و ساخت",
         aboutCreatorName = "علی خجسته",
-        aboutVersionLabel = "نسخه V1.7 (افکت متال)",
+        aboutVersionLabel = "نسخه V1.8 (تایپ صوتی و افکت نوری)",
         aboutOfflineBadge = "۱۰۰٪ آفلاین • بدون مجوز اینترنت",
         aboutDesc = "Amessages یک پیام‌رسان پیامکی مدرن، سریع و کاملاً آفلاین با سپر هوشمند ضداسپم است. تمام فیلترها، آرشیو و تشخیص رمز پویا به صورت کاملاً محلی روی گوشی شما انجام می‌شود.",
         pickFromGallery = "انتخاب عکس دلخواه از گالری",
@@ -403,6 +423,16 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         archivedMsgToast = "به آرشیو منتقل شد",
         unarchivedMsgToast = "از آرشیو خارج شد",
         starredMsgToast = "وضعیت ستاره تغییر کرد",
-        forwardedMsgHint = "فوروارد: "
+        forwardedMsgHint = "فوروارد: ",
+        searchContactsHint = "جستجوی مخاطب یا وارد کردن شماره...",
+        nextAction = "بعدی",
+        sectionVoiceTyping = "تایپ صوتی و افکت‌های نوری",
+        voiceLangTitle = "زبان تایپ صوتی",
+        voiceAutoSpaceTitle = "فاصله خودکار بین جملات صوتی",
+        voiceOrbTitle = "انیمیشن صوتی Orb حین صحبت",
+        borderBeamTitle = "افکت نوری BorderBeam دور کادرها",
+        borderBeamVariantTitle = "طیف رنگ افکت BorderBeam",
+        voiceSlideUpToLock = "بکش بالا برای قفل",
+        voiceLockedTapToStop = "قفل شد • برای توقف لمس کنید"
     )
 }
