@@ -54,7 +54,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -732,49 +739,89 @@ private fun ConversationListScreen(
                 val isSelected = selectedAddresses.contains(item.address)
                 val hasUnread = item.unreadCount > 0
 
-                val dismissState = rememberSwipeToDismissBoxState(
-                    positionalThreshold = { totalDistance -> totalDistance * 0.50f },
-                    confirmValueChange = { value ->
-                        if (selectedAddresses.isNotEmpty()) return@rememberSwipeToDismissBoxState false
-                        if (value == SwipeToDismissBoxValue.Settled) return@rememberSwipeToDismissBoxState false
-                        val action = when (value) {
-                            SwipeToDismissBoxValue.StartToEnd -> settings.swipeRightAction
-                            SwipeToDismissBoxValue.EndToStart -> settings.swipeLeftAction
-                            SwipeToDismissBoxValue.Settled -> "NONE"
-                        }
-                        when (action) {
-                            "ARCHIVE" -> {
-                                val nextArch = !item.isArchived
-                                viewModel.setArchived(item.address, nextArch)
-                                Toast.makeText(
-                                    context,
-                                    if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            "PIN" -> {
-                                viewModel.togglePin(item.address)
-                                Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
-                            }
-                            "BLOCK" -> {
-                                viewModel.blockSender(item.address)
-                                Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
-                            }
-                            "MARK_READ" -> viewModel.markThreadRead(item.threadId)
-                        }
-                        false
-                    }
-                )
+                val density = LocalDensity.current
+                val triggerPx = remember(density) { with(density) { 145.dp.toPx() } } // ~3.5 cm distance, zero velocity trigger
+                val dragOffsetX = remember(item.normalizedAddress) { Animatable(0f) }
+                val canSwipeRight = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty()
+                val canSwipeLeft = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty()
 
-                SwipeToDismissBox(
-                    state = dismissState,
-                    enableDismissFromStartToEnd = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty(),
-                    enableDismissFromEndToStart = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty(),
-                    backgroundContent = {
-                        val dir = dismissState.dismissDirection
-                        val rawProgress = dismissState.progress
-                        val progress = if (dir == SwipeToDismissBoxValue.Settled) 0f else rawProgress.coerceIn(0f, 1f)
-                        val action = if (dir == SwipeToDismissBoxValue.StartToEnd) settings.swipeRightAction else settings.swipeLeftAction
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(item.normalizedAddress, canSwipeRight, canSwipeLeft, settings.swipeRightAction, settings.swipeLeftAction) {
+                            if (!canSwipeRight && !canSwipeLeft) return@pointerInput
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    val finalX = dragOffsetX.value
+                                    scope.launch {
+                                        if (finalX >= triggerPx && canSwipeRight) {
+                                            when (settings.swipeRightAction) {
+                                                "ARCHIVE" -> {
+                                                    val nextArch = !item.isArchived
+                                                    viewModel.setArchived(item.address, nextArch)
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                "PIN" -> {
+                                                    viewModel.togglePin(item.address)
+                                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                                                }
+                                                "BLOCK" -> {
+                                                    viewModel.blockSender(item.address)
+                                                    Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                                                }
+                                                "MARK_READ" -> viewModel.markThreadRead(item.threadId)
+                                            }
+                                        } else if (finalX <= -triggerPx && canSwipeLeft) {
+                                            when (settings.swipeLeftAction) {
+                                                "ARCHIVE" -> {
+                                                    val nextArch = !item.isArchived
+                                                    viewModel.setArchived(item.address, nextArch)
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                "PIN" -> {
+                                                    viewModel.togglePin(item.address)
+                                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                                                }
+                                                "BLOCK" -> {
+                                                    viewModel.blockSender(item.address)
+                                                    Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                                                }
+                                                "MARK_READ" -> viewModel.markThreadRead(item.threadId)
+                                            }
+                                        }
+                                        dragOffsetX.animateTo(0f)
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch { dragOffsetX.animateTo(0f) }
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    val next = dragOffsetX.value + dragAmount
+                                    val clamped = next.coerceIn(
+                                        if (canSwipeLeft) -triggerPx * 1.18f else 0f,
+                                        if (canSwipeRight) triggerPx * 1.18f else 0f
+                                    )
+                                    if (clamped != dragOffsetX.value) {
+                                        change.consume()
+                                        scope.launch { dragOffsetX.snapTo(clamped) }
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    val curX = dragOffsetX.value
+                    val progress = (kotlin.math.abs(curX) / triggerPx).coerceIn(0f, 1f)
+                    if (progress > 0.02f) {
+                        val isRight = curX > 0f
+                        val action = if (isRight) settings.swipeRightAction else settings.swipeLeftAction
                         val baseTint = when (action) {
                             "BLOCK" -> MaterialTheme.colorScheme.error
                             "ARCHIVE" -> MaterialTheme.colorScheme.secondary
@@ -791,26 +838,25 @@ private fun ConversationListScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(baseTint.copy(alpha = (0.06f + 0.34f * progress).coerceIn(0f, 0.42f)))
+                                .matchParentSize()
+                                .background(baseTint.copy(alpha = (0.06f + 0.36f * progress).coerceIn(0f, 0.44f)))
                                 .padding(horizontal = 24.dp),
-                            contentAlignment = if (dir == SwipeToDismissBoxValue.StartToEnd)
-                                AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
+                            contentAlignment = if (isRight) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
                         ) {
-                            if (actionIcon != null && progress > 0.04f) {
+                            if (actionIcon != null) {
                                 BorderBeamBox(
                                     cornerRadius = 24.dp,
                                     colorVariant = if (action == "BLOCK") "SUNSET" else "OCEAN",
                                     strength = progress,
-                                    active = progress >= 0.45f,
+                                    active = progress >= 0.92f,
                                     modifier = Modifier
                                         .alpha(progress)
-                                        .scale(0.65f + 0.45f * progress)
+                                        .scale(0.65f + 0.42f * progress)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .background(baseTint.copy(alpha = 0.25f), CircleShape),
+                                            .background(baseTint.copy(alpha = 0.28f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -824,7 +870,12 @@ private fun ConversationListScreen(
                             }
                         }
                     }
-                ) {
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset { IntOffset(curX.roundToInt(), 0) }
+                    ) {
                     val rowContent: @Composable () -> Unit = {
                         Row(
                             modifier = Modifier
@@ -945,6 +996,7 @@ private fun ConversationListScreen(
                         ) { rowContent() }
                     } else {
                         rowContent()
+                    }
                     }
                 }
             }
@@ -1485,6 +1537,17 @@ fun ConversationScreen(
                     )
                 }
 
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        isVoiceActive = true
+                        voiceHelper.startListening(settings.voiceTypingLanguage)
+                    } else {
+                        Toast.makeText(context, "برای تایپ صوتی مجوز میکروفون لازم است", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
                 DisposableEffect(Unit) {
                     onDispose { voiceHelper.stopListening() }
                 }
@@ -1622,8 +1685,16 @@ fun ConversationScreen(
 
                                             if (ch.pressed && !startedVoiceHere && !isVoiceLocked && elapsed > 340L) {
                                                 startedVoiceHere = true
-                                                isVoiceActive = true
-                                                voiceHelper.startListening(settings.voiceTypingLanguage)
+                                                val hasMic = ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasMic) {
+                                                    isVoiceActive = true
+                                                    voiceHelper.startListening(settings.voiceTypingLanguage)
+                                                } else {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
                                             }
 
                                             if (ch.pressed && startedVoiceHere && !isVoiceLocked) {

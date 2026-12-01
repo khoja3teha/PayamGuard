@@ -608,8 +608,8 @@ fun LiquidGooeyActionMenu(
 
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.54f, stiffness = 360f),
-        label = "gooey_open"
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 340f),
+        label = "gooey_semicircle"
     )
     val blobBg = MaterialTheme.colorScheme.surfaceVariant
     val accent = MaterialTheme.colorScheme.primary
@@ -617,7 +617,7 @@ fun LiquidGooeyActionMenu(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f * progress.coerceIn(0f, 1f)))
+            .background(Color.Black.copy(alpha = 0.60f * progress.coerceIn(0f, 1f)))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -625,21 +625,48 @@ fun LiquidGooeyActionMenu(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .padding(24.dp)
-                .scale(0.82f + 0.18f * progress)
+                .size(width = 340.dp, height = 270.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
         ) {
+            // Glowing liquid semicircle arc behind the buttons
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height * 0.72f
+                val arcR = 122.dp.toPx() * progress
+                drawArc(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.20f * progress),
+                            accent.copy(alpha = 0.55f * progress),
+                            accent.copy(alpha = 0.20f * progress)
+                        )
+                    ),
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(cx - arcR, cy - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = Stroke(width = 24.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // Center title pill at the base of the semicircle
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = blobBg,
-                tonalElevation = 6.dp
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 26.dp)
+                    .scale(0.8f + 0.2f * progress)
             ) {
                 Text(
                     text = title,
@@ -648,74 +675,49 @@ fun LiquidGooeyActionMenu(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
                 )
             }
-            Spacer(Modifier.height(14.dp))
 
-            // Gooey liquid bridge + round buttons in 2 rows of 3
-            Box(contentAlignment = Alignment.Center) {
-                Canvas(
-                    modifier = Modifier
-                        .size(width = 270.dp, height = 175.dp)
-                ) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val bridgeAlpha = (0.35f * progress).coerceIn(0f, 0.45f)
-                    // Liquid melting aura behind the cluster
-                    drawRoundRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accent.copy(alpha = bridgeAlpha), Color.Transparent),
-                            center = Offset(cx, cy),
-                            radius = size.width * 0.58f
-                        ),
-                        cornerRadius = CornerRadius(42.dp.toPx(), 42.dp.toPx())
-                    )
-                }
+            // Semicircle arranged round action blobs (from 180° left to 0° right)
+            val count = actions.size.coerceAtLeast(1)
+            val radiusDp = 122f
+            actions.forEachIndexed { index, item ->
+                val frac = if (count == 1) 0.5f else index.toFloat() / (count - 1).toFloat()
+                val angleRad = PI * (1.0 - frac) // PI (left) -> 0 (right)
+                val targetX = (cos(angleRad) * radiusDp).toFloat()
+                val targetY = (-sin(angleRad) * radiusDp).toFloat() + 48f
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .offset(
+                            x = (targetX * progress).dp,
+                            y = (targetY * progress).dp
+                        )
+                        .scale(0.5f + 0.5f * progress)
+                        .clickable { item.onClick() }
                 ) {
-                    actions.chunked(3).forEachIndexed { rowIdx, rowActions ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            rowActions.forEachIndexed { colIdx, item ->
-                                val dx = ((colIdx - 1) * 28f * (1f - progress)).roundToInt()
-                                val dy = ((rowIdx * 2 - 1) * 20f * (1f - progress)).roundToInt()
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .offset { IntOffset(-dx, -dy) }
-                                        .scale(0.55f + 0.45f * progress)
-                                        .clickable { item.onClick() }
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = blobBg,
-                                        tonalElevation = 6.dp,
-                                        shadowElevation = 8.dp,
-                                        modifier = Modifier.size(60.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = item.icon,
-                                                contentDescription = item.label,
-                                                tint = if (item.tint != Color.Unspecified) item.tint else accent,
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
+                    Surface(
+                        shape = CircleShape,
+                        color = blobBg,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = if (item.tint != Color.Unspecified) item.tint else accent,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
