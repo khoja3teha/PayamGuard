@@ -848,13 +848,19 @@ private fun ConversationListScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 22.dp)
         ) {
-            SmallFloatingActionButton(
+            MetalCircleButton(
                 onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.primary
+                size = 44.dp,
+                preset = MetalPreset.CHROMATIC,
+                strength = 1f,
+                innerShadow = true
             ) {
-                Icon(Icons.Default.KeyboardArrowUp, strings.jumpToTop)
+                Icon(
+                    Icons.Default.KeyboardArrowUp,
+                    strings.jumpToTop,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -1302,7 +1308,7 @@ fun ConversationScreen(
                         maxLines = 4
                     )
                     Spacer(Modifier.width(8.dp))
-                    FilledIconButton(
+                    MetalCircleButton(
                         onClick = {
                             val txt = inputText.trim()
                             if (txt.isNotEmpty()) {
@@ -1313,9 +1319,19 @@ fun ConversationScreen(
                                     }
                                 }
                             }
-                        }
+                        },
+                        size = 46.dp,
+                        preset = MetalPreset.CHROMATIC,
+                        strength = 1f,
+                        innerShadow = true,
+                        isDark = isDarkTheme
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, strings.send, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            strings.send,
+                            tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -1329,17 +1345,24 @@ fun ConversationScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 78.dp)
             ) {
-                SmallFloatingActionButton(
+                MetalCircleButton(
                     onClick = {
                         if (displayedMessages.isNotEmpty()) {
                             scope.launch { listState.animateScrollToItem(displayedMessages.lastIndex) }
                         }
                     },
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.primary
+                    size = 44.dp,
+                    preset = MetalPreset.CHROMATIC,
+                    strength = 1f,
+                    innerShadow = true,
+                    isDark = isDarkTheme
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, strings.jumpToLatest)
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        strings.jumpToLatest,
+                        tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
