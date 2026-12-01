@@ -12,6 +12,7 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import ir.payamguard.sms.data.ContactPreferenceEntity
+import ir.payamguard.sms.domain.OtpExtractor
 import ir.payamguard.sms.domain.SpamFilterEngine
 
 data class SmsItem(
@@ -37,6 +38,17 @@ data class ConversationSummary(
     val bubbleEnabled: Boolean,
     val isMuted: Boolean,
     val isArchived: Boolean
+)
+
+data class SmsAnalyticsStats(
+    val totalMessages: Int = 0,
+    val bankMessages: Int = 0,
+    val contactsMessages: Int = 0,
+    val unknownMessages: Int = 0,
+    val dailyAdsAvg: Int = 0,
+    val quarantinedTotal: Int = 0,
+    val archivedCount: Int = 0,
+    val blockedSendersCount: Int = 0
 )
 
 object DeviceSmsHelper {
@@ -314,5 +326,96 @@ object DeviceSmsHelper {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun computeSmsStats(
+        context: Context,
+        quarantinedCount: Int,
+        quarantinedLast30DaysCount: Int,
+        archivedCount: Int,
+        blockedSendersCount: Int
+    ): SmsAnalyticsStats {
+        if (!hasReadSmsPermission(context)) {
+            return SmsAnalyticsStats(
+                quarantinedTotal = quarantinedCount,
+                archivedCount = archivedCount,
+                blockedSendersCount = blockedSendersCount
+            )
+        }
+        var total = 0
+        var bank = 0
+        var fromContacts = 0
+        var fromUnknown = 0
+        var recentAdLike = quarantinedLast30DaysCount
+        var oldestRecentTs = System.currentTimeMillis()
+        val thirtyDaysAgo = System.currentTimeMillis() - 30L * 86_400_000L
+        val contactCache = hashMapOf<String, Boolean>()
+
+        try {
+            val projection = arrayOf(
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE
+            )
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                val addrIdx = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+
+                while (c.moveToNext() && total < 5000) {
+                    val addr = c.getString(addrIdx) ?: ""
+                    val body = c.getString(bodyIdx) ?: ""
+                    val ts = c.getLong(dateIdx)
+                    val type = c.getInt(typeIdx)
+                    total++
+
+                    val isBank = OtpExtractor.isBankOrOtpMessage(body)
+                    if (isBank) bank++
+
+                    val norm = SpamFilterEngine.normalizePhone(addr)
+                    val isContact = contactCache.getOrPut(norm) {
+                        DeviceContactsHelper.lookupContactName(context, addr) != null
+                    }
+                    if (isContact) {
+                        fromContacts++
+                    } else {
+                        fromUnknown++
+                        if (type == Telephony.Sms.MESSAGE_TYPE_INBOX && ts >= thirtyDaysAgo && !isBank) {
+                            if (ts < oldestRecentTs) oldestRecentTs = ts
+                            val lower = body.lowercase()
+                            if (lower.contains("لغو") || lower.contains("تخفیف") || lower.contains("فروش") ||
+                                lower.contains("جشنواره") || norm.startsWith("981000") || norm.startsWith("982000") ||
+                                norm.startsWith("983000") || norm.startsWith("985000")
+                            ) {
+                                recentAdLike++
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val spanDays = (((System.currentTimeMillis() - oldestRecentTs) / 86_400_000L).toInt()).coerceIn(1, 30)
+        val dailyAds = if (recentAdLike > 0) ((recentAdLike.toFloat() / spanDays).toInt()).coerceAtLeast(1) else 0
+
+        return SmsAnalyticsStats(
+            totalMessages = total,
+            bankMessages = bank,
+            contactsMessages = fromContacts,
+            unknownMessages = fromUnknown,
+            dailyAdsAvg = dailyAds,
+            quarantinedTotal = quarantinedCount,
+            archivedCount = archivedCount,
+            blockedSendersCount = blockedSendersCount
+        )
     }
 }

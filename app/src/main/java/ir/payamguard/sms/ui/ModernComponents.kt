@@ -6,7 +6,19 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import ir.payamguard.sms.sms.SmsAnalyticsStats
+import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -208,7 +220,7 @@ fun SwipeableConversationRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(effectiveOffset.roundToInt(), 0) }
+                .absoluteOffset { IntOffset(effectiveOffset.roundToInt(), 0) }
         ) {
             content()
         }
@@ -904,5 +916,626 @@ fun FigmaSettingsCardGroup(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
+    }
+}
+
+
+// ============================================================================
+// V2.3 Components:
+// 1. SlideOverMenuPanel (right-side slide-over sheet)
+// 2. SelectedContactHoverCard (expanded profile card on selection)
+// 3. FeatureCardGridSelector (2x2 feature card grid for Settings sub-menus)
+// 4. SmsStatsDashboardScreen (2s ease-out cubic animated counters + Replay)
+// ============================================================================
+
+data class SlideOverMenuItem(
+    val icon: ImageVector,
+    val iconTint: Color,
+    val label: String,
+    val badge: String = "",
+    val onClick: () -> Unit
+)
+
+@Composable
+fun SlideOverMenuPanel(
+    visible: Boolean,
+    title: String,
+    description: String,
+    items: List<SlideOverMenuItem>,
+    footerButtonText: String,
+    onDismiss: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(
+                initialOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(260)
+            ) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(220)
+            ) + fadeOut(tween(150)),
+            modifier = Modifier.align(AbsoluteAlignment.CenterRight)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+                tonalElevation = 10.dp,
+                shadowElevation = 20.dp,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = 280.dp, max = 330.dp)
+                    .fillMaxWidth(0.84f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 18.dp)
+                ) {
+                    // Header with Title, Description & Close button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                    Spacer(Modifier.height(10.dp))
+
+                    // Menu Items
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items.forEach { item ->
+                            Surface(
+                                onClick = {
+                                    onDismiss()
+                                    item.onClick()
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(item.iconTint.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(item.icon, null, tint = item.iconTint, modifier = Modifier.size(20.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (item.badge.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = item.iconTint.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = item.badge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = item.iconTint,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text(footerButtonText, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SelectedContactHoverCard(
+    conv: ConversationSummary,
+    lastActivityFormatted: String,
+    strings: AppStrings,
+    onOpenChat: () -> Unit,
+    onCall: () -> Unit,
+    onArchive: () -> Unit,
+    onBlock: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ContactAvatarCircle(
+                    displayName = conv.displayName,
+                    avatarBitmap = conv.avatarBitmap,
+                    isSelected = false,
+                    size = 62.dp
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = conv.displayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = conv.address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${strings.hoverCardLastActive}: $lastActivityFormatted",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+                if (conv.unreadCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "${strings.hoverCardUnreadPrefix}${conv.unreadCount}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            // Bio / Last message preview snippet
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = conv.lastMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+
+            // Quick Action Buttons Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenChat,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.ChatBubbleOutline, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.hoverCardOpenChat, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                FilledTonalIconButton(onClick = onCall) {
+                    Icon(Icons.Default.Call, strings.callAction, modifier = Modifier.size(18.dp))
+                }
+                FilledTonalIconButton(onClick = onArchive) {
+                    Icon(
+                        if (conv.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                        strings.archiveAction,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                FilledTonalIconButton(
+                    onClick = onBlock,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Icon(Icons.Default.Block, strings.blockSender, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+data class FeatureGridOption<T>(
+    val value: T,
+    val title: String,
+    val subtitle: String = "",
+    val icon: ImageVector = Icons.Default.Tune,
+    val tint: Color = Color.Unspecified
+)
+
+/**
+ * 2x2 Feature Card Grid Selector for Settings sub-menus & option selection:
+ * - Icon in rounded container with primary/custom tint
+ * - Title + description
+ * - Active/Selected state: border shifts to primary color (2dp) & background shifts softly
+ */
+@Composable
+fun <T> FeatureCardGridSelector(
+    title: String,
+    options: List<FeatureGridOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        options.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowItems.forEach { opt ->
+                    val isSelected = opt.value == selected
+                    val iconColor = if (opt.tint != Color.Unspecified) opt.tint else MaterialTheme.colorScheme.primary
+                    Surface(
+                        onClick = { onSelect(opt.value) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                        ),
+                        tonalElevation = if (isSelected) 4.dp else 1.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(iconColor.copy(alpha = if (isSelected) 0.24f else 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(opt.icon, null, tint = iconColor, modifier = Modifier.size(19.dp))
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = opt.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (opt.subtitle.isNotBlank()) {
+                                Text(
+                                    text = opt.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                if (rowItems.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+private val EaseOutCubic = Easing { t ->
+    val f = 1f - t
+    1f - f * f * f
+}
+
+fun formatCompactNumber(value: Int): String = when {
+    value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000f)
+    value >= 10_000 -> String.format(Locale.US, "%.1fK", value / 1_000f)
+    value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000f)
+    else -> value.toString()
+}
+
+@Composable
+fun AnimatedStatCounterCard(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    targetValue: Int,
+    replayTrigger: Int,
+    modifier: Modifier = Modifier
+) {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(targetValue, replayTrigger) {
+        anim.snapTo(0f)
+        anim.animateTo(
+            targetValue = targetValue.toFloat(),
+            animationSpec = tween(durationMillis = 2000, easing = EaseOutCubic)
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, iconTint.copy(alpha = 0.28f)),
+        tonalElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
+            }
+            Text(
+                text = formatCompactNumber(anim.value.roundToInt()),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun SmsStatsDashboardScreen(
+    stats: SmsAnalyticsStats,
+    strings: AppStrings,
+    onRefresh: () -> Unit
+) {
+    var replayTrigger by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header banner with Replay button
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = strings.statsScreenTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = strings.aboutOfflineBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onRefresh()
+                        replayTrigger++
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Replay, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.statsReplayBtn, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Hero total messages card (full width)
+        AnimatedStatCounterCard(
+            icon = Icons.Default.Forum,
+            iconTint = MaterialTheme.colorScheme.primary,
+            label = strings.statTotalMessages,
+            targetValue = stats.totalMessages,
+            replayTrigger = replayTrigger,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // 2x2 Grid Row 1: Banking & My Contacts
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AnimatedStatCounterCard(
+                icon = Icons.Default.AccountBalance,
+                iconTint = Color(0xFF34D399),
+                label = strings.statBankMessages,
+                targetValue = stats.bankMessages,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedStatCounterCard(
+                icon = Icons.Default.People,
+                iconTint = Color(0xFF38BDF8),
+                label = strings.statContactsMessages,
+                targetValue = stats.contactsMessages,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 2x2 Grid Row 2: Unknown Senders & Daily Ads
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AnimatedStatCounterCard(
+                icon = Icons.Default.PersonOff,
+                iconTint = Color(0xFFC084FC),
+                label = strings.statUnknownMessages,
+                targetValue = stats.unknownMessages,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedStatCounterCard(
+                icon = Icons.Default.Campaign,
+                iconTint = Color(0xFFF59E0B),
+                label = strings.statDailyAds,
+                targetValue = stats.dailyAdsAvg,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 2x2 Grid Row 3: Archived & Blocked
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AnimatedStatCounterCard(
+                icon = Icons.Default.Archive,
+                iconTint = Color(0xFF60A5FA),
+                label = strings.statArchived,
+                targetValue = stats.archivedCount,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedStatCounterCard(
+                icon = Icons.Default.Block,
+                iconTint = Color(0xFFFB7185),
+                label = strings.statBlocked,
+                targetValue = stats.blockedSendersCount,
+                replayTrigger = replayTrigger,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
     }
 }

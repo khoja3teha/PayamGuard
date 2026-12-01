@@ -174,7 +174,24 @@ data class AppStrings(
     val privateModeLabel: String,
     val privateModeSub: String,
     val autoSyncFilterLabel: String,
-    val autoSyncFilterSub: String
+    val autoSyncFilterSub: String,
+    val slidePanelTitle: String,
+    val slidePanelDesc: String,
+    val slidePanelFooterBtn: String,
+    val statsMenuTitle: String,
+    val statsScreenTitle: String,
+    val statsReplayBtn: String,
+    val statTotalMessages: String,
+    val statBankMessages: String,
+    val statContactsMessages: String,
+    val statUnknownMessages: String,
+    val statDailyAds: String,
+    val statArchived: String,
+    val statBlocked: String,
+    val hoverCardHint: String,
+    val hoverCardOpenChat: String,
+    val hoverCardLastActive: String,
+    val hoverCardUnreadPrefix: String
 )
 
 fun stringsFor(lang: String): AppStrings = if (lang == "en") {
@@ -187,7 +204,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "About Amessages",
         aboutCreatorLabel = "Created & Developed by",
         aboutCreatorName = "Ali Khojasteh",
-        aboutVersionLabel = "Version 2.2 (Pro Voice Typing)",
+        aboutVersionLabel = "Version 2.3 (Slide Sheet, Grid UI & Stats)",
         aboutOfflineBadge = "100% Offline • Zero Internet Permission",
         aboutDesc = "Amessages is a privacy-first, ultra-fast SMS messenger and smart anti-spam shield built with modern Android design. All filtering, archiving, and OTP detection happen strictly on your device.",
         pickFromGallery = "Choose Photo from Gallery",
@@ -352,7 +369,24 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         privateModeLabel = "Private Mode",
         privateModeSub = "Hide previews in list & notifications",
         autoSyncFilterLabel = "Auto Smart Filter",
-        autoSyncFilterSub = "Automatically quarantine spam SMS"
+        autoSyncFilterSub = "Automatically quarantine spam SMS",
+        slidePanelTitle = "Amessages Menu",
+        slidePanelDesc = "Manage your inbox, stats, spam shield & preferences",
+        slidePanelFooterBtn = "Save & Close",
+        statsMenuTitle = "Counters & Stats",
+        statsScreenTitle = "Message Counters",
+        statsReplayBtn = "Replay",
+        statTotalMessages = "Total Messages",
+        statBankMessages = "Banking & OTP",
+        statContactsMessages = "My Contacts",
+        statUnknownMessages = "Unknown Senders",
+        statDailyAds = "Ads / Day",
+        statArchived = "Archived",
+        statBlocked = "Blocked",
+        hoverCardHint = "Selected contact details",
+        hoverCardOpenChat = "Open Chat",
+        hoverCardLastActive = "Last activity",
+        hoverCardUnreadPrefix = "Unread: "
     )
 } else {
     AppStrings(
@@ -364,7 +398,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "درباره برنامه",
         aboutCreatorLabel = "طراحی و ساخت",
         aboutCreatorName = "علی خجسته",
-        aboutVersionLabel = "نسخه V2.2 (تایپ صوتی پیشرفته)",
+        aboutVersionLabel = "نسخه V2.3 (پنل کشویی، شبکه کارت و آمار زنده)",
         aboutOfflineBadge = "۱۰۰٪ آفلاین • بدون مجوز اینترنت",
         aboutDesc = "Amessages یک پیام‌رسان پیامکی مدرن، سریع و کاملاً آفلاین با سپر هوشمند ضداسپم است. تمام فیلترها، آرشیو و تشخیص رمز پویا به صورت کاملاً محلی روی گوشی شما انجام می‌شود.",
         pickFromGallery = "انتخاب عکس دلخواه از گالری",
@@ -529,6 +563,23 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         privateModeLabel = "حالت خصوصی",
         privateModeSub = "مخفی کردن متن پیام در لیست و اعلان‌ها",
         autoSyncFilterLabel = "فیلتر هوشمند خودکار",
-        autoSyncFilterSub = "شناسایی و قرنطینه خودکار پیامک مزاحم"
+        autoSyncFilterSub = "شناسایی و قرنطینه خودکار پیامک مزاحم",
+        slidePanelTitle = "منوی Amessages",
+        slidePanelDesc = "مدیریت پیام‌ها، آمار، سپر ضداسپم و تنظیمات",
+        slidePanelFooterBtn = "ذخیره و بستن",
+        statsMenuTitle = "شمارنده و آمار پیام‌ها",
+        statsScreenTitle = "شمارنده و آمار",
+        statsReplayBtn = "پخش مجدد",
+        statTotalMessages = "کل پیام‌ها",
+        statBankMessages = "پیام‌های بانکی",
+        statContactsMessages = "مخاطبین من",
+        statUnknownMessages = "شماره‌های ناشناس",
+        statDailyAds = "تبلیغات در روز",
+        statArchived = "آرشیو شده‌ها",
+        statBlocked = "مسدود شده‌ها",
+        hoverCardHint = "جزئیات مخاطب انتخاب‌شده",
+        hoverCardOpenChat = "باز کردن گفتگو",
+        hoverCardLastActive = "آخرین پیام",
+        hoverCardUnreadPrefix = "خوانده‌نشده: "
     )
 }

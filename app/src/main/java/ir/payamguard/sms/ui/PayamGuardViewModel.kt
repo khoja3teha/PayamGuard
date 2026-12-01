@@ -13,6 +13,7 @@ import ir.payamguard.sms.data.StarredMessageEntity
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.DeviceSmsHelper
+import ir.payamguard.sms.sms.SmsAnalyticsStats
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +59,9 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val _isDefaultSms = MutableStateFlow(DeviceSmsHelper.isDefaultSmsApp(context))
     val isDefaultSms: StateFlow<Boolean> = _isDefaultSms.asStateFlow()
 
+    private val _smsStats = MutableStateFlow(SmsAnalyticsStats())
+    val smsStats: StateFlow<SmsAnalyticsStats> = _smsStats.asStateFlow()
+
     fun refreshAll() {
         _isDefaultSms.value = DeviceSmsHelper.isDefaultSmsApp(context)
         viewModelScope.launch(Dispatchers.IO) {
@@ -67,8 +71,20 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 .map { SpamFilterEngine.normalizePhone(it.pattern) }
                 .toSet()
             val prefMap = contactPrefDao.getAll().associateBy { it.normalizedAddress }
-            _conversations.value = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = false)
-            _archivedConversations.value = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = true)
+            val inboxList = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = false)
+            val archList = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = true)
+            _conversations.value = inboxList
+            _archivedConversations.value = archList
+            val qList = quarantined.value
+            val thirtyDaysAgo = System.currentTimeMillis() - 30L * 86_400_000L
+            val qRecent = qList.count { it.timestamp >= thirtyDaysAgo }
+            _smsStats.value = DeviceSmsHelper.computeSmsStats(
+                context = context,
+                quarantinedCount = qList.size,
+                quarantinedLast30DaysCount = qRecent,
+                archivedCount = archList.size,
+                blockedSendersCount = blocked.size
+            )
         }
     }
 

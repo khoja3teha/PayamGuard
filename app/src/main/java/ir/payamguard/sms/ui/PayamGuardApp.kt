@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class HomeSubView {
-    LIST, ARCHIVE, QUARANTINE, RULES, SETTINGS, ABOUT
+    LIST, ARCHIVE, QUARANTINE, RULES, STATS, SETTINGS, ABOUT
 }
 
 private enum class SettingsCategory {
@@ -122,6 +122,7 @@ fun PayamGuardApp(
     val quarantined by viewModel.quarantined.collectAsState()
     val rules by viewModel.rules.collectAsState()
     val contactPrefs by viewModel.contactPrefs.collectAsState()
+    val smsStats by viewModel.smsStats.collectAsState()
 
     val strings = remember(settings.language) { stringsFor(settings.language) }
     val layoutDir = if (settings.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -138,6 +139,7 @@ fun PayamGuardApp(
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showCommandPalette by remember { mutableStateOf(false) }
+    var showSlideMenu by remember { mutableStateOf(false) }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
 
@@ -183,8 +185,9 @@ fun PayamGuardApp(
                         }
                     )
                 } else {
-                    BackHandler(enabled = isSelectionMode || searchActive || subView != HomeSubView.LIST) {
+                    BackHandler(enabled = showSlideMenu || isSelectionMode || searchActive || subView != HomeSubView.LIST) {
                         when {
+                            showSlideMenu -> showSlideMenu = false
                             isSelectionMode -> selectedAddresses.clear()
                             searchActive -> {
                                 searchActive = false
@@ -295,6 +298,7 @@ fun PayamGuardApp(
                                         HomeSubView.ARCHIVE -> strings.archiveFolderTitle
                                         HomeSubView.QUARANTINE -> strings.tabQuarantine
                                         HomeSubView.RULES -> strings.tabRules
+                                        HomeSubView.STATS -> strings.statsScreenTitle
                                         HomeSubView.ABOUT -> strings.aboutTitle
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
@@ -337,7 +341,6 @@ fun PayamGuardApp(
                                     )
                                 }
                                 else -> {
-                                    var menuExpanded by remember { mutableStateOf(false) }
                                     TopAppBar(
                                         colors = TopAppBarDefaults.topAppBarColors(
                                             containerColor = MaterialTheme.colorScheme.background,
@@ -367,7 +370,7 @@ fun PayamGuardApp(
                                                     .padding(3.dp)
                                                     .clip(CircleShape)
                                                     .background(Color(0xFF0E6B58))
-                                                    .clickable { menuExpanded = true },
+                                                    .clickable { showSlideMenu = true },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -375,61 +378,6 @@ fun PayamGuardApp(
                                                     color = Color.White,
                                                     fontWeight = FontWeight.SemiBold,
                                                     style = MaterialTheme.typography.titleMedium
-                                                )
-                                            }
-                                            DropdownMenu(
-                                                expanded = menuExpanded,
-                                                onDismissRequest = { menuExpanded = false }
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("${strings.archiveFolderTitle} (${archivedConversations.size})") },
-                                                    leadingIcon = { Icon(Icons.Default.Archive, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        subView = HomeSubView.ARCHIVE
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("${strings.tabQuarantine} (${quarantined.size})") },
-                                                    leadingIcon = { Icon(Icons.Default.Shield, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        subView = HomeSubView.QUARANTINE
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(strings.tabRules) },
-                                                    leadingIcon = { Icon(Icons.Default.Rule, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        subView = HomeSubView.RULES
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(strings.markAllReadAction) },
-                                                    leadingIcon = { Icon(Icons.Default.MarkEmailRead, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        viewModel.markAllRead()
-                                                    }
-                                                )
-                                                HorizontalDivider()
-                                                DropdownMenuItem(
-                                                    text = { Text(strings.tabSettings) },
-                                                    leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        settingsCat = SettingsCategory.HUB
-                                                        subView = HomeSubView.SETTINGS
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(strings.aboutTitle) },
-                                                    leadingIcon = { Icon(Icons.Default.Info, null) },
-                                                    onClick = {
-                                                        menuExpanded = false
-                                                        subView = HomeSubView.ABOUT
-                                                    }
                                                 )
                                             }
                                         }
@@ -568,6 +516,11 @@ fun PayamGuardApp(
                                         strings = strings,
                                         onRequestDefaultSms = onRequestDefaultSms
                                     )
+                                    HomeSubView.STATS -> SmsStatsDashboardScreen(
+                                        stats = smsStats,
+                                        strings = strings,
+                                        onRefresh = { viewModel.refreshAll() }
+                                    )
                                     HomeSubView.ABOUT -> AboutAppScreen(strings = strings)
                                 }
                             }
@@ -640,6 +593,10 @@ fun PayamGuardApp(
                                 CommandActionItem(Icons.Default.Edit, strings.newMessageTitle, "⌘N", "new sms message پیام جدید") {
                                     showNewMessageDialog = true
                                 },
+                                CommandActionItem(Icons.Default.BarChart, strings.statsMenuTitle, "⌘S", "stats counter آمار شمارنده") {
+                                    viewModel.refreshAll()
+                                    subView = HomeSubView.STATS
+                                },
                                 CommandActionItem(Icons.Default.Archive, "${strings.archiveFolderTitle} (${archivedConversations.size})", "⌘A", "archive آرشیو") {
                                     subView = HomeSubView.ARCHIVE
                                 },
@@ -687,6 +644,72 @@ fun PayamGuardApp(
                             onDismiss = { showCommandPalette = false }
                         )
                     }
+
+                    SlideOverMenuPanel(
+                        visible = showSlideMenu,
+                        title = strings.slidePanelTitle,
+                        description = strings.slidePanelDesc,
+                        items = listOf(
+                            SlideOverMenuItem(
+                                icon = Icons.Default.BarChart,
+                                iconTint = Color(0xFF34D399),
+                                label = strings.statsMenuTitle,
+                                badge = formatCompactNumber(smsStats.totalMessages)
+                            ) {
+                                viewModel.refreshAll()
+                                subView = HomeSubView.STATS
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.Archive,
+                                iconTint = Color(0xFF38BDF8),
+                                label = strings.archiveFolderTitle,
+                                badge = "${archivedConversations.size}"
+                            ) {
+                                subView = HomeSubView.ARCHIVE
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.Shield,
+                                iconTint = Color(0xFFFB7185),
+                                label = strings.tabQuarantine,
+                                badge = "${quarantined.size}"
+                            ) {
+                                subView = HomeSubView.QUARANTINE
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.Rule,
+                                iconTint = Color(0xFFF59E0B),
+                                label = strings.tabRules,
+                                badge = "${rules.size}"
+                            ) {
+                                subView = HomeSubView.RULES
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.MarkEmailRead,
+                                iconTint = Color(0xFF60A5FA),
+                                label = strings.markAllReadAction
+                            ) {
+                                viewModel.markAllRead()
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.Settings,
+                                iconTint = Color(0xFFC084FC),
+                                label = strings.tabSettings
+                            ) {
+                                settingsCat = SettingsCategory.HUB
+                                subView = HomeSubView.SETTINGS
+                            },
+                            SlideOverMenuItem(
+                                icon = Icons.Default.Info,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                label = strings.aboutTitle,
+                                badge = "V2.3"
+                            ) {
+                                subView = HomeSubView.ABOUT
+                            }
+                        ),
+                        footerButtonText = strings.slidePanelFooterBtn,
+                        onDismiss = { showSlideMenu = false }
+                    )
                 }
             }
         }
@@ -776,6 +799,59 @@ private fun ConversationListScreen(
                     }
                 }
         ) {
+            val focusedConv = if (selectedAddresses.isNotEmpty()) {
+                val lastSelectedAddr = selectedAddresses.last()
+                filtered.firstOrNull { it.address == lastSelectedAddr }
+            } else null
+
+            if (focusedConv != null) {
+                item(key = "selected_hover_profile_card") {
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.94f),
+                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.94f)
+                    ) {
+                        SelectedContactHoverCard(
+                            conv = focusedConv,
+                            lastActivityFormatted = CalibratedDateFormatter.formatFullDateTime(
+                                focusedConv.timestamp,
+                                settings.calendarType,
+                                settings.jalaliDayOffset,
+                                settings.language
+                            ),
+                            strings = strings,
+                            onOpenChat = {
+                                selectedAddresses.clear()
+                                onOpenConversation(focusedConv)
+                            },
+                            onCall = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:${focusedConv.address}"))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (_: Exception) {}
+                            },
+                            onArchive = {
+                                val nextArch = !focusedConv.isArchived
+                                viewModel.setArchived(focusedConv.address, nextArch)
+                                selectedAddresses.remove(focusedConv.address)
+                                Toast.makeText(
+                                    context,
+                                    if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onBlock = {
+                                viewModel.blockSender(focusedConv.address)
+                                selectedAddresses.remove(focusedConv.address)
+                                Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                }
+            }
+
             if (!isArchiveFolder && settings.archiveOnTopPull && (archiveRevealed || archivedCount > 0)) {
                 item(key = "archive_top_row") {
                     Row(
@@ -2237,7 +2313,7 @@ private fun CategorizedSettingsScreen(
                         icon = Icons.Default.Info,
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = strings.aboutTitle,
-                        badgeValue = "V2.1"
+                        badgeValue = "V2.3"
                     ) { onOpenAbout() }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -2888,34 +2964,75 @@ private fun RulesScreen(
 
 @Composable
 private fun <T> ChipSelectorRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, fontWeight = FontWeight.SemiBold)
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.forEach { (value, label) ->
-                FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
-            }
+    val gridOptions = options.map { (value, label) ->
+        val key = value.toString().uppercase()
+        val (icon, tint) = when {
+            key == "DARK" || key == "AMOLED" -> Icons.Default.DarkMode to Color(0xFFA855F7)
+            key == "LIGHT" -> Icons.Default.LightMode to Color(0xFFF59E0B)
+            key == "SYSTEM" -> Icons.Default.SettingsBrightness to Color(0xFF38BDF8)
+            key == "PEACH" -> Icons.Default.ColorLens to Color(0xFFF6B889)
+            key == "EMERALD" || key == "FOREST" -> Icons.Default.ColorLens to Color(0xFF34D399)
+            key == "OCEAN" || key == "ICE" -> Icons.Default.ColorLens to Color(0xFF38BDF8)
+            key == "VIOLET" || key == "CANDY" -> Icons.Default.ColorLens to Color(0xFFC084FC)
+            key == "AMBER" || key == "GOLD" -> Icons.Default.ColorLens to Color(0xFFFBBF24)
+            key == "ROSE" || key == "SUNSET" -> Icons.Default.ColorLens to Color(0xFFFB7185)
+            key == "COLORFUL" || key == "RAINBOW_FLOW" -> Icons.Default.AutoAwesome to Color(0xFFF472B6)
+            key == "MONO" || key == "WHITE" -> Icons.Default.Contrast to Color(0xFFE2E8F0)
+            key == "FA" || key == "EN" || key.contains("-") -> Icons.Default.Translate to Color(0xFF38BDF8)
+            key == "SANS" || key == "SERIF" || key == "DEFAULT" -> Icons.Default.FontDownload to Color(0xFFC084FC)
+            key == "ARCHIVE" -> Icons.Default.Archive to Color(0xFF38BDF8)
+            key == "BLOCK" -> Icons.Default.Block to Color(0xFFFB7185)
+            key == "PIN" -> Icons.Default.PushPin to Color(0xFFF59E0B)
+            key == "MARK_READ" -> Icons.Default.MarkEmailRead to Color(0xFF34D399)
+            key == "JALALI" || key == "GREGORIAN" -> Icons.Default.CalendarMonth to Color(0xFF34D399)
+            key == "RIBBON_RING" || key == "MONO_GLOBE" || key == "EMOTION_SPECTRUM" || key == "SONAR_ORB" -> Icons.Default.GraphicEq to Color(0xFF38BDF8)
+            key == "SWEEP" || key == "DUAL" || key == "PULSE" || key == "DASHED" -> Icons.Default.Bolt to Color(0xFFFBBF24)
+            key == "AURORA" || key == "SHIMMER" || key == "WAVE" || key == "PARTICLES" -> Icons.Default.AutoFixHigh to Color(0xFFC084FC)
+            key == "CLOVER" || key == "CAT" || key == "STAR" || key == "DROID" -> Icons.Default.SmartToy to Color(0xFF22C55E)
+            key == "NONE" -> Icons.Default.DoNotDisturbOn to Color(0xFF94A3B8)
+            else -> Icons.Default.Tune to Color.Unspecified
         }
+        FeatureGridOption(
+            value = value,
+            title = label,
+            icon = icon,
+            tint = tint
+        )
     }
+    FeatureCardGridSelector(
+        title = title,
+        options = gridOptions,
+        selected = selected,
+        onSelect = onSelect
+    )
 }
 
 @Composable
 private fun SliderSettingRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Text(title, fontWeight = FontWeight.SemiBold)
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Slider(value = value, onValueChange = onChange, valueRange = range)
+        }
     }
 }
 
 @Composable
 private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
+    FigmaToggleCardRow(
+        icon = if (checked) Icons.Default.Bolt else Icons.Default.ToggleOff,
+        iconTint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+        title = title,
+        subtitle = subtitle,
+        checked = checked,
+        onCheckedChange = onCheckedChange
+    )
 }
 
 @Composable
