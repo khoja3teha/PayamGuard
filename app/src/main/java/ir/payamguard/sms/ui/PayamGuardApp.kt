@@ -41,7 +41,13 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.app.Activity
+import android.speech.RecognizerIntent
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -113,6 +119,7 @@ fun PayamGuardApp(
     var activeDisplayName by remember { mutableStateOf(initialName ?: initialAddress ?: "") }
     var draftForwardText by remember { mutableStateOf("") }
     var showNewMessageDialog by remember { mutableStateOf(false) }
+    var showAiComingSoonDialog by remember { mutableStateOf(false) }
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -406,14 +413,32 @@ fun PayamGuardApp(
                                 enter = fadeIn() + scaleIn(),
                                 exit = fadeOut() + scaleOut()
                             ) {
-                                ExtendedFloatingActionButton(
-                                    onClick = { showNewMessageDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    icon = { Icon(Icons.Default.ChatBubbleOutline, null, modifier = Modifier.size(20.dp)) },
-                                    text = { Text(strings.newMessageTitle, fontWeight = FontWeight.SemiBold) }
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                                        tonalElevation = 6.dp,
+                                        shadowElevation = 6.dp
+                                    ) {
+                                        BotAvatarCanvas(
+                                            type = settings.botAvatarType,
+                                            size = 54.dp,
+                                            onClick = { showAiComingSoonDialog = true },
+                                            modifier = Modifier.padding(4.dp)
+                                        )
+                                    }
+                                    ExtendedFloatingActionButton(
+                                        onClick = { showNewMessageDialog = true },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        icon = { Icon(Icons.Default.ChatBubbleOutline, null, modifier = Modifier.size(20.dp)) },
+                                        text = { Text(strings.newMessageTitle, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                }
                             }
                         }
                     ) { padding ->
@@ -524,12 +549,56 @@ fun PayamGuardApp(
                             strings = strings,
                             borderBeamEnabled = settings.borderBeamEnabled,
                             borderBeamVariant = settings.borderBeamVariant,
+                            borderBeamStyle = settings.borderBeamStyle,
+                            innerGlowEnabled = settings.innerGlowEnabled,
+                            innerGlowStyle = settings.innerGlowStyle,
                             onDismiss = { showNewMessageDialog = false },
                             onOpenChat = { num, name ->
                                 showNewMessageDialog = false
                                 activeAddress = num
                                 activeDisplayName = name.ifBlank { num }
                                 viewModel.loadConversation(num)
+                            }
+                        )
+                    }
+
+                    if (showAiComingSoonDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showAiComingSoonDialog = false },
+                            title = {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    BorderBeamBox(
+                                        cornerRadius = 38.dp,
+                                        colorVariant = settings.borderBeamVariant,
+                                        borderStyle = settings.borderBeamStyle,
+                                        innerGlowEnabled = settings.innerGlowEnabled,
+                                        innerGlowStyle = settings.innerGlowStyle,
+                                        active = true
+                                    ) {
+                                        BotAvatarCanvas(
+                                            type = settings.botAvatarType,
+                                            size = 74.dp,
+                                            modifier = Modifier.padding(8.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(strings.aiComingSoonTitle, fontWeight = FontWeight.ExtraBold)
+                                }
+                            },
+                            text = {
+                                Text(
+                                    strings.aiComingSoonBody,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            confirmButton = {
+                                Button(onClick = { showAiComingSoonDialog = false }) {
+                                    Text(strings.okAction)
+                                }
                             }
                         )
                     }
@@ -726,7 +795,7 @@ private fun ConversationListScreen(
                                 .background(baseTint.copy(alpha = (0.06f + 0.34f * progress).coerceIn(0f, 0.42f)))
                                 .padding(horizontal = 24.dp),
                             contentAlignment = if (dir == SwipeToDismissBoxValue.StartToEnd)
-                                Alignment.CenterStart else Alignment.CenterEnd
+                                AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
                         ) {
                             if (actionIcon != null && progress > 0.04f) {
                                 BorderBeamBox(
@@ -761,8 +830,8 @@ private fun ConversationListScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
-                                    else Color.Transparent
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                    else MaterialTheme.colorScheme.surface
                                 )
                                 .combinedClickable(
                                     onClick = {
@@ -845,10 +914,18 @@ private fun ConversationListScreen(
                                     )
                                     if (hasUnread) {
                                         Spacer(Modifier.width(8.dp))
+                                        val unreadColor = when (settings.unreadBadgeColor) {
+                                            "EMERALD" -> Color(0xFF34D399)
+                                            "OCEAN" -> Color(0xFF38BDF8)
+                                            "ROSE" -> Color(0xFFFB7185)
+                                            "AMBER" -> Color(0xFFFBBF24)
+                                            "WHITE" -> Color.White
+                                            else -> MaterialTheme.colorScheme.primary
+                                        }
                                         Text(
                                             text = "${item.unreadCount}",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            color = unreadColor,
+                                            fontSize = settings.unreadBadgeSizeSp.sp,
                                             fontWeight = FontWeight.ExtraBold
                                         )
                                     }
@@ -982,7 +1059,9 @@ fun ConversationScreen(
     val iconSize = LocalIconSize.current
     val scope = rememberCoroutineScope()
 
-    var inputText by remember(initialDraftText) { mutableStateOf(initialDraftText) }
+    var inputField by remember(initialDraftText) {
+        mutableStateOf(TextFieldValue(initialDraftText, TextRange(initialDraftText.length)))
+    }
     var topMenuExpanded by remember { mutableStateOf(false) }
     var showContactSheet by remember { mutableStateOf(false) }
     var showGroupMembersDialog by remember { mutableStateOf(false) }
@@ -1331,6 +1410,39 @@ fun ConversationScreen(
                 var isVoiceLocked by remember { mutableStateOf(false) }
                 var voiceRms by remember { mutableFloatStateOf(0f) }
                 var voicePartial by remember { mutableStateOf("") }
+                var voicePan by remember { mutableFloatStateOf(0f) }
+
+                fun insertAtCursor(addition: String, autoSpace: Boolean = false) {
+                    val cur = inputField
+                    val text = cur.text
+                    val start = cur.selection.start.coerceIn(0, text.length)
+                    val end = cur.selection.end.coerceIn(0, text.length)
+                    val lo = minOf(start, end)
+                    val hi = maxOf(start, end)
+                    val needSpace = autoSpace && lo > 0 && !text[lo - 1].isWhitespace()
+                    val ins = if (needSpace) " $addition" else addition
+                    val newText = text.substring(0, lo) + ins + text.substring(hi)
+                    val newCursor = lo + ins.length
+                    inputField = TextFieldValue(newText, TextRange(newCursor))
+                }
+
+                // Fallback system voice dialog launcher if SpeechRecognizer service is unavailable
+                val voiceFallbackLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { res ->
+                    if (res.resultCode == Activity.RESULT_OK) {
+                        val spoken = res.data
+                            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                            ?.firstOrNull()
+                            ?.trim()
+                        if (!spoken.isNullOrBlank()) {
+                            insertAtCursor(spoken, autoSpace = settings.voiceTypingAutoSpace)
+                        }
+                    }
+                    isVoiceActive = false
+                    isVoiceLocked = false
+                    voiceRms = 0f
+                }
 
                 val voiceHelper = remember(context, settings.voiceTypingAutoSpace) {
                     VoiceTypingHelper(
@@ -1338,19 +1450,36 @@ fun ConversationScreen(
                         onPartial = { p -> voicePartial = p },
                         onFinal = { finalTxt ->
                             if (finalTxt.isNotBlank()) {
-                                val sep = if (inputText.isNotBlank() && settings.voiceTypingAutoSpace) " " else ""
-                                inputText = inputText + sep + finalTxt
+                                insertAtCursor(finalTxt, autoSpace = settings.voiceTypingAutoSpace)
                             }
                             voicePartial = ""
                         },
-                        onRms = { r -> voiceRms = r },
+                        onRms = { r ->
+                            voiceRms = r
+                            if (settings.voicePositionEnabled) {
+                                voicePan = ((r - 0.45f) * 1.4f).coerceIn(-0.85f, 0.85f)
+                            }
+                        },
                         onError = { err ->
                             Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                        },
+                        onFallbackToDialog = { langTag ->
+                            try {
+                                val fallbackIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, strings.messageInputHint)
+                                }
+                                voiceFallbackLauncher.launch(fallbackIntent)
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "سرویس گفتار به متن روی گوشی نصب نیست", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         onEnd = {
                             if (!isVoiceLocked) {
                                 isVoiceActive = false
                                 voiceRms = 0f
+                                voicePan = 0f
                             }
                         }
                     )
@@ -1360,15 +1489,18 @@ fun ConversationScreen(
                     onDispose { voiceHelper.stopListening() }
                 }
 
-                // پنل انیمیشن Voice Typing (ThinkingOrb) + قفل
+                // پنل انیمیشن Voice Typing (VoiceRing 4-model + Voice Position + قفل)
                 AnimatedVisibility(
                     visible = isVoiceActive,
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut()
                 ) {
                     BorderBeamBox(
-                        cornerRadius = 22.dp,
+                        cornerRadius = 24.dp,
                         colorVariant = if (isVoiceLocked) "OCEAN" else settings.borderBeamVariant,
+                        borderStyle = settings.borderBeamStyle,
+                        innerGlowEnabled = settings.innerGlowEnabled,
+                        innerGlowStyle = settings.innerGlowStyle,
                         active = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1377,17 +1509,19 @@ fun ConversationScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (settings.voiceOrbEnabled) {
-                                VoiceListeningOrb(
+                                VoiceRingView(
+                                    styleKey = settings.voiceRingStyle,
                                     rmsLevel = voiceRms,
-                                    size = 48.dp,
-                                    isLocked = isVoiceLocked
+                                    directionPan = if (settings.voicePositionEnabled) voicePan else 0f,
+                                    isLocked = isVoiceLocked,
+                                    size = 58.dp
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(12.dp))
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -1399,8 +1533,17 @@ fun ConversationScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val posLabel = if (settings.voicePositionEnabled) {
+                                    val side = when {
+                                        voicePan < -0.25f -> "چپ"
+                                        voicePan > 0.25f -> "راست"
+                                        else -> "روبه‌رو"
+                                    }
+                                    val dist = if (voiceRms > 0.35f) "نزدیک" else "دور"
+                                    " • $side ($dist)"
+                                } else ""
                                 Text(
-                                    text = settings.voiceTypingLanguage,
+                                    text = "${settings.voiceTypingLanguage}$posLabel",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -1409,131 +1552,147 @@ fun ConversationScreen(
                                 if (isVoiceLocked) Icons.Default.Lock else Icons.Default.LockOpen,
                                 contentDescription = null,
                                 tint = if (isVoiceLocked) Color(0xFF34D399) else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
 
-                // نوار تایپ مدرن با BorderBeam + آیکون ایموجی + دکمه ارسال/تایپ صوتی
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // نوار تایپ مدرن با VoiceBeam (درخشش صوتی پایین) + BorderBeam + انیمیشن داخل کادر + ایموجی + دکمه ارسال/تایپ صوتی
+                VoiceBeamOverlay(
+                    level = voiceRms,
+                    active = isVoiceActive,
+                    colorVariant = settings.voiceBeamVariant,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    BorderBeamBox(
-                        cornerRadius = 26.dp,
-                        colorVariant = settings.borderBeamVariant,
-                        active = settings.borderBeamEnabled,
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = { inputText = it },
-                            placeholder = { Text(strings.messageInputHint) },
-                            leadingIcon = {
-                                IconButton(onClick = {
-                                    showEmojiPicker = !showEmojiPicker
-                                    if (showEmojiPicker) keyboardController?.hide()
-                                }) {
-                                    Icon(
-                                        if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
-                                        contentDescription = "Emoji",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(26.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 4
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
+                        BorderBeamBox(
+                            cornerRadius = 26.dp,
+                            colorVariant = settings.borderBeamVariant,
+                            borderStyle = settings.borderBeamStyle,
+                            innerGlowEnabled = settings.innerGlowEnabled,
+                            innerGlowStyle = settings.innerGlowStyle,
+                            active = settings.borderBeamEnabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            OutlinedTextField(
+                                value = inputField,
+                                onValueChange = { inputField = it },
+                                placeholder = { Text(strings.messageInputHint) },
+                                leadingIcon = {
+                                    IconButton(onClick = {
+                                        showEmojiPicker = !showEmojiPicker
+                                        if (showEmojiPicker) keyboardController?.hide()
+                                    }) {
+                                        Icon(
+                                            if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
+                                            contentDescription = "Emoji",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(26.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 4
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.pointerInput(isVoiceActive, isVoiceLocked, settings.voiceTypingLanguage) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val down = awaitPointerEvent()
-                                    val firstChange = down.changes.firstOrNull { it.pressed } ?: continue
-                                    val downTime = System.currentTimeMillis()
-                                    val startY = firstChange.position.y
-                                    var startedVoiceHere = false
-
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.pointerInput(isVoiceActive, isVoiceLocked, settings.voiceTypingLanguage) {
+                                awaitPointerEventScope {
                                     while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull() ?: break
-                                        val elapsed = System.currentTimeMillis() - downTime
+                                        val down = awaitPointerEvent()
+                                        val firstChange = down.changes.firstOrNull { it.pressed } ?: continue
+                                        val downTime = System.currentTimeMillis()
+                                        val startY = firstChange.position.y
+                                        var startedVoiceHere = false
 
-                                        if (ch.pressed && !startedVoiceHere && !isVoiceLocked && elapsed > 360L) {
-                                            startedVoiceHere = true
-                                            isVoiceActive = true
-                                            voiceHelper.startListening(settings.voiceTypingLanguage)
-                                        }
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull() ?: break
+                                            val elapsed = System.currentTimeMillis() - downTime
 
-                                        if (ch.pressed && startedVoiceHere && !isVoiceLocked) {
-                                            val dy = ch.position.y - startY
-                                            if (dy < -70f) {
-                                                isVoiceLocked = true
+                                            if (ch.pressed && !startedVoiceHere && !isVoiceLocked && elapsed > 340L) {
+                                                startedVoiceHere = true
+                                                isVoiceActive = true
+                                                voiceHelper.startListening(settings.voiceTypingLanguage)
                                             }
-                                        }
 
-                                        if (!ch.pressed) {
-                                            if (startedVoiceHere && !isVoiceLocked) {
-                                                voiceHelper.stopListening()
-                                                isVoiceActive = false
-                                                voiceRms = 0f
+                                            if (ch.pressed && startedVoiceHere && !isVoiceLocked) {
+                                                val dy = ch.position.y - startY
+                                                if (dy < -65f) {
+                                                    isVoiceLocked = true
+                                                }
                                             }
-                                            break
+
+                                            if (!ch.pressed) {
+                                                if (startedVoiceHere && !isVoiceLocked) {
+                                                    voiceHelper.stopListening()
+                                                    isVoiceActive = false
+                                                    voiceRms = 0f
+                                                }
+                                                break
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                    ) {
-                        MetalCircleButton(
-                            onClick = {
-                                if (isVoiceLocked || isVoiceActive) {
-                                    voiceHelper.stopListening()
-                                    isVoiceLocked = false
-                                    isVoiceActive = false
-                                    voiceRms = 0f
-                                } else {
-                                    val txt = inputText.trim()
-                                    if (txt.isNotEmpty()) {
-                                        viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
-                                            if (ok) {
-                                                inputText = ""
-                                                onConsumeDraft()
+                        ) {
+                            // هاله بزرگ و واضح اطراف دکمه حین نگه داشتن انگشت
+                            VoiceHoldSonarAura(
+                                active = isVoiceActive,
+                                rmsLevel = voiceRms,
+                                isLocked = isVoiceLocked
+                            )
+                            MetalCircleButton(
+                                onClick = {
+                                    if (isVoiceLocked || isVoiceActive) {
+                                        voiceHelper.stopListening()
+                                        isVoiceLocked = false
+                                        isVoiceActive = false
+                                        voiceRms = 0f
+                                    } else {
+                                        val txt = inputField.text.trim()
+                                        if (txt.isNotEmpty()) {
+                                            viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                                if (ok) {
+                                                    inputField = TextFieldValue("", TextRange(0))
+                                                    onConsumeDraft()
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            },
-                            size = 46.dp,
-                            preset = if (isVoiceActive) MetalPreset.GOLD else MetalPreset.CHROMATIC,
-                            strength = 1f,
-                            innerShadow = true,
-                            isDark = isDarkTheme
-                        ) {
-                            Icon(
-                                when {
-                                    isVoiceLocked -> Icons.Default.Stop
-                                    isVoiceActive -> Icons.Default.Mic
-                                    else -> Icons.AutoMirrored.Filled.Send
                                 },
-                                strings.send,
-                                tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
-                                modifier = Modifier.size(20.dp)
-                            )
+                                size = if (isVoiceActive) 54.dp else 46.dp,
+                                preset = if (isVoiceActive) MetalPreset.GOLD else MetalPreset.CHROMATIC,
+                                strength = 1f,
+                                innerShadow = true,
+                                isDark = isDarkTheme
+                            ) {
+                                Icon(
+                                    when {
+                                        isVoiceLocked -> Icons.Default.Stop
+                                        isVoiceActive -> Icons.Default.Mic
+                                        else -> Icons.AutoMirrored.Filled.Send
+                                    },
+                                    strings.send,
+                                    tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
+                                    modifier = Modifier.size(if (isVoiceActive) 24.dp else 20.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // پنل انتخاب ایموجی
+                // پنل انتخاب ایموجی (نشانگر تایپ دقیقاً بعد از ایموجی قرار می‌گیرد)
                 AnimatedVisibility(visible = showEmojiPicker) {
                     val emojis = remember {
                         listOf(
@@ -1568,7 +1727,7 @@ fun ConversationScreen(
                                             style = MaterialTheme.typography.headlineSmall,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable { inputText += emoji }
+                                                .clickable { insertAtCursor(emoji) }
                                                 .padding(6.dp)
                                         )
                                     }
@@ -1612,41 +1771,36 @@ fun ConversationScreen(
     }
 
     selectedMessageForMenu?.let { targetMsg ->
-        AlertDialog(
-            onDismissRequest = { selectedMessageForMenu = null },
-            title = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    MenuActionItem(Icons.AutoMirrored.Filled.Forward, strings.forwardAction) {
-                        selectedMessageForMenu = null
-                        forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
-                    }
-                    MenuActionItem(Icons.Default.ContentCopy, strings.copyAction) {
-                        selectedMessageForMenu = null
-                        copyToClipboard(context, targetMsg.body)
-                    }
-                    MenuActionItem(Icons.Default.Star, strings.starAction) {
-                        selectedMessageForMenu = null
-                        viewModel.toggleStarMessage(address, targetMsg)
-                        Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
-                    }
-                    MenuActionItem(Icons.Default.Delete, strings.delete) {
-                        selectedMessageForMenu = null
-                        viewModel.deleteMessage(address, targetMsg.id)
-                    }
-                    MenuActionItem(Icons.Default.DoneAll, strings.selectMoreAction) {
-                        selectedMessageForMenu = null
-                        if (!multiSelectedMsgIds.contains(targetMsg.id)) multiSelectedMsgIds.add(targetMsg.id)
-                    }
-                    MenuActionItem(Icons.Default.Info, strings.infoAction) {
-                        selectedMessageForMenu = null
-                        detailMessage = targetMsg
-                    }
+        LiquidGooeyActionMenu(
+            title = displayName,
+            actions = listOf(
+                LiquidActionItem(Icons.AutoMirrored.Filled.Forward, strings.forwardAction) {
+                    selectedMessageForMenu = null
+                    forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
+                },
+                LiquidActionItem(Icons.Default.ContentCopy, strings.copyAction) {
+                    selectedMessageForMenu = null
+                    copyToClipboard(context, targetMsg.body)
+                },
+                LiquidActionItem(Icons.Default.Star, strings.starAction, Color(0xFFFBBF24)) {
+                    selectedMessageForMenu = null
+                    viewModel.toggleStarMessage(address, targetMsg)
+                    Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
+                },
+                LiquidActionItem(Icons.Default.Delete, strings.delete, MaterialTheme.colorScheme.error) {
+                    selectedMessageForMenu = null
+                    viewModel.deleteMessage(address, targetMsg.id)
+                },
+                LiquidActionItem(Icons.Default.DoneAll, strings.selectMoreAction) {
+                    selectedMessageForMenu = null
+                    if (!multiSelectedMsgIds.contains(targetMsg.id)) multiSelectedMsgIds.add(targetMsg.id)
+                },
+                LiquidActionItem(Icons.Default.Info, strings.infoAction) {
+                    selectedMessageForMenu = null
+                    detailMessage = targetMsg
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { selectedMessageForMenu = null }) { Text(strings.cancel) }
-            }
+            ),
+            onDismiss = { selectedMessageForMenu = null }
         )
     }
 
@@ -2001,6 +2155,32 @@ private fun CategorizedSettingsScreen(
                     SettingSwitchRow(strings.showInboxCardTitle, strings.showInboxCardSub, settings.showInboxCardBorder) { v ->
                         viewModel.updateSettings { it.copy(showInboxCardBorder = v) }
                     }
+                    HorizontalDivider()
+                    SliderSettingRow("${strings.unreadSizeTitle}: ${settings.unreadBadgeSizeSp.roundToInt()}sp", settings.unreadBadgeSizeSp, 11f..22f) { v ->
+                        viewModel.updateSettings { it.copy(unreadBadgeSizeSp = v) }
+                    }
+                    ChipSelectorRow(
+                        strings.unreadColorTitle,
+                        listOf(
+                            "PRIMARY" to if (settings.language == "en") "Theme" else "رنگ تم",
+                            "EMERALD" to if (settings.language == "en") "Green" else "سبز",
+                            "OCEAN" to if (settings.language == "en") "Blue" else "آبی",
+                            "ROSE" to if (settings.language == "en") "Rose" else "قرمز",
+                            "AMBER" to if (settings.language == "en") "Gold" else "طلایی",
+                            "WHITE" to if (settings.language == "en") "White" else "سفید"
+                        ),
+                        settings.unreadBadgeColor
+                    ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
+                    ChipSelectorRow(
+                        strings.botAvatarTypeTitle,
+                        listOf(
+                            "CLOVER" to "Clover",
+                            "CAT" to "Cat",
+                            "STAR" to "Star",
+                            "DROID" to "Droid"
+                        ),
+                        settings.botAvatarType
+                    ) { v -> viewModel.updateSettings { it.copy(botAvatarType = v) } }
                 }
 
                 SettingsCategory.WALLPAPER_BUBBLES -> {
@@ -2113,10 +2293,50 @@ private fun CategorizedSettingsScreen(
                     SettingSwitchRow(strings.voiceOrbTitle, "", settings.voiceOrbEnabled) { v ->
                         viewModel.updateSettings { it.copy(voiceOrbEnabled = v) }
                     }
+                    ChipSelectorRow(
+                        strings.voiceRingStyleTitle,
+                        listOf(
+                            "RIBBON_RING" to "Ribbon Ring",
+                            "MONO_GLOBE" to "Mono Globe",
+                            "EMOTION_SPECTRUM" to "Emotion Spectrum",
+                            "SONAR_ORB" to "Sonar Orb"
+                        ),
+                        settings.voiceRingStyle
+                    ) { v -> viewModel.updateSettings { it.copy(voiceRingStyle = v) } }
+                    ChipSelectorRow(
+                        strings.voiceBeamColorTitle,
+                        listOf(
+                            "COLORFUL" to "Colorful",
+                            "OCEAN" to "Ocean",
+                            "SUNSET" to "Sunset",
+                            "FOREST" to "Forest",
+                            "CANDY" to "Candy",
+                            "ICE" to "Ice",
+                            "GOLD" to "Gold",
+                            "MONO" to "Mono"
+                        ),
+                        settings.voiceBeamVariant
+                    ) { v -> viewModel.updateSettings { it.copy(voiceBeamVariant = v) } }
+                    SettingSwitchRow(strings.voicePositionTitle, "", settings.voicePositionEnabled) { v ->
+                        viewModel.updateSettings { it.copy(voicePositionEnabled = v) }
+                    }
+
                     HorizontalDivider()
+
                     SettingSwitchRow(strings.borderBeamTitle, "", settings.borderBeamEnabled) { v ->
                         viewModel.updateSettings { it.copy(borderBeamEnabled = v) }
                     }
+                    ChipSelectorRow(
+                        strings.borderBeamStyleTitle,
+                        listOf(
+                            "SWEEP" to if (settings.language == "en") "Sweep" else "چرخشی",
+                            "DUAL" to if (settings.language == "en") "Dual Beam" else "دوبل",
+                            "PULSE" to if (settings.language == "en") "Pulse" else "تپشی",
+                            "DASHED" to if (settings.language == "en") "Dashed" else "خط‌چین متحرک",
+                            "RAINBOW_FLOW" to if (settings.language == "en") "Flow" else "جریان پیوسته"
+                        ),
+                        settings.borderBeamStyle
+                    ) { v -> viewModel.updateSettings { it.copy(borderBeamStyle = v) } }
                     ChipSelectorRow(
                         strings.borderBeamVariantTitle,
                         listOf(
@@ -2127,6 +2347,23 @@ private fun CategorizedSettingsScreen(
                         ),
                         settings.borderBeamVariant
                     ) { v -> viewModel.updateSettings { it.copy(borderBeamVariant = v) } }
+
+                    HorizontalDivider()
+
+                    SettingSwitchRow(strings.innerGlowTitle, "", settings.innerGlowEnabled) { v ->
+                        viewModel.updateSettings { it.copy(innerGlowEnabled = v) }
+                    }
+                    ChipSelectorRow(
+                        strings.innerGlowStyleTitle,
+                        listOf(
+                            "AURORA" to if (settings.language == "en") "Aurora" else "شفق",
+                            "SHIMMER" to if (settings.language == "en") "Shimmer" else "درخشش مورب",
+                            "WAVE" to if (settings.language == "en") "Wave" else "موج مایع",
+                            "PARTICLES" to if (settings.language == "en") "Particles" else "ذرات نوری",
+                            "NONE" to if (settings.language == "en") "Off" else "خاموش"
+                        ),
+                        settings.innerGlowStyle
+                    ) { v -> viewModel.updateSettings { it.copy(innerGlowStyle = v) } }
                 }
 
                 SettingsCategory.NOTIFICATIONS -> {
@@ -2548,6 +2785,9 @@ private fun NewMessageDialog(
     strings: AppStrings,
     borderBeamEnabled: Boolean,
     borderBeamVariant: String,
+    borderBeamStyle: String,
+    innerGlowEnabled: Boolean,
+    innerGlowStyle: String,
     onDismiss: () -> Unit,
     onOpenChat: (String, String) -> Unit
 ) {
@@ -2569,6 +2809,9 @@ private fun NewMessageDialog(
                 BorderBeamBox(
                     cornerRadius = 18.dp,
                     colorVariant = borderBeamVariant,
+                    borderStyle = borderBeamStyle,
+                    innerGlowEnabled = innerGlowEnabled,
+                    innerGlowStyle = innerGlowStyle,
                     active = borderBeamEnabled
                 ) {
                     OutlinedTextField(

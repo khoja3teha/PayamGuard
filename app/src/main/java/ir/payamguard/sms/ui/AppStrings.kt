@@ -142,7 +142,19 @@ data class AppStrings(
     val borderBeamTitle: String,
     val borderBeamVariantTitle: String,
     val voiceSlideUpToLock: String,
-    val voiceLockedTapToStop: String
+    val voiceLockedTapToStop: String,
+    val unreadSizeTitle: String,
+    val unreadColorTitle: String,
+    val borderBeamStyleTitle: String,
+    val innerGlowTitle: String,
+    val innerGlowStyleTitle: String,
+    val voiceRingStyleTitle: String,
+    val voiceBeamColorTitle: String,
+    val voicePositionTitle: String,
+    val botAvatarTypeTitle: String,
+    val aiComingSoonTitle: String,
+    val aiComingSoonBody: String,
+    val okAction: String
 )
 
 fun stringsFor(lang: String): AppStrings = if (lang == "en") {
@@ -155,7 +167,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "About Amessages",
         aboutCreatorLabel = "Created & Developed by",
         aboutCreatorName = "Ali Khojasteh",
-        aboutVersionLabel = "Version 1.8 (Voice & Beam Edition)",
+        aboutVersionLabel = "Version 1.9 (Gooey, VoiceRing & Bot AI)",
         aboutOfflineBadge = "100% Offline • Zero Internet Permission",
         aboutDesc = "Amessages is a privacy-first, ultra-fast SMS messenger and smart anti-spam shield built with modern Android design. All filtering, archiving, and OTP detection happen strictly on your device.",
         pickFromGallery = "Choose Photo from Gallery",
@@ -288,7 +300,19 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         borderBeamTitle = "BorderBeam Glow on Inputs & Popups",
         borderBeamVariantTitle = "BorderBeam Color Style",
         voiceSlideUpToLock = "Slide up to lock",
-        voiceLockedTapToStop = "Locked • Tap mic to stop"
+        voiceLockedTapToStop = "Locked • Tap mic to stop",
+        unreadSizeTitle = "Unread Count Size",
+        unreadColorTitle = "Unread Count Color",
+        borderBeamStyleTitle = "BorderBeam Animation Style",
+        innerGlowTitle = "Inner Box Ambient Animation",
+        innerGlowStyleTitle = "Inner Box Effect Style",
+        voiceRingStyleTitle = "Voice Ring Model (4 Styles)",
+        voiceBeamColorTitle = "Voice Bottom Glow Color",
+        voicePositionTitle = "Voice Direction & Distance Tilt",
+        botAvatarTypeTitle = "AI Assistant Bot Avatar",
+        aiComingSoonTitle = "Amessages AI Assistant",
+        aiComingSoonBody = "Smart offline AI assistant is coming soon! Stay tuned for the next upgrade.",
+        okAction = "Got it"
     )
 } else {
     AppStrings(
@@ -300,7 +324,7 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         aboutTitle = "درباره برنامه",
         aboutCreatorLabel = "طراحی و ساخت",
         aboutCreatorName = "علی خجسته",
-        aboutVersionLabel = "نسخه V1.8 (تایپ صوتی و افکت نوری)",
+        aboutVersionLabel = "نسخه V1.9 (افکت‌های صوتی، مایع و ربات هوشمند)",
         aboutOfflineBadge = "۱۰۰٪ آفلاین • بدون مجوز اینترنت",
         aboutDesc = "Amessages یک پیام‌رسان پیامکی مدرن، سریع و کاملاً آفلاین با سپر هوشمند ضداسپم است. تمام فیلترها، آرشیو و تشخیص رمز پویا به صورت کاملاً محلی روی گوشی شما انجام می‌شود.",
         pickFromGallery = "انتخاب عکس دلخواه از گالری",
@@ -433,6 +457,18 @@ fun stringsFor(lang: String): AppStrings = if (lang == "en") {
         borderBeamTitle = "افکت نوری BorderBeam دور کادرها",
         borderBeamVariantTitle = "طیف رنگ افکت BorderBeam",
         voiceSlideUpToLock = "بکش بالا برای قفل",
-        voiceLockedTapToStop = "قفل شد • برای توقف لمس کنید"
+        voiceLockedTapToStop = "قفل شد • برای توقف لمس کنید",
+        unreadSizeTitle = "اندازه عدد پیام‌های خوانده‌نشده",
+        unreadColorTitle = "رنگ عدد پیام‌های خوانده‌نشده",
+        borderBeamStyleTitle = "طرح انیمیشن BorderBeam دور کادر",
+        innerGlowTitle = "انیمیشن نوری داخل کادرها",
+        innerGlowStyleTitle = "طرح انیمیشن داخل کادر",
+        voiceRingStyleTitle = "مدل حلقه صوتی (Voice Ring)",
+        voiceBeamColorTitle = "رنگ درخشش صوتی پایین کادر (VoiceBeam)",
+        voicePositionTitle = "تشخیص جهت و فاصله صدا (Voice Position)",
+        botAvatarTypeTitle = "شکل آواتار ربات هوش مصنوعی",
+        aiComingSoonTitle = "دستیار هوش مصنوعی Amessages",
+        aiComingSoonBody = "دستیار هوشمند Amessages به‌زودی فعال می‌شود! در آپدیت‌های بعدی منتظرش باشید.",
+        okAction = "باشه"
     )
 }

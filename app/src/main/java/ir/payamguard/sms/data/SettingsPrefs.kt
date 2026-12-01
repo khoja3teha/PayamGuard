@@ -16,6 +16,9 @@ data class AppSettings(
     val bubbleCornerDp: Float = 20f,
     val showInboxCardBorder: Boolean = false,
     val customAppTitle: String = "",
+    // تنظیمات عدد پیام‌های خوانده‌نشده (V1.9)
+    val unreadBadgeSizeSp: Float = 15f,
+    val unreadBadgeColor: String = "PRIMARY", // "PRIMARY", "EMERALD", "OCEAN", "ROSE", "AMBER", "WHITE"
     // تاریخ شمسی / میلادی و کالیبراسیون
     val calendarType: String = "JALALI",
     val jalaliDayOffset: Int = 0,
@@ -38,12 +41,19 @@ data class AppSettings(
     val archiveOnTopPull: Boolean = true,
     val safeLinkPreviewEnabled: Boolean = true,
     val inboxPrivacyBlurPreview: Boolean = false,
-    // تایپ صوتی و افکت‌های نوری (V1.8)
+    // تایپ صوتی و افکت‌های نوری (V1.8 & V1.9)
     val voiceTypingLanguage: String = "fa-IR", // "fa-IR", "en-US", "ar-SA", "tr-TR", "de-DE", "fr-FR"
     val voiceTypingAutoSpace: Boolean = true,
     val voiceOrbEnabled: Boolean = true,
+    val voiceRingStyle: String = "RIBBON_RING", // "RIBBON_RING", "MONO_GLOBE", "EMOTION_SPECTRUM", "SONAR_ORB"
+    val voiceBeamVariant: String = "COLORFUL",  // "COLORFUL", "OCEAN", "SUNSET", "FOREST", "CANDY", "ICE", "GOLD", "MONO"
+    val voicePositionEnabled: Boolean = true,
     val borderBeamEnabled: Boolean = true,
-    val borderBeamVariant: String = "COLORFUL" // "COLORFUL", "OCEAN", "SUNSET", "MONO"
+    val borderBeamVariant: String = "COLORFUL", // "COLORFUL", "OCEAN", "SUNSET", "MONO"
+    val borderBeamStyle: String = "SWEEP",      // "SWEEP", "DUAL", "PULSE", "DASHED", "RAINBOW_FLOW"
+    val innerGlowEnabled: Boolean = true,
+    val innerGlowStyle: String = "AURORA",      // "NONE", "AURORA", "SHIMMER", "WAVE", "PARTICLES"
+    val botAvatarType: String = "CLOVER"        // "CLOVER", "CAT", "STAR", "DROID"
 )
 
 class SettingsPrefs(context: Context) {
@@ -63,6 +73,8 @@ class SettingsPrefs(context: Context) {
         bubbleCornerDp = prefs.getFloat("bubble_corner_dp", 20f),
         showInboxCardBorder = prefs.getBoolean("show_inbox_card", false),
         customAppTitle = prefs.getString("custom_app_title", "") ?: "",
+        unreadBadgeSizeSp = prefs.getFloat("unread_badge_size_sp", 15f),
+        unreadBadgeColor = prefs.getString("unread_badge_color", "PRIMARY") ?: "PRIMARY",
         calendarType = prefs.getString("calendar_type", "JALALI") ?: "JALALI",
         jalaliDayOffset = prefs.getInt("jalali_offset", 0),
         chatBgMode = prefs.getString("chat_bg_mode", "GEOMETRIC") ?: "GEOMETRIC",
@@ -84,8 +96,15 @@ class SettingsPrefs(context: Context) {
         voiceTypingLanguage = prefs.getString("voice_lang", "fa-IR") ?: "fa-IR",
         voiceTypingAutoSpace = prefs.getBoolean("voice_auto_space", true),
         voiceOrbEnabled = prefs.getBoolean("voice_orb_enabled", true),
+        voiceRingStyle = prefs.getString("voice_ring_style", "RIBBON_RING") ?: "RIBBON_RING",
+        voiceBeamVariant = prefs.getString("voice_beam_variant", "COLORFUL") ?: "COLORFUL",
+        voicePositionEnabled = prefs.getBoolean("voice_pos_enabled", true),
         borderBeamEnabled = prefs.getBoolean("border_beam_enabled", true),
-        borderBeamVariant = prefs.getString("border_beam_variant", "COLORFUL") ?: "COLORFUL"
+        borderBeamVariant = prefs.getString("border_beam_variant", "COLORFUL") ?: "COLORFUL",
+        borderBeamStyle = prefs.getString("border_beam_style", "SWEEP") ?: "SWEEP",
+        innerGlowEnabled = prefs.getBoolean("inner_glow_enabled", true),
+        innerGlowStyle = prefs.getString("inner_glow_style", "AURORA") ?: "AURORA",
+        botAvatarType = prefs.getString("bot_avatar_type", "CLOVER") ?: "CLOVER"
     )
 
     fun save(s: AppSettings) {
@@ -103,6 +122,8 @@ class SettingsPrefs(context: Context) {
             .putFloat("bubble_corner_dp", s.bubbleCornerDp)
             .putBoolean("show_inbox_card", s.showInboxCardBorder)
             .putString("custom_app_title", s.customAppTitle)
+            .putFloat("unread_badge_size_sp", s.unreadBadgeSizeSp)
+            .putString("unread_badge_color", s.unreadBadgeColor)
             .putString("calendar_type", s.calendarType)
             .putInt("jalali_offset", s.jalaliDayOffset)
             .putString("chat_bg_mode", s.chatBgMode)
@@ -124,8 +145,15 @@ class SettingsPrefs(context: Context) {
             .putString("voice_lang", s.voiceTypingLanguage)
             .putBoolean("voice_auto_space", s.voiceTypingAutoSpace)
             .putBoolean("voice_orb_enabled", s.voiceOrbEnabled)
+            .putString("voice_ring_style", s.voiceRingStyle)
+            .putString("voice_beam_variant", s.voiceBeamVariant)
+            .putBoolean("voice_pos_enabled", s.voicePositionEnabled)
             .putBoolean("border_beam_enabled", s.borderBeamEnabled)
             .putString("border_beam_variant", s.borderBeamVariant)
+            .putString("border_beam_style", s.borderBeamStyle)
+            .putBoolean("inner_glow_enabled", s.innerGlowEnabled)
+            .putString("inner_glow_style", s.innerGlowStyle)
+            .putString("bot_avatar_type", s.botAvatarType)
             .apply()
     }
 }
