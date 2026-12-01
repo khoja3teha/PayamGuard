@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import ir.payamguard.sms.data.AppSettings
 import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.data.FilterRuleEntity
+import ir.payamguard.sms.data.LearnedTokenEntity
 import ir.payamguard.sms.data.PayamGuardDatabase
 import ir.payamguard.sms.data.QuarantinedMessageEntity
 import ir.payamguard.sms.data.SettingsPrefs
@@ -30,6 +31,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val quarantineDao = db.quarantinedMessageDao()
     private val contactPrefDao = db.contactPreferenceDao()
     private val starredDao = db.starredMessageDao()
+    private val learnedTokenDao = db.learnedTokenDao()
     private val settingsPrefs = SettingsPrefs(context)
 
     val rules: StateFlow<List<FilterRuleEntity>> = ruleDao.observeAll()
@@ -42,6 +44,9 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val starredMessages: StateFlow<List<StarredMessageEntity>> = starredDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val learnedTokens: StateFlow<List<LearnedTokenEntity>> = learnedTokenDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _conversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
@@ -225,12 +230,18 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addRule(type: String, pattern: String) {
+    fun addRule(type: String, pattern: String, action: String = "QUARANTINE") {
         val clean = pattern.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            ruleDao.insert(FilterRuleEntity(type = type, pattern = clean))
+            ruleDao.insert(FilterRuleEntity(type = type, pattern = clean, action = action))
             refreshAll()
+        }
+    }
+
+    fun clearLearnedTokens() {
+        viewModelScope.launch(Dispatchers.IO) {
+            learnedTokenDao.clearAll()
         }
     }
 
@@ -245,7 +256,35 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.IO) {
             val norm = SpamFilterEngine.normalizePhone(address)
             ruleDao.deleteByTypeAndPattern("ALLOW_SENDER", norm)
-            ruleDao.insert(FilterRuleEntity(type = "BLOCK_SENDER", pattern = norm))
+            ruleDao.insert(FilterRuleEntity(type = "BLOCK_SENDER", pattern = norm, action = _settings.value.defaultSpamAction))
+
+            // Move latest message from this sender directly to Quarantine (قرنطینه) & train offline self-learning
+            val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, address)
+            val latest = senderMsgs.lastOrNull()
+            val bodyToQuarantine = latest?.body ?: "فرستنده مسدودشده: $address"
+            val tsToQuarantine = latest?.date ?: System.currentTimeMillis()
+            quarantineDao.insert(
+                QuarantinedMessageEntity(
+                    address = address,
+                    body = bodyToQuarantine,
+                    timestamp = tsToQuarantine,
+                    reason = "مسدودشده توسط شما",
+                    score = 100
+                )
+            )
+
+            if (_settings.value.selfLearningEnabled && latest != null) {
+                for (tok in SpamFilterEngine.extractTokens(latest.body)) {
+                    val existing = learnedTokenDao.getByToken(tok)
+                    learnedTokenDao.upsert(
+                        LearnedTokenEntity(
+                            token = tok,
+                            spamCount = (existing?.spamCount ?: 0) + 2,
+                            hamCount = existing?.hamCount ?: 0
+                        )
+                    )
+                }
+            }
             refreshAll()
         }
     }
@@ -257,6 +296,20 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             ruleDao.insert(FilterRuleEntity(type = "ALLOW_SENDER", pattern = norm))
             DeviceSmsHelper.insertIncomingSmsToSystem(context, item.address, item.body, item.timestamp)
             quarantineDao.delete(item)
+
+            // Train offline self-learning that these tokens are safe (ham)
+            if (_settings.value.selfLearningEnabled) {
+                for (tok in SpamFilterEngine.extractTokens(item.body)) {
+                    val existing = learnedTokenDao.getByToken(tok)
+                    learnedTokenDao.upsert(
+                        LearnedTokenEntity(
+                            token = tok,
+                            spamCount = existing?.spamCount ?: 0,
+                            hamCount = (existing?.hamCount ?: 0) + 2
+                        )
+                    )
+                }
+            }
             refreshAll()
         }
     }

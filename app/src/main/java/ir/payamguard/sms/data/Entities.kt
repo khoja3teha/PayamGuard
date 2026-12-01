@@ -8,6 +8,7 @@ data class FilterRuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val type: String, // "BLOCK_SENDER", "BLOCK_KEYWORD", "ALLOW_SENDER"
     val pattern: String,
+    val action: String = "QUARANTINE", // "QUARANTINE", "ARCHIVE", "DELETE"
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -28,9 +29,9 @@ data class ContactPreferenceEntity(
     val bubbleEnabled: Boolean = false,
     val isMuted: Boolean = false,
     val isArchived: Boolean = false,
-    val notifOnlyMode: Boolean = false, // اگر در لیست نوتیفیکیشن انتخابی باشد
-    val chatBubbleColor: String = "DEFAULT", // "DEFAULT", "PEACH", "EMERALD", "OCEAN", "VIOLET"
-    val groupMembers: String = "" // لیست شماره‌های اضافه‌شده برای ارسال گروهی (جداشده با کاما)
+    val notifOnlyMode: Boolean = false,
+    val chatBubbleColor: String = "DEFAULT",
+    val groupMembers: String = ""
 )
 
 @Entity(tableName = "starred_messages")
@@ -39,4 +40,12 @@ data class StarredMessageEntity(
     val address: String,
     val body: String,
     val timestamp: Long
+)
+
+@Entity(tableName = "learned_tokens")
+data class LearnedTokenEntity(
+    @PrimaryKey val token: String,
+    val spamCount: Int = 0,
+    val hamCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
 )

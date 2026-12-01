@@ -2,28 +2,37 @@ package ir.payamguard.sms.domain
 
 import ir.payamguard.sms.data.AppSettings
 import ir.payamguard.sms.data.FilterRuleEntity
+import ir.payamguard.sms.data.LearnedTokenEntity
 
 data class FilterDecision(
     val isSpam: Boolean,
     val score: Int,
-    val reason: String
+    val reason: String,
+    val action: String = "QUARANTINE" // "QUARANTINE", "ARCHIVE", "DELETE"
 )
 
 object SpamFilterEngine {
 
     private val defaultAdKeywords = listOf(
-        "لغو11", "لغو 11", "لغو۱۱", "لغو ۱۱", "لغو=11", "لغو=۱۱",
-        "تخفیف ویژه", "فروش ویژه", "جشنواره", "قرعه کشی", "قرعه‌کشی",
+        "لغو11", "لغو 11", "لغو=11", "لغو",
+        "تخفیف ویژه", "فروش ویژه", "جشنواره", "قرعه کشی",
         "وام فوری", "بدون ضامن", "کسب درآمد", "درآمد میلیونی",
-        "ثبت نام رایگان", "ثبت‌نام رایگان", "کلیک کنید", "همین حالا خرید",
+        "ثبت نام رایگان", "کلیک کنید", "همین حالا خرید",
         "تبلیغات", "پیشنهاد ویژه", "ارسال رایگان", "کد تخفیف",
-        "شارژ رایگان", "بسته هدیه", "برنده شدید", "جایزه نقدی"
+        "شارژ رایگان", "بسته هدیه", "برنده شدید", "جایزه نقدی",
+        "اقساط", "بلک فرایدی", "حراج"
     )
 
     private val adPrefixes = listOf(
         "981000", "982000", "983000", "985000", "989000",
         "+981000", "+982000", "+983000", "+985000", "+989000",
         "1000", "2000", "3000", "5000", "9000"
+    )
+
+    private val stopWords = setOf(
+        "سلام", "عزیز", "شما", "برای", "این", "است", "هست", "باشید",
+        "لطفا", "تشکر", "ممنون", "از", "به", "در", "با", "که", "را",
+        "the", "and", "for", "you", "your", "with", "from"
     )
 
     fun normalizePhone(raw: String): String {
@@ -38,74 +47,166 @@ object SpamFilterEngine {
         }
     }
 
+    /**
+     * Anti-evasion Persian/Arabic text normalization:
+     * - Converts digits to ASCII
+     * - Replaces Arabic ي/ك/ة/أ/إ/آ with Persian ی/ک/ه/ا
+     * - Strips kashida (ـ), zero-width joiners/non-joiners, and diacritics
+     */
+    fun normalizeForAntiSpam(raw: String): String {
+        val digits = OtpExtractor.normalizeDigits(raw).lowercase()
+        val sb = StringBuilder(digits.length)
+        for (ch in digits) {
+            when (ch) {
+                'ي', 'ى' -> sb.append('ی')
+                'ك' -> sb.append('ک')
+                'ة' -> sb.append('ه')
+                'أ', 'إ', 'آ' -> sb.append('ا')
+                'ـ', '‌', '‍', '‎', '‏' -> { /* strip kashida & ZWNJ */ }
+                in 'ً'..'ٟ' -> { /* strip Arabic diacritics */ }
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().replace(Regex("\s+"), " ").trim()
+    }
+
+    fun extractTokens(body: String): List<String> {
+        val clean = normalizeForAntiSpam(body)
+        return clean.split(Regex("[^\p{L}\p{N}]+"))
+            .map { it.trim() }
+            .filter { it.length >= 3 && !it.all { ch -> ch.isDigit() } && it !in stopWords }
+            .distinct()
+            .take(18)
+    }
+
     fun evaluate(
         address: String,
         body: String,
         isContact: Boolean,
         rules: List<FilterRuleEntity>,
-        settings: AppSettings
+        settings: AppSettings,
+        learnedTokens: List<LearnedTokenEntity> = emptyList()
     ): FilterDecision {
         val cleanAddr = normalizePhone(address)
-        val cleanBody = OtpExtractor.normalizeDigits(body).lowercase()
+        val cleanBody = normalizeForAntiSpam(body)
+        val collapsedBody = cleanBody.replace(" ", "")
+        val defaultAction = settings.defaultSpamAction
 
+        // 1. Whitelist always wins
         val allowMatch = rules.firstOrNull {
             it.type == "ALLOW_SENDER" &&
                 (normalizePhone(it.pattern).equals(cleanAddr, ignoreCase = true) ||
                     cleanAddr.contains(normalizePhone(it.pattern), ignoreCase = true))
         }
-        if (allowMatch != null) return FilterDecision(false, 0, "در لیست سفید")
+        if (allowMatch != null) return FilterDecision(false, 0, "در لیست سفید", "NONE")
 
+        // 2. Explicit blocked sender
         val blockSenderMatch = rules.firstOrNull {
             it.type == "BLOCK_SENDER" &&
                 (normalizePhone(it.pattern).equals(cleanAddr, ignoreCase = true) ||
                     cleanAddr.startsWith(normalizePhone(it.pattern), ignoreCase = true))
         }
         if (blockSenderMatch != null) {
-            return FilterDecision(true, 100, "مسدودشده توسط شما (${blockSenderMatch.pattern})")
+            return FilterDecision(true, 100, "مسدودشده توسط شما (${blockSenderMatch.pattern})", blockSenderMatch.action)
         }
 
-        val blockKeywordMatch = rules.firstOrNull {
-            it.type == "BLOCK_KEYWORD" &&
-                cleanBody.contains(OtpExtractor.normalizeDigits(it.pattern).lowercase())
+        // 3. Explicit blocked keyword (anti-evasion aware)
+        val blockKeywordMatch = rules.firstOrNull { rule ->
+            if (rule.type != "BLOCK_KEYWORD") false
+            else {
+                val normPattern = normalizeForAntiSpam(rule.pattern)
+                val collapsedPattern = normPattern.replace(" ", "")
+                normPattern.isNotEmpty() && (cleanBody.contains(normPattern) || collapsedBody.contains(collapsedPattern))
+            }
         }
         if (blockKeywordMatch != null) {
-            return FilterDecision(true, 95, "کلمه کلیدی مسدود: ${blockKeywordMatch.pattern}")
+            return FilterDecision(true, 95, "کلمه کلیدی مسدود: ${blockKeywordMatch.pattern}", blockKeywordMatch.action)
         }
 
-        if (!settings.smartFilterEnabled) return FilterDecision(false, 0, "فیلتر هوشمند خاموش")
-        if (settings.protectContacts && isContact) return FilterDecision(false, 0, "مخاطب ذخیره‌شده")
+        if (!settings.smartFilterEnabled) return FilterDecision(false, 0, "فیلتر هوشمند خاموش", "NONE")
+        if (settings.protectContacts && isContact) return FilterDecision(false, 0, "مخاطب ذخیره‌شده", "NONE")
         if (settings.protectOtpAndBank && OtpExtractor.isBankOrOtpMessage(body)) {
-            return FilterDecision(false, 0, "پیامک بانکی یا رمز پویا")
+            return FilterDecision(false, 0, "پیامک بانکی یا رمز پویا", "NONE")
+        }
+
+        // 4. FORTRESS profile: only contacts, banks/OTP, and whitelisted senders allowed
+        if (settings.filterProfile == "FORTRESS") {
+            return FilterDecision(true, 92, "پروفایل دژ مستحکم (ناشناس / غیربانکی)", defaultAction)
         }
 
         var score = 0
         val reasons = mutableListOf<String>()
 
-        if (settings.blockAdPrefixes && adPrefixes.any { cleanAddr.startsWith(it) }) {
+        // Conditional rule: Alphanumeric / English brand sender
+        val isAlphaSender = address.any { it.isLetter() }
+        if (settings.ruleBlockAlphaSenders && isAlphaSender && !isContact) {
+            score += 65
+            reasons.add("فرستنده متنی/انگلیسی")
+        }
+
+        // Ad prefixes (active in BALANCED)
+        val isGentle = settings.filterProfile == "GENTLE"
+        if (!isGentle && settings.blockAdPrefixes && adPrefixes.any { cleanAddr.startsWith(it) }) {
             score += 45
             reasons.add("سرشماره تبلیغاتی")
         }
 
-        val matchedKeywords = defaultAdKeywords.filter { cleanBody.contains(it) }
+        // Anti-evasion keyword matching (catches تـخـفـیـف and ت خ ف ی ف)
+        val matchedKeywords = defaultAdKeywords.filter { kw ->
+            val normKw = normalizeForAntiSpam(kw)
+            cleanBody.contains(normKw) || (normKw.length >= 4 && collapsedBody.contains(normKw.replace(" ", "")))
+        }
         if (matchedKeywords.isNotEmpty()) {
-            score += (matchedKeywords.size * 35).coerceAtMost(70)
+            score += (matchedKeywords.size * 35).coerceAtMost(75)
             reasons.add("کلمات تبلیغاتی (${matchedKeywords.first()})")
         }
 
-        if (LinkParser.extractFirstLink(body) != null && !isContact) {
-            score += 30
-            reasons.add("حاوی لینک تبلیغاتی")
+        // Conditional rule: Unknown sender + Link (especially shortened/suspicious)
+        val link = LinkParser.extractFirstLink(body)
+        if (link != null && !isContact) {
+            if (settings.ruleBlockUnknownLinks && link.isShortenedOrSuspicious) {
+                score += 65
+                reasons.add("لینک کوتاه/مشکوک از ناشناس")
+            } else if (!isGentle) {
+                score += 30
+                reasons.add("حاوی لینک تبلیغاتی")
+            }
         }
 
-        if (address.any { it.isLetter() } && matchedKeywords.isNotEmpty()) {
+        if (isAlphaSender && matchedKeywords.isNotEmpty() && !settings.ruleBlockAlphaSenders) {
             score += 20
             reasons.add("فرستنده متنی تبلیغاتی")
         }
 
-        return if (score >= 60) {
-            FilterDecision(true, score.coerceAtMost(100), reasons.joinToString(" + "))
+        // 5. Offline Self-Learning token scoring
+        if (settings.selfLearningEnabled && learnedTokens.isNotEmpty()) {
+            val tokenMap = learnedTokens.associateBy { it.token }
+            val msgTokens = extractTokens(body)
+            var learnedDelta = 0
+            val hitSpamWords = mutableListOf<String>()
+            for (t in msgTokens) {
+                val entry = tokenMap[t] ?: continue
+                val net = entry.spamCount - entry.hamCount
+                if (net >= 2) {
+                    learnedDelta += (net * 12).coerceAtMost(28)
+                    hitSpamWords.add(t)
+                } else if (net <= -2) {
+                    learnedDelta -= 15
+                }
+            }
+            if (learnedDelta > 0) {
+                score += learnedDelta.coerceAtMost(50)
+                reasons.add("یادگیری هوشمند (${hitSpamWords.firstOrNull() ?: ""})")
+            } else if (learnedDelta < 0) {
+                score = (score + learnedDelta).coerceAtLeast(0)
+            }
+        }
+
+        val threshold = if (isGentle) 70 else 60
+        return if (score >= threshold) {
+            FilterDecision(true, score.coerceAtMost(100), reasons.joinToString(" + "), defaultAction)
         } else {
-            FilterDecision(false, score, "عادی")
+            FilterDecision(false, score.coerceAtMost(100), if (reasons.isEmpty()) "عادی" else reasons.joinToString(" + "), "NONE")
         }
     }
 }

@@ -69,3 +69,21 @@ interface StarredMessageDao {
     @Query("DELETE FROM starred_messages WHERE messageKey = :key")
     suspend fun deleteByKey(key: String)
 }
+
+@Dao
+interface LearnedTokenDao {
+    @Query("SELECT * FROM learned_tokens ORDER BY spamCount DESC")
+    fun observeAll(): Flow<List<LearnedTokenEntity>>
+
+    @Query("SELECT * FROM learned_tokens")
+    suspend fun getAll(): List<LearnedTokenEntity>
+
+    @Query("SELECT * FROM learned_tokens WHERE token = :token LIMIT 1")
+    suspend fun getByToken(token: String): LearnedTokenEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: LearnedTokenEntity)
+
+    @Query("DELETE FROM learned_tokens")
+    suspend fun clearAll()
+}

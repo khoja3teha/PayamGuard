@@ -53,7 +53,13 @@ data class AppSettings(
     val borderBeamStyle: String = "SWEEP",      // "SWEEP", "DUAL", "PULSE", "DASHED", "RAINBOW_FLOW"
     val innerGlowEnabled: Boolean = true,
     val innerGlowStyle: String = "AURORA",      // "NONE", "AURORA", "SHIMMER", "WAVE", "PARTICLES"
-    val botAvatarType: String = "CLOVER"        // "CLOVER", "CAT", "STAR", "DROID"
+    val botAvatarType: String = "CLOVER",       // "CLOVER", "CAT", "STAR", "DROID"
+    // موتور هوشمند ضداسپم پیشرفته (V2.4)
+    val filterProfile: String = "BALANCED",     // "GENTLE", "BALANCED", "FORTRESS"
+    val defaultSpamAction: String = "QUARANTINE", // "QUARANTINE", "ARCHIVE", "DELETE"
+    val ruleBlockUnknownLinks: Boolean = true,
+    val ruleBlockAlphaSenders: Boolean = false,
+    val selfLearningEnabled: Boolean = true
 )
 
 class SettingsPrefs(context: Context) {
@@ -104,7 +110,12 @@ class SettingsPrefs(context: Context) {
         borderBeamStyle = prefs.getString("border_beam_style", "SWEEP") ?: "SWEEP",
         innerGlowEnabled = prefs.getBoolean("inner_glow_enabled", true),
         innerGlowStyle = prefs.getString("inner_glow_style", "AURORA") ?: "AURORA",
-        botAvatarType = prefs.getString("bot_avatar_type", "CLOVER") ?: "CLOVER"
+        botAvatarType = prefs.getString("bot_avatar_type", "CLOVER") ?: "CLOVER",
+        filterProfile = prefs.getString("filter_profile", "BALANCED") ?: "BALANCED",
+        defaultSpamAction = prefs.getString("default_spam_action", "QUARANTINE") ?: "QUARANTINE",
+        ruleBlockUnknownLinks = prefs.getBoolean("rule_block_unknown_links", true),
+        ruleBlockAlphaSenders = prefs.getBoolean("rule_block_alpha_senders", false),
+        selfLearningEnabled = prefs.getBoolean("self_learning_enabled", true)
     )
 
     fun save(s: AppSettings) {
@@ -154,6 +165,11 @@ class SettingsPrefs(context: Context) {
             .putBoolean("inner_glow_enabled", s.innerGlowEnabled)
             .putString("inner_glow_style", s.innerGlowStyle)
             .putString("bot_avatar_type", s.botAvatarType)
+            .putString("filter_profile", s.filterProfile)
+            .putString("default_spam_action", s.defaultSpamAction)
+            .putBoolean("rule_block_unknown_links", s.ruleBlockUnknownLinks)
+            .putBoolean("rule_block_alpha_senders", s.ruleBlockAlphaSenders)
+            .putBoolean("self_learning_enabled", s.selfLearningEnabled)
             .apply()
     }
 }

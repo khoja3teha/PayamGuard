@@ -123,6 +123,7 @@ fun PayamGuardApp(
     val rules by viewModel.rules.collectAsState()
     val contactPrefs by viewModel.contactPrefs.collectAsState()
     val smsStats by viewModel.smsStats.collectAsState()
+    val learnedTokens by viewModel.learnedTokens.collectAsState()
 
     val strings = remember(settings.language) { stringsFor(settings.language) }
     val layoutDir = if (settings.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -502,11 +503,15 @@ fun PayamGuardApp(
                                         onDelete = { viewModel.deleteQuarantined(it) },
                                         onClearAll = { viewModel.clearQuarantine() }
                                     )
-                                    HomeSubView.RULES -> RulesScreen(
+                                    HomeSubView.RULES -> SmartRulesCenterScreen(
+                                        settings = settings,
                                         rules = rules,
+                                        learnedTokens = learnedTokens,
                                         strings = strings,
-                                        onAdd = { type, pattern -> viewModel.addRule(type, pattern) },
-                                        onDelete = { viewModel.deleteRule(it) }
+                                        onUpdateSettings = { viewModel.updateSettings(it) },
+                                        onAddRule = { type, pattern, action -> viewModel.addRule(type, pattern, action) },
+                                        onDeleteRule = { viewModel.deleteRule(it) },
+                                        onClearLearned = { viewModel.clearLearnedTokens() }
                                     )
                                     HomeSubView.SETTINGS -> CategorizedSettingsScreen(
                                         category = settingsCat,
@@ -702,7 +707,7 @@ fun PayamGuardApp(
                                 icon = Icons.Default.Info,
                                 iconTint = MaterialTheme.colorScheme.primary,
                                 label = strings.aboutTitle,
-                                badge = "V2.3"
+                                badge = "V2.4"
                             ) {
                                 subView = HomeSubView.ABOUT
                             }
@@ -2313,7 +2318,7 @@ private fun CategorizedSettingsScreen(
                         icon = Icons.Default.Info,
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = strings.aboutTitle,
-                        badgeValue = "V2.3"
+                        badgeValue = "V2.4"
                     ) { onOpenAbout() }
                     Spacer(Modifier.height(16.dp))
                 }

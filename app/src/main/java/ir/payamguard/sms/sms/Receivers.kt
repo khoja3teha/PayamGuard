@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.provider.Telephony
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
+import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.data.PayamGuardDatabase
 import ir.payamguard.sms.data.QuarantinedMessageEntity
 import ir.payamguard.sms.data.SettingsPrefs
@@ -33,6 +34,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             try {
                 val db = PayamGuardDatabase.getInstance(context)
                 val rules = db.filterRuleDao().getAll()
+                val learnedTokens = db.learnedTokenDao().getAll()
                 val settings = SettingsPrefs(context).load()
                 val contactName = DeviceContactsHelper.lookupContactName(context, address)
                 val normAddr = SpamFilterEngine.normalizePhone(address)
@@ -43,19 +45,32 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     body = body,
                     isContact = contactName != null,
                     rules = rules,
-                    settings = settings
+                    settings = settings,
+                    learnedTokens = learnedTokens
                 )
 
                 if (decision.isSpam) {
-                    db.quarantinedMessageDao().insert(
-                        QuarantinedMessageEntity(
-                            address = address,
-                            body = body,
-                            timestamp = timestamp,
-                            reason = decision.reason,
-                            score = decision.score
-                        )
-                    )
+                    when (decision.action) {
+                        "DELETE" -> {
+                            // Silently drop spam without storing or notifying
+                        }
+                        "ARCHIVE" -> {
+                            DeviceSmsHelper.insertIncomingSmsToSystem(context, address, body, timestamp)
+                            val curPref = contactPref ?: ContactPreferenceEntity(normAddr)
+                            db.contactPreferenceDao().upsert(curPref.copy(isArchived = true))
+                        }
+                        else -> { // "QUARANTINE"
+                            db.quarantinedMessageDao().insert(
+                                QuarantinedMessageEntity(
+                                    address = address,
+                                    body = body,
+                                    timestamp = timestamp,
+                                    reason = decision.reason,
+                                    score = decision.score
+                                )
+                            )
+                        }
+                    }
                 } else {
                     DeviceSmsHelper.insertIncomingSmsToSystem(context, address, body, timestamp)
                     NotificationHelper.showIncomingSmsNotification(
