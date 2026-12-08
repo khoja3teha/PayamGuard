@@ -20,6 +20,7 @@ import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.SmsAnalyticsStats
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.Dispatchers
+import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,12 +90,24 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         listOf(
             AgentChatMessage(
                 isUser = false,
-                text = "سلام! من دستیار ۱۰۰٪ آفلاین پیام‌گارد هستم (بدون نیاز به اینترنت).\n" +
-                    "می‌تونی باهام چت کنی تا پیام‌ها رو بگردم، بلک‌لیست یا وایت‌لیست بسازم، آرشیو یا خوانده‌شده کنم، و برات پیامک بفرستم یا زمان‌بندی کنم."
+                text = "سلام! من یک مدل زبانی سبک و کوانتایز‌شده هستم که کاملاً آفلاین و بدون نیاز به اینترنت کار می‌کنم.\n" +
+                    "توی قالب همین گفتگو می‌تونم امکانات و تنظیمات پیام‌گارد رو برات انجام بدم؛ مثلاً توی پیام‌های بانکی بگردم، تنظیمات تم و ضداسپم رو عوض کنم، پیام‌ها رو مدیریت کنم یا برات پیامک بفرستم."
             )
         )
     )
     val agentMessages: StateFlow<List<AgentChatMessage>> = _agentMessages.asStateFlow()
+
+    private val _isAgentThinking = MutableStateFlow(false)
+    val isAgentThinking: StateFlow<Boolean> = _isAgentThinking.asStateFlow()
+
+    private val _agentNavTarget = MutableStateFlow<OfflineSmsAgent.NavigationTarget?>(null)
+    val agentNavTarget: StateFlow<OfflineSmsAgent.NavigationTarget?> = _agentNavTarget.asStateFlow()
+
+    private var agentMemory = OfflineSmsAgent.ConversationMemory()
+
+    fun consumeAgentNavigation() {
+        _agentNavTarget.value = null
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -395,10 +408,11 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun clearAgentChat() {
+        agentMemory = OfflineSmsAgent.ConversationMemory()
         _agentMessages.value = listOf(
             AgentChatMessage(
                 isUser = false,
-                text = "گفتگو پاک شد. دستور بعدی رو بگو!"
+                text = "گفتگو از نو شروع شد! هر کاری با پیام‌ها یا تنظیمات اپ داری بگو."
             )
         )
     }
@@ -410,34 +424,167 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = true, text = trimmed)
 
         viewModelScope.launch(Dispatchers.IO) {
+            _isAgentThinking.value = true
+            delay(220)
             val contacts = DeviceContactsHelper.loadAllContacts(context)
             val cmd = OfflineSmsAgent.parse(
                 rawInput = trimmed,
                 conversations = _conversations.value,
                 archivedConversations = _archivedConversations.value,
-                contacts = contacts
+                contacts = contacts,
+                memory = agentMemory
             )
 
+            // Reset awaitingSlot unless this turn sets a new one
+            var nextMemory = agentMemory.copy(awaitingSlot = OfflineSmsAgent.AwaitingSlot.NONE)
+            if (!cmd.keyword.isNullOrBlank()) {
+                nextMemory = nextMemory.copy(lastKeyword = cmd.keyword)
+            }
+            if (!cmd.targetPhone.isNullOrBlank()) {
+                nextMemory = nextMemory.copy(
+                    lastContactPhone = cmd.targetPhone,
+                    lastContactName = cmd.targetName ?: cmd.targetPhone
+                )
+            }
+
             val botMessage = when (cmd.intent) {
+                OfflineSmsAgent.IntentType.GREETING -> AgentChatMessage(
+                    isUser = false,
+                    text = "سلام! چطور می‌تونم کمکت کنم؟ می‌تونی بگی آمار بانکی امروز رو دربیارم، تنظیمی رو عوض کنم، یا پیام‌ها رو برات مدیریت کنم."
+                )
+
+                OfflineSmsAgent.IntentType.WHO_ARE_YOU -> AgentChatMessage(
+                    isUser = false,
+                    text = "من دستیار هوشمند و سبک پیام‌گارد هستم که با پردازش کاملاً آفلاین روی گوشی خودت کار می‌کنم و هیچ دسترسی به اینترنت ندارم. هر دستوری برای جستجو، گزارش بانکی، تغییر تنظیمات اپ، فیلتر ضداسپم یا ارسال پیامک داشته باشی، همین‌جا انجامش می‌دم."
+                )
+
+                OfflineSmsAgent.IntentType.THANKS -> AgentChatMessage(
+                    isUser = false,
+                    text = "خواهش می‌کنم! هر وقت کاری داشتی همین‌جا بگو."
+                )
+
+                OfflineSmsAgent.IntentType.BANK_SUMMARY -> {
+                    val cal = Calendar.getInstance()
+                    when (cmd.bankTimeRange) {
+                        OfflineSmsAgent.BankTimeRange.TODAY -> {
+                            cal.set(Calendar.HOUR_OF_DAY, 0)
+                            cal.set(Calendar.MINUTE, 0)
+                            cal.set(Calendar.SECOND, 0)
+                        }
+                        OfflineSmsAgent.BankTimeRange.YESTERDAY -> {
+                            cal.add(Calendar.DAY_OF_YEAR, -1)
+                            cal.set(Calendar.HOUR_OF_DAY, 0)
+                            cal.set(Calendar.MINUTE, 0)
+                            cal.set(Calendar.SECOND, 0)
+                        }
+                        OfflineSmsAgent.BankTimeRange.THIS_WEEK -> cal.add(Calendar.DAY_OF_YEAR, -7)
+                        OfflineSmsAgent.BankTimeRange.THIS_MONTH -> cal.add(Calendar.DAY_OF_YEAR, -30)
+                    }
+                    val recent = DeviceSmsHelper.loadMessagesSince(context, cal.timeInMillis)
+                    val summary = OfflineSmsAgent.analyzeBankMessages(recent, cmd.bankTimeRange.label)
+                    if (summary.bankMessageCount == 0) {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "توی بازه «${summary.timeLabel}» هیچ پیامک بانکی با مبلغ تراکنش پیدا نکردم."
+                        )
+                    } else {
+                        val balLine = summary.lastBalanceToman?.let {
+                            "\n• آخرین مانده دیده‌شده: ${OfflineSmsAgent.formatToman(it)}"
+                        } ?: ""
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "گزارش پیامک‌های بانکی (${summary.timeLabel}):\n" +
+                                "• تعداد پیام بانکی: ${summary.bankMessageCount}\n" +
+                                "• مجموع واریزی (${summary.depositCount} مورد): ${OfflineSmsAgent.formatToman(summary.totalDepositToman)}\n" +
+                                "• مجموع برداشت/خرید (${summary.withdrawCount} مورد): ${OfflineSmsAgent.formatToman(summary.totalWithdrawToman)}" +
+                                balLine
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.CHANGE_SETTING -> {
+                    val sc = cmd.settingChange
+                    if (sc == null) {
+                        AgentChatMessage(isUser = false, text = "متوجه نشدم کدوم تنظیم رو عوض کنم. واضح‌تر بگو مثلاً «تم رو دارک کن» یا «ضداسپم رو بذار روی قلعه».")
+                    } else {
+                        applyAgentSettingChange(sc)
+                        AgentChatMessage(isUser = false, text = sc.humanDescription)
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.NAVIGATE_SCREEN -> {
+                    val target = cmd.navigationTarget
+                    if (target != null) {
+                        _agentNavTarget.value = target
+                        AgentChatMessage(isUser = false, text = "الان برات بازش می‌کنم...")
+                    } else {
+                        AgentChatMessage(isUser = false, text = "کدوم بخش برنامه رو باز کنم؟")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.DELETE_MESSAGES_BY_KEYWORD -> {
+                    val kw = cmd.keyword.orEmpty()
+                    if (kw.isBlank()) {
+                        nextMemory = nextMemory.copy(awaitingSlot = OfflineSmsAgent.AwaitingSlot.DELETE_KEYWORD)
+                        AgentChatMessage(isUser = false, text = "پیام‌های شامل کدوم کلمه رو حذف کنم؟ کلمه رو بنویس:")
+                    } else {
+                        val matches = DeviceSmsHelper.searchMessages(context, kw, limit = 100)
+                        if (matches.isEmpty()) {
+                            AgentChatMessage(isUser = false, text = "هیچ پیامی که عبارت «$kw» داخلش باشه پیدا نشد.")
+                        } else {
+                            AgentChatMessage(
+                                isUser = false,
+                                text = "${matches.size} پیام حاوی «$kw» پیدا شد. تایید می‌کنی همشون حذف بشن؟",
+                                pendingAction = OfflineSmsAgent.AgentActionRequest.DeleteMessagesConfirm(
+                                    keyword = kw,
+                                    messageIds = matches.map { it.id },
+                                    count = matches.size
+                                )
+                            )
+                        }
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ARCHIVE_MESSAGES_BY_KEYWORD -> {
+                    val kw = cmd.keyword.orEmpty()
+                    if (kw.isBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم کلمه داخل پیام‌ها باشه تا بایگانی بشن؟")
+                    } else {
+                        val matches = DeviceSmsHelper.searchMessages(context, kw, limit = 100)
+                        if (matches.isEmpty()) {
+                            AgentChatMessage(isUser = false, text = "هیچ پیامی با عبارت «$kw» پیدا نشد.")
+                        } else {
+                            val uniqueAddrs = matches.map { it.address }.distinct()
+                            uniqueAddrs.forEach { addr ->
+                                val norm = SpamFilterEngine.normalizePhone(addr)
+                                val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                                contactPrefDao.upsert(current.copy(isArchived = true))
+                            }
+                            refreshAll()
+                            AgentChatMessage(
+                                isUser = false,
+                                text = "${uniqueAddrs.size} گفتگو (${matches.size} پیام) که عبارت «$kw» داشتن به بایگانی منتقل شدن."
+                            )
+                        }
+                    }
+                }
+
                 OfflineSmsAgent.IntentType.HELP -> AgentChatMessage(
                     isUser = false,
-                    text = "این کارها رو کاملاً آفلاین انجام می‌دم:\n" +
-                        "۱. جستجو: «پیام‌های حاوی وام رو پیدا کن»\n" +
-                        "۲. بلک‌لیست: «کلمه تبلیغ رو بذار تو بلک لیست» یا «۰۹۱۲... رو بلاک کن»\n" +
-                        "۳. وایت‌لیست: «شماره ۰۹۱۲... رو وایت لیست کن»\n" +
-                        "۴. آرشیو خودکار: «هر پیامی کلمه تخفیف داره خودکار آرشیو بشه»\n" +
-                        "۵. بایگانی/خروج: «گفتگوی ایرانسل رو بایگانی کن»\n" +
-                        "۶. خوانده‌شده: «همه رو خوانده شده کن»\n" +
-                        "۷. حذف گفتگو: «گفتگوی ۵۰۰۰... رو حذف کن»\n" +
-                        "۸. ارسال پیام: «به علی پیام بده ساعت ۵ می‌رسم»\n" +
-                        "۹. زمان‌بندی: «۱۰ دقیقه دیگه به علی پیام بده یادت نره»\n" +
-                        "۱۰. آمار و قرنطینه: «آمار اسپم‌ها رو بده» یا «قرنطینه رو خالی کن»"
+                    text = "من می‌تونم تمام کارهای اپ رو توی گفتگو انجام بدم:\n" +
+                        "• بانکی: «امروز چقدر پول واریز یا برداشت شده؟»\n" +
+                        "• تنظیمات: «تم رو دارک کن»، «رنگ اپ رو سبز کن»، «ضداسپم رو بذار روی قلعه»\n" +
+                        "• جستجو و پاک‌سازی: «پیامای حاوی لغو۱۱ رو حذف کن»، «دنبال کلمه کد بگرد»\n" +
+                        "• قوانین: «کلمه وام رو بلک‌لیست کن»، «شماره ۰۹۱۲... رو وایت‌لیست کن»\n" +
+                        "• پیامک و زمان‌بندی: «به علی پیام بده ساعت ۵ می‌رسم»، «فردا ساعت ۹ یادآوری بفرست»\n" +
+                        "• ناوبری و آمار: «برو به قرنطینه»، «آمار اسپم‌ها رو بده»"
                 )
 
                 OfflineSmsAgent.IntentType.SEARCH_MESSAGES -> {
                     val q = cmd.keyword.orEmpty()
                     if (q.isBlank()) {
-                        AgentChatMessage(isUser = false, text = "چی رو جستجو کنم؟ مثلاً بنویس: «دنبال کلمه کد تخفیف بگرد»")
+                        nextMemory = nextMemory.copy(awaitingSlot = OfflineSmsAgent.AwaitingSlot.SEARCH_QUERY)
+                        AgentChatMessage(isUser = false, text = "دنبال چه کلمه یا شماره‌ای توی پیام‌ها بگردم؟")
                     } else {
                         val items = DeviceSmsHelper.searchMessages(context, q, limit = 15)
                         val convMap = (_conversations.value + _archivedConversations.value)
@@ -460,7 +607,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                         } else {
                             AgentChatMessage(
                                 isUser = false,
-                                text = "${hits.size} پیام برای «$q» پیدا شد (برای باز کردن گفتگو روی هر مورد بزن):",
+                                text = "${hits.size} پیام برای «$q» پیدا شد (اگر خواستی بگو «حذفشون کن» یا «بذارش تو بلک‌لیست»):",
                                 searchHits = hits
                             )
                         }
@@ -470,7 +617,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 OfflineSmsAgent.IntentType.ADD_BLACKLIST_KEYWORD -> {
                     val kw = cmd.keyword
                     if (kw.isNullOrBlank()) {
-                        AgentChatMessage(isUser = false, text = "کدوم کلمه رو به بلک‌لیست اضافه کنم؟ مثلاً: «کلمه وام رو بذار تو بلک لیست»")
+                        AgentChatMessage(isUser = false, text = "کدوم کلمه رو به بلک‌لیست اضافه کنم؟")
                     } else {
                         ruleDao.insert(FilterRuleEntity(type = "BLOCK_KEYWORD", pattern = kw, action = _settings.value.defaultSpamAction))
                         refreshAll()
@@ -481,7 +628,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 OfflineSmsAgent.IntentType.ADD_BLACKLIST_SENDER -> {
                     val phone = cmd.targetPhone
                     if (phone.isNullOrBlank()) {
-                        AgentChatMessage(isUser = false, text = "شماره یا اسم مخاطب برای مسدود کردن مشخص نبود.")
+                        AgentChatMessage(isUser = false, text = "شماره یا اسم مخاطب برای مسدود کردن مشخص نبود؛ می‌تونی شماره‌ش رو بگی؟")
                     } else {
                         blockSender(phone)
                         val label = cmd.targetName?.let { "$it ($phone)" } ?: phone
@@ -517,7 +664,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 OfflineSmsAgent.IntentType.ARCHIVE_CHAT -> {
                     val phone = cmd.targetPhone
                     if (phone.isNullOrBlank()) {
-                        AgentChatMessage(isUser = false, text = "اسم مخاطب یا شماره گفتگویی که می‌خوای بایگانی بشه رو بگو.")
+                        AgentChatMessage(isUser = false, text = "اسم مخاطب یا شماره گفتگویی که می‌خوای بایگانی بشه رو واضح‌تر بگو.")
                     } else {
                         setArchived(phone, true)
                         val label = cmd.targetName ?: phone
@@ -574,7 +721,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 OfflineSmsAgent.IntentType.DELETE_THREAD -> {
                     val conv = cmd.matchedConversation
                     if (conv == null) {
-                        AgentChatMessage(isUser = false, text = "گفتگوی مورد نظر برای حذف پیدا نشد.")
+                        AgentChatMessage(isUser = false, text = "گفتگوی مورد نظر پیدا نشد؛ اسم یا شماره فرستنده رو بگو.")
                     } else {
                         AgentChatMessage(
                             isUser = false,
@@ -591,22 +738,32 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 OfflineSmsAgent.IntentType.SEND_SMS -> {
                     val phone = cmd.targetPhone
                     val body = cmd.messageBody
-                    if (phone.isNullOrBlank() || body.isNullOrBlank()) {
-                        AgentChatMessage(
-                            isUser = false,
-                            text = "برای ارسال پیام، گیرنده و متن پیام رو کامل بگو؛ مثلاً:\n«به علی پیام بده ساعت ۵ می‌رسم»"
-                        )
-                    } else {
-                        val label = cmd.targetName ?: phone
-                        AgentChatMessage(
-                            isUser = false,
-                            text = "پیش‌نویس پیامک آماده شد. تایید می‌کنی ارسال بشه؟",
-                            pendingAction = OfflineSmsAgent.AgentActionRequest.SendSmsConfirm(
-                                address = phone,
-                                displayName = label,
-                                body = body
+                    when {
+                        phone.isNullOrBlank() -> {
+                            nextMemory = nextMemory.copy(awaitingSlot = OfflineSmsAgent.AwaitingSlot.RECIPIENT_FOR_SMS)
+                            AgentChatMessage(isUser = false, text = "حتماً! به کی پیام بفرستم؟ (اسم مخاطب یا شماره‌ش رو بگو)")
+                        }
+                        body.isNullOrBlank() -> {
+                            val label = cmd.targetName ?: phone
+                            nextMemory = nextMemory.copy(
+                                awaitingSlot = OfflineSmsAgent.AwaitingSlot.BODY_FOR_SMS,
+                                pendingRecipientPhone = phone,
+                                pendingRecipientName = label
                             )
-                        )
+                            AgentChatMessage(isUser = false, text = "برای «$label» چی بنویسم؟")
+                        }
+                        else -> {
+                            val label = cmd.targetName ?: phone
+                            AgentChatMessage(
+                                isUser = false,
+                                text = "پیش‌نویس پیامک آماده شد. تایید می‌کنی ارسال بشه؟",
+                                pendingAction = OfflineSmsAgent.AgentActionRequest.SendSmsConfirm(
+                                    address = phone,
+                                    displayName = label,
+                                    body = body
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -686,11 +843,29 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
                 OfflineSmsAgent.IntentType.UNKNOWN -> AgentChatMessage(
                     isUser = false,
-                    text = "متوجه نشدم دقیقاً چی کار کنم. بنویس «راهنما» تا لیست دستورات آفلاین رو نشون بدم."
+                    text = "متوجه منظورت نشدم؛ می‌تونی واضح‌تر بگی؟ مثلاً بگو توی پیام‌های بانکی بگردم، تنظیمی از اپ رو تغییر بدم، یا پیامکی رو مدیریت کنم."
                 )
             }
 
+            agentMemory = nextMemory
+            _isAgentThinking.value = false
             _agentMessages.value = _agentMessages.value + botMessage
+        }
+    }
+
+    private fun applyAgentSettingChange(sc: OfflineSmsAgent.SettingChange) {
+        updateSettings { s ->
+            when (sc.key) {
+                "THEME" -> s.copy(themeMode = sc.value)
+                "ACCENT" -> s.copy(accentColor = sc.value)
+                "LANGUAGE" -> s.copy(language = sc.value)
+                "FILTER_PROFILE" -> s.copy(filterProfile = sc.value)
+                "SMART_FILTER" -> s.copy(smartFilterEnabled = sc.value == "true")
+                "PRIVACY_BLUR" -> s.copy(inboxPrivacyBlurPreview = sc.value == "true")
+                "NOTIFICATIONS" -> s.copy(notificationsEnabled = sc.value == "true")
+                "PROTECT_OTP_BANK" -> s.copy(protectOtpAndBank = sc.value == "true")
+                else -> s
+            }
         }
     }
 
@@ -724,6 +899,24 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                     isUser = false,
                     text = "گفتگوی «${action.displayName}» حذف شد."
                 )
+            }
+
+            is OfflineSmsAgent.AgentActionRequest.DeleteMessagesConfirm -> {
+                viewModelScope.launch(Dispatchers.IO) {
+                    var deletedCount = 0
+                    for (id in action.messageIds) {
+                        if (DeviceSmsHelper.deleteMessageById(context, id)) {
+                            deletedCount++
+                        }
+                    }
+                    refreshAll()
+                    val msg = if (deletedCount > 0) {
+                        "$deletedCount پیام حاوی «${action.keyword}» حذف شد."
+                    } else {
+                        "حذف پیام‌ها انجام نشد (مطمئن شو پیام‌گارد اپ پیش‌فرض پیامک هست)."
+                    }
+                    _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = false, text = msg)
+                }
             }
 
             OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm -> {

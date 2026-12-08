@@ -92,6 +92,7 @@ import ir.payamguard.sms.data.QuarantinedMessageEntity
 import ir.payamguard.sms.domain.CalibratedDateFormatter
 import ir.payamguard.sms.domain.LinkParser
 import ir.payamguard.sms.domain.OtpExtractor
+import ir.payamguard.sms.domain.OfflineSmsAgent
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.NotificationHelper
@@ -565,6 +566,16 @@ fun PayamGuardApp(
                                 activeAddress = addr
                                 activeDisplayName = name.ifBlank { addr }
                                 viewModel.loadConversation(addr)
+                            },
+                            onNavigateScreen = { target ->
+                                subView = when (target) {
+                                    OfflineSmsAgent.NavigationTarget.INBOX -> HomeSubView.LIST
+                                    OfflineSmsAgent.NavigationTarget.ARCHIVE -> HomeSubView.ARCHIVE
+                                    OfflineSmsAgent.NavigationTarget.QUARANTINE -> HomeSubView.QUARANTINE
+                                    OfflineSmsAgent.NavigationTarget.RULES -> HomeSubView.RULES
+                                    OfflineSmsAgent.NavigationTarget.STATS -> HomeSubView.STATS
+                                    OfflineSmsAgent.NavigationTarget.SETTINGS -> HomeSubView.SETTINGS
+                                }
                             }
                         )
                     }

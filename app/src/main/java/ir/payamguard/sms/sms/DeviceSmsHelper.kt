@@ -461,7 +461,12 @@ object DeviceSmsHelper {
                     val body = c.getString(bodyIdx) ?: ""
                     val normBody = SpamFilterEngine.normalizeForAntiSpam(body)
                     val normAddr = SpamFilterEngine.normalizePhone(addr)
-                    if (normBody.contains(cleanQuery) || normAddr.contains(cleanQuery, ignoreCase = true)) {
+                    val compactQuery = cleanQuery.replace(" ", "")
+                    val compactBody = normBody.replace(" ", "")
+                    if (normBody.contains(cleanQuery) ||
+                        (compactQuery.length >= 3 && compactBody.contains(compactQuery)) ||
+                        normAddr.contains(cleanQuery, ignoreCase = true)
+                    ) {
                         results.add(
                             SmsItem(
                                 id = c.getLong(idIdx),
@@ -474,6 +479,60 @@ object DeviceSmsHelper {
                             )
                         )
                     }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return results
+    }
+
+
+    fun loadMessagesSince(
+        context: Context,
+        sinceTimestamp: Long,
+        limit: Int = 800
+    ): List<SmsItem> {
+        if (!hasReadSmsPermission(context)) return emptyList()
+        val results = mutableListOf<SmsItem>()
+        try {
+            val projection = arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.THREAD_ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE,
+                Telephony.Sms.READ
+            )
+            val selection = "${Telephony.Sms.DATE} >= ?"
+            val args = arrayOf(sinceTimestamp.toString())
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                selection,
+                args,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                val idIdx = c.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val threadIdx = c.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
+                val addrIdx = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+                val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+
+                while (c.moveToNext() && results.size < limit) {
+                    results.add(
+                        SmsItem(
+                            id = c.getLong(idIdx),
+                            threadId = c.getLong(threadIdx),
+                            address = c.getString(addrIdx) ?: "",
+                            body = c.getString(bodyIdx) ?: "",
+                            date = c.getLong(dateIdx),
+                            type = c.getInt(typeIdx),
+                            read = c.getInt(readIdx) == 1
+                        )
+                    )
                 }
             }
         } catch (_: Exception) {
