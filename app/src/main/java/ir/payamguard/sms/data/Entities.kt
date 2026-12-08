@@ -49,3 +49,14 @@ data class LearnedTokenEntity(
     val hamCount: Int = 0,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "scheduled_sms")
+data class ScheduledSmsEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val address: String,
+    val displayName: String,
+    val body: String,
+    val scheduledAt: Long,
+    val status: String = "PENDING", // "PENDING", "SENT", "CANCELLED", "FAILED"
+    val createdAt: Long = System.currentTimeMillis()
+)

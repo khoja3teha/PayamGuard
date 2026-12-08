@@ -33,6 +33,7 @@
 
 ### 👨‍💻 سازنده و ارتباط با من
 * **طراحی و ساخت:** علی خجسته شورباخورلو
+* **ایمیل پشتیبانی:** [khoja3teh@gmail.com](mailto:khoja3teh@gmail.com)
 * **اینستاگرام:** [@Khoja3teh](https://instagram.com/Khoja3teh)
 * **تلگرام:** [t.me/khoja3teh](https://t.me/khoja3teh)
 
@@ -62,6 +63,7 @@
 
 ### 👨‍💻 Creator & Feedback
 * **Created & Developed by:** Ali Khojasteh Shorbakhorlo
+* **Support Email:** [khoja3teh@gmail.com](mailto:khoja3teh@gmail.com)
 * **Instagram:** [@Khoja3teh](https://instagram.com/Khoja3teh)
 * **Telegram:** [t.me/khoja3teh](https://t.me/khoja3teh)
 * **GitHub:** [github.com/khoja3teha/PayamGuard](https://github.com/khoja3teha/PayamGuard)

@@ -556,42 +556,15 @@ fun PayamGuardApp(
                     }
 
                     if (showAiComingSoonDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showAiComingSoonDialog = false },
-                            title = {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    BorderBeamBox(
-                                        cornerRadius = 38.dp,
-                                        colorVariant = settings.borderBeamVariant,
-                                        borderStyle = settings.borderBeamStyle,
-                                        innerGlowEnabled = settings.innerGlowEnabled,
-                                        innerGlowStyle = settings.innerGlowStyle,
-                                        active = true
-                                    ) {
-                                        BotAvatarCanvas(
-                                            type = settings.botAvatarType,
-                                            size = 74.dp,
-                                            modifier = Modifier.padding(8.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(strings.aiComingSoonTitle, fontWeight = FontWeight.ExtraBold)
-                                }
-                            },
-                            text = {
-                                Text(
-                                    strings.aiComingSoonBody,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            },
-                            confirmButton = {
-                                Button(onClick = { showAiComingSoonDialog = false }) {
-                                    Text(strings.okAction)
-                                }
+                        OfflineAiAssistantDialog(
+                            viewModel = viewModel,
+                            botAvatarType = settings.botAvatarType,
+                            onDismiss = { showAiComingSoonDialog = false },
+                            onOpenConversation = { addr, name ->
+                                showAiComingSoonDialog = false
+                                activeAddress = addr
+                                activeDisplayName = name.ifBlank { addr }
+                                viewModel.loadConversation(addr)
                             }
                         )
                     }
@@ -2946,6 +2919,13 @@ private fun AboutAppScreen(strings: AppStrings) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth()
         )
+
+        FigmaCategoryCardRow(
+            icon = Icons.Default.Email,
+            iconTint = Color(0xFF38BDF8),
+            title = "Email (Support)",
+            badgeValue = "khoja3teh@gmail.com"
+        ) { openUrl("mailto:khoja3teh@gmail.com") }
 
         FigmaCategoryCardRow(
             icon = Icons.Default.PhotoCamera,

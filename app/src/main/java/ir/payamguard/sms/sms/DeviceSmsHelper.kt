@@ -418,4 +418,67 @@ object DeviceSmsHelper {
             blockedSendersCount = blockedSendersCount
         )
     }
+
+    fun searchMessages(
+        context: Context,
+        query: String,
+        limit: Int = 25
+    ): List<SmsItem> {
+        if (!hasReadSmsPermission(context)) return emptyList()
+        val cleanQuery = SpamFilterEngine.normalizeForAntiSpam(query)
+        if (cleanQuery.isBlank()) return emptyList()
+        val results = mutableListOf<SmsItem>()
+
+        try {
+            val projection = arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.THREAD_ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE,
+                Telephony.Sms.READ
+            )
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                val idIdx = c.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val threadIdx = c.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
+                val addrIdx = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+                val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+
+                var scanned = 0
+                while (c.moveToNext() && scanned < 2500 && results.size < limit) {
+                    scanned++
+                    val addr = c.getString(addrIdx) ?: ""
+                    val body = c.getString(bodyIdx) ?: ""
+                    val normBody = SpamFilterEngine.normalizeForAntiSpam(body)
+                    val normAddr = SpamFilterEngine.normalizePhone(addr)
+                    if (normBody.contains(cleanQuery) || normAddr.contains(cleanQuery, ignoreCase = true)) {
+                        results.add(
+                            SmsItem(
+                                id = c.getLong(idIdx),
+                                threadId = c.getLong(threadIdx),
+                                address = addr,
+                                body = body,
+                                date = c.getLong(dateIdx),
+                                type = c.getInt(typeIdx),
+                                read = c.getInt(readIdx) == 1
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return results
+    }
+
 }

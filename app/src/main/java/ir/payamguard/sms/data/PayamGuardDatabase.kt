@@ -11,9 +11,10 @@ import androidx.room.RoomDatabase
         QuarantinedMessageEntity::class,
         ContactPreferenceEntity::class,
         StarredMessageEntity::class,
-        LearnedTokenEntity::class
+        LearnedTokenEntity::class,
+        ScheduledSmsEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class PayamGuardDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class PayamGuardDatabase : RoomDatabase() {
     abstract fun contactPreferenceDao(): ContactPreferenceDao
     abstract fun starredMessageDao(): StarredMessageDao
     abstract fun learnedTokenDao(): LearnedTokenDao
+    abstract fun scheduledSmsDao(): ScheduledSmsDao
 
     companion object {
         @Volatile

@@ -9,20 +9,34 @@ import ir.payamguard.sms.data.FilterRuleEntity
 import ir.payamguard.sms.data.LearnedTokenEntity
 import ir.payamguard.sms.data.PayamGuardDatabase
 import ir.payamguard.sms.data.QuarantinedMessageEntity
+import ir.payamguard.sms.data.ScheduledSmsEntity
 import ir.payamguard.sms.data.SettingsPrefs
 import ir.payamguard.sms.data.StarredMessageEntity
+import ir.payamguard.sms.domain.OfflineSmsAgent
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
+import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.SmsAnalyticsStats
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+data class AgentChatMessage(
+    val id: Long = System.nanoTime(),
+    val isUser: Boolean,
+    val text: String,
+    val searchHits: List<OfflineSmsAgent.AgentSearchHit> = emptyList(),
+    val pendingAction: OfflineSmsAgent.AgentActionRequest? = null,
+    val actionResolved: Boolean = false
+)
 
 class PayamGuardViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
@@ -32,6 +46,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val contactPrefDao = db.contactPreferenceDao()
     private val starredDao = db.starredMessageDao()
     private val learnedTokenDao = db.learnedTokenDao()
+    private val scheduledSmsDao = db.scheduledSmsDao()
     private val settingsPrefs = SettingsPrefs(context)
 
     val rules: StateFlow<List<FilterRuleEntity>> = ruleDao.observeAll()
@@ -47,6 +62,9 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val learnedTokens: StateFlow<List<LearnedTokenEntity>> = learnedTokenDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val scheduledSms: StateFlow<List<ScheduledSmsEntity>> = scheduledSmsDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _conversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
@@ -66,6 +84,37 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _smsStats = MutableStateFlow(SmsAnalyticsStats())
     val smsStats: StateFlow<SmsAnalyticsStats> = _smsStats.asStateFlow()
+
+    private val _agentMessages = MutableStateFlow(
+        listOf(
+            AgentChatMessage(
+                isUser = false,
+                text = "سلام! من دستیار ۱۰۰٪ آفلاین پیام‌گارد هستم (بدون نیاز به اینترنت).\n" +
+                    "می‌تونی باهام چت کنی تا پیام‌ها رو بگردم، بلک‌لیست یا وایت‌لیست بسازم، آرشیو یا خوانده‌شده کنم، و برات پیامک بفرستم یا زمان‌بندی کنم."
+            )
+        )
+    )
+    val agentMessages: StateFlow<List<AgentChatMessage>> = _agentMessages.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                processDueScheduledSms()
+                delay(15_000L)
+            }
+        }
+    }
+
+    private suspend fun processDueScheduledSms() {
+        val now = System.currentTimeMillis()
+        val due = scheduledSmsDao.getPending().filter { it.scheduledAt <= now }
+        if (due.isEmpty()) return
+        for (item in due) {
+            val ok = DeviceSmsHelper.sendSms(context, item.address, item.body)
+            scheduledSmsDao.updateStatus(item.id, if (ok) "SENT" else "FAILED")
+        }
+        refreshAll()
+    }
 
     fun refreshAll() {
         _isDefaultSms.value = DeviceSmsHelper.isDefaultSmsApp(context)
@@ -117,6 +166,25 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 refreshAll()
             }
             launch(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    fun scheduleSms(address: String, displayName: String, text: String, scheduledAt: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            scheduledSmsDao.insert(
+                ScheduledSmsEntity(
+                    address = address,
+                    displayName = displayName,
+                    body = text,
+                    scheduledAt = scheduledAt
+                )
+            )
+        }
+    }
+
+    fun cancelScheduledSms(item: ScheduledSmsEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            scheduledSmsDao.updateStatus(item.id, "CANCELLED")
         }
     }
 
@@ -258,7 +326,6 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             ruleDao.deleteByTypeAndPattern("ALLOW_SENDER", norm)
             ruleDao.insert(FilterRuleEntity(type = "BLOCK_SENDER", pattern = norm, action = _settings.value.defaultSpamAction))
 
-            // Move latest message from this sender directly to Quarantine (قرنطینه) & train offline self-learning
             val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, address)
             val latest = senderMsgs.lastOrNull()
             val bodyToQuarantine = latest?.body ?: "فرستنده مسدودشده: $address"
@@ -297,7 +364,6 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             DeviceSmsHelper.insertIncomingSmsToSystem(context, item.address, item.body, item.timestamp)
             quarantineDao.delete(item)
 
-            // Train offline self-learning that these tokens are safe (ham)
             if (_settings.value.selfLearningEnabled) {
                 for (tok in SpamFilterEngine.extractTokens(item.body)) {
                     val existing = learnedTokenDao.getByToken(tok)
@@ -326,5 +392,357 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         val updated = transform(_settings.value)
         _settings.value = updated
         settingsPrefs.save(updated)
+    }
+
+    fun clearAgentChat() {
+        _agentMessages.value = listOf(
+            AgentChatMessage(
+                isUser = false,
+                text = "گفتگو پاک شد. دستور بعدی رو بگو!"
+            )
+        )
+    }
+
+    fun sendAgentCommand(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+
+        _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = true, text = trimmed)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val contacts = DeviceContactsHelper.loadAllContacts(context)
+            val cmd = OfflineSmsAgent.parse(
+                rawInput = trimmed,
+                conversations = _conversations.value,
+                archivedConversations = _archivedConversations.value,
+                contacts = contacts
+            )
+
+            val botMessage = when (cmd.intent) {
+                OfflineSmsAgent.IntentType.HELP -> AgentChatMessage(
+                    isUser = false,
+                    text = "این کارها رو کاملاً آفلاین انجام می‌دم:\n" +
+                        "۱. جستجو: «پیام‌های حاوی وام رو پیدا کن»\n" +
+                        "۲. بلک‌لیست: «کلمه تبلیغ رو بذار تو بلک لیست» یا «۰۹۱۲... رو بلاک کن»\n" +
+                        "۳. وایت‌لیست: «شماره ۰۹۱۲... رو وایت لیست کن»\n" +
+                        "۴. آرشیو خودکار: «هر پیامی کلمه تخفیف داره خودکار آرشیو بشه»\n" +
+                        "۵. بایگانی/خروج: «گفتگوی ایرانسل رو بایگانی کن»\n" +
+                        "۶. خوانده‌شده: «همه رو خوانده شده کن»\n" +
+                        "۷. حذف گفتگو: «گفتگوی ۵۰۰۰... رو حذف کن»\n" +
+                        "۸. ارسال پیام: «به علی پیام بده ساعت ۵ می‌رسم»\n" +
+                        "۹. زمان‌بندی: «۱۰ دقیقه دیگه به علی پیام بده یادت نره»\n" +
+                        "۱۰. آمار و قرنطینه: «آمار اسپم‌ها رو بده» یا «قرنطینه رو خالی کن»"
+                )
+
+                OfflineSmsAgent.IntentType.SEARCH_MESSAGES -> {
+                    val q = cmd.keyword.orEmpty()
+                    if (q.isBlank()) {
+                        AgentChatMessage(isUser = false, text = "چی رو جستجو کنم؟ مثلاً بنویس: «دنبال کلمه کد تخفیف بگرد»")
+                    } else {
+                        val items = DeviceSmsHelper.searchMessages(context, q, limit = 15)
+                        val convMap = (_conversations.value + _archivedConversations.value)
+                            .associateBy { SpamFilterEngine.normalizePhone(it.address) }
+                        val hits = items.map { sms ->
+                            val norm = SpamFilterEngine.normalizePhone(sms.address)
+                            val name = convMap[norm]?.displayName ?: contacts.firstOrNull {
+                                SpamFilterEngine.normalizePhone(it.phone) == norm
+                            }?.name ?: sms.address
+                            OfflineSmsAgent.AgentSearchHit(
+                                address = sms.address,
+                                displayName = name,
+                                body = sms.body,
+                                timestamp = sms.date,
+                                threadId = sms.threadId
+                            )
+                        }
+                        if (hits.isEmpty()) {
+                            AgentChatMessage(isUser = false, text = "هیچ پیامی با عبارت «$q» پیدا نشد.")
+                        } else {
+                            AgentChatMessage(
+                                isUser = false,
+                                text = "${hits.size} پیام برای «$q» پیدا شد (برای باز کردن گفتگو روی هر مورد بزن):",
+                                searchHits = hits
+                            )
+                        }
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ADD_BLACKLIST_KEYWORD -> {
+                    val kw = cmd.keyword
+                    if (kw.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم کلمه رو به بلک‌لیست اضافه کنم؟ مثلاً: «کلمه وام رو بذار تو بلک لیست»")
+                    } else {
+                        ruleDao.insert(FilterRuleEntity(type = "BLOCK_KEYWORD", pattern = kw, action = _settings.value.defaultSpamAction))
+                        refreshAll()
+                        AgentChatMessage(isUser = false, text = "کلمه «$kw» به بلک‌لیست اضافه شد و از این به بعد پیام‌های شامل این کلمه قرنطینه می‌شن.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ADD_BLACKLIST_SENDER -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "شماره یا اسم مخاطب برای مسدود کردن مشخص نبود.")
+                    } else {
+                        blockSender(phone)
+                        val label = cmd.targetName?.let { "$it ($phone)" } ?: phone
+                        AgentChatMessage(isUser = false, text = "فرستنده «$label» به بلک‌لیست اضافه و مسدود شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ADD_WHITELIST_SENDER -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم شماره یا مخاطب رو به وایت‌لیست اضافه کنم؟")
+                    } else {
+                        val norm = SpamFilterEngine.normalizePhone(phone)
+                        ruleDao.deleteByTypeAndPattern("BLOCK_SENDER", norm)
+                        ruleDao.insert(FilterRuleEntity(type = "ALLOW_SENDER", pattern = norm))
+                        refreshAll()
+                        val label = cmd.targetName?.let { "$it ($phone)" } ?: phone
+                        AgentChatMessage(isUser = false, text = "«$label» به وایت‌لیست (فهرست مجاز) اضافه شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ADD_AUTO_ARCHIVE_KEYWORD -> {
+                    val kw = cmd.keyword
+                    if (kw.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم کلمه به‌صورت خودکار آرشیو بشه؟")
+                    } else {
+                        ruleDao.insert(FilterRuleEntity(type = "BLOCK_KEYWORD", pattern = kw, action = "ARCHIVE"))
+                        refreshAll()
+                        AgentChatMessage(isUser = false, text = "قانون آرشیو خودکار برای کلمه «$kw» ثبت شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.ARCHIVE_CHAT -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "اسم مخاطب یا شماره گفتگویی که می‌خوای بایگانی بشه رو بگو.")
+                    } else {
+                        setArchived(phone, true)
+                        val label = cmd.targetName ?: phone
+                        AgentChatMessage(isUser = false, text = "گفتگوی «$label» به بایگانی منتقل شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.UNARCHIVE_CHAT -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم گفتگو رو از بایگانی دربیارم؟")
+                    } else {
+                        setArchived(phone, false)
+                        val label = cmd.targetName ?: phone
+                        AgentChatMessage(isUser = false, text = "گفتگوی «$label» از بایگانی خارج شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.MARK_ALL_READ -> {
+                    markAllRead()
+                    AgentChatMessage(isUser = false, text = "تمام گفتگوهای خوانده‌نشده، خوانده‌شده علامت‌گذاری شدند.")
+                }
+
+                OfflineSmsAgent.IntentType.MARK_CHAT_READ -> {
+                    val conv = cmd.matchedConversation
+                    if (conv == null) {
+                        AgentChatMessage(isUser = false, text = "گفتگوی مورد نظر پیدا نشد؛ اسم مخاطب یا شماره رو دقیق‌تر بگو.")
+                    } else {
+                        markThreadRead(conv.threadId)
+                        AgentChatMessage(isUser = false, text = "پیام‌های «${conv.displayName}» خوانده‌شده شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.PIN_CHAT -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم گفتگو رو پین (سنجاق) کنم؟")
+                    } else {
+                        togglePin(phone)
+                        AgentChatMessage(isUser = false, text = "وضعیت سنجاق گفتگوی «${cmd.targetName ?: phone}» تغییر کرد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.MUTE_CHAT -> {
+                    val phone = cmd.targetPhone
+                    if (phone.isNullOrBlank()) {
+                        AgentChatMessage(isUser = false, text = "کدوم گفتگو رو بی‌صدا کنم؟")
+                    } else {
+                        toggleContactMute(phone)
+                        AgentChatMessage(isUser = false, text = "وضعیت سکوت گفتگوی «${cmd.targetName ?: phone}» تغییر کرد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.DELETE_THREAD -> {
+                    val conv = cmd.matchedConversation
+                    if (conv == null) {
+                        AgentChatMessage(isUser = false, text = "گفتگوی مورد نظر برای حذف پیدا نشد.")
+                    } else {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "برای جلوگیری از حذف اشتباهی، لطفاً حذف گفتگوی «${conv.displayName}» را تایید کن:",
+                            pendingAction = OfflineSmsAgent.AgentActionRequest.DeleteThreadConfirm(
+                                threadId = conv.threadId,
+                                address = conv.address,
+                                displayName = conv.displayName
+                            )
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.SEND_SMS -> {
+                    val phone = cmd.targetPhone
+                    val body = cmd.messageBody
+                    if (phone.isNullOrBlank() || body.isNullOrBlank()) {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "برای ارسال پیام، گیرنده و متن پیام رو کامل بگو؛ مثلاً:\n«به علی پیام بده ساعت ۵ می‌رسم»"
+                        )
+                    } else {
+                        val label = cmd.targetName ?: phone
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "پیش‌نویس پیامک آماده شد. تایید می‌کنی ارسال بشه؟",
+                            pendingAction = OfflineSmsAgent.AgentActionRequest.SendSmsConfirm(
+                                address = phone,
+                                displayName = label,
+                                body = body
+                            )
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.SCHEDULE_SMS -> {
+                    val phone = cmd.targetPhone
+                    val body = cmd.messageBody
+                    val targetAt = cmd.scheduledAt
+                    val timeLabel = cmd.humanTimeLabel ?: "زمان مشخص‌شده"
+                    if (phone.isNullOrBlank() || body.isNullOrBlank() || targetAt == null) {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "برای زمان‌بندی پیامک، زمان، گیرنده و متن رو بگو؛ مثلاً:\n«۱۰ دقیقه دیگه به علی پیام بده یادت نره»"
+                        )
+                    } else {
+                        val label = cmd.targetName ?: phone
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "زمان‌بندی پیامک برای «$timeLabel» آماده شد. تایید می‌کنی؟",
+                            pendingAction = OfflineSmsAgent.AgentActionRequest.ScheduleSmsConfirm(
+                                address = phone,
+                                displayName = label,
+                                body = body,
+                                scheduledAt = targetAt,
+                                humanTimeLabel = timeLabel
+                            )
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.LIST_SCHEDULED -> {
+                    val pending = scheduledSmsDao.getPending()
+                    if (pending.isEmpty()) {
+                        AgentChatMessage(isUser = false, text = "در حال حاضر هیچ پیامک زمان‌بندی‌شده‌ای در صف نداری.")
+                    } else {
+                        val lines = pending.joinToString("\n") { "• به ${it.displayName}: «${it.body}»" }
+                        AgentChatMessage(isUser = false, text = "پیامک‌های در صف زمان‌بندی (${pending.size}):\n$lines")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.SHOW_STATS -> {
+                    val s = _smsStats.value
+                    val ruleCount = ruleDao.getAll().size
+                    val qCount = quarantined.value.size
+                    AgentChatMessage(
+                        isUser = false,
+                        text = "گزارش سریع وضعیت پیام‌گارد:\n" +
+                            "• کل پیام‌ها: ${s.totalMessages}\n" +
+                            "• پیام‌های بانکی: ${s.bankMessages}\n" +
+                            "• پیام‌های قرنطینه‌شده: $qCount\n" +
+                            "• فرستنده‌های مسدود: ${s.blockedSendersCount}\n" +
+                            "• گفتگوهای بایگانی‌شده: ${s.archivedCount}\n" +
+                            "• قوانین هوشمند فعال: $ruleCount"
+                    )
+                }
+
+                OfflineSmsAgent.IntentType.CLEAR_QUARANTINE -> {
+                    if (quarantined.value.isEmpty()) {
+                        AgentChatMessage(isUser = false, text = "قرنطینه در حال حاضر خالیه.")
+                    } else {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "${quarantined.value.size} پیام در قرنطینه هست. مطمئنی همه پاک بشن؟",
+                            pendingAction = OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.RESTORE_LAST_QUARANTINE -> {
+                    val latest = quarantined.value.firstOrNull()
+                    if (latest == null) {
+                        AgentChatMessage(isUser = false, text = "پیامی توی قرنطینه نیست.")
+                    } else {
+                        restoreFromQuarantine(latest)
+                        AgentChatMessage(isUser = false, text = "آخرین پیام از «${latest.address}» از قرنطینه به صندوق ورودی برگردونده شد.")
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.UNKNOWN -> AgentChatMessage(
+                    isUser = false,
+                    text = "متوجه نشدم دقیقاً چی کار کنم. بنویس «راهنما» تا لیست دستورات آفلاین رو نشون بدم."
+                )
+            }
+
+            _agentMessages.value = _agentMessages.value + botMessage
+        }
+    }
+
+    fun confirmAgentAction(messageId: Long, action: OfflineSmsAgent.AgentActionRequest) {
+        _agentMessages.value = _agentMessages.value.map {
+            if (it.id == messageId) it.copy(actionResolved = true) else it
+        }
+        when (action) {
+            is OfflineSmsAgent.AgentActionRequest.SendSmsConfirm -> {
+                sendSms(action.address, action.body) { ok ->
+                    val msg = if (ok) {
+                        "پیامک به «${action.displayName}» ارسال شد."
+                    } else {
+                        "ارسال پیامک به «${action.displayName}» انجام نشد (دسترسی یا اپ پیش‌فرض را بررسی کن)."
+                    }
+                    _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = false, text = msg)
+                }
+            }
+
+            is OfflineSmsAgent.AgentActionRequest.ScheduleSmsConfirm -> {
+                scheduleSms(action.address, action.displayName, action.body, action.scheduledAt)
+                _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                    isUser = false,
+                    text = "پیامک برای «${action.displayName}» در زمان «${action.humanTimeLabel}» زمان‌بندی شد."
+                )
+            }
+
+            is OfflineSmsAgent.AgentActionRequest.DeleteThreadConfirm -> {
+                deleteThread(action.threadId)
+                _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                    isUser = false,
+                    text = "گفتگوی «${action.displayName}» حذف شد."
+                )
+            }
+
+            OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm -> {
+                clearQuarantine()
+                _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                    isUser = false,
+                    text = "تمام پیام‌های قرنطینه پاک شدند."
+                )
+            }
+        }
+    }
+
+    fun dismissAgentAction(messageId: Long) {
+        _agentMessages.value = _agentMessages.value.map {
+            if (it.id == messageId) it.copy(actionResolved = true) else it
+        }
+        _agentMessages.value = _agentMessages.value + AgentChatMessage(
+            isUser = false,
+            text = "لغو شد؛ هیچ تغییری اعمال نشد."
+        )
     }
 }

@@ -87,3 +87,21 @@ interface LearnedTokenDao {
     @Query("DELETE FROM learned_tokens")
     suspend fun clearAll()
 }
+
+@Dao
+interface ScheduledSmsDao {
+    @Query("SELECT * FROM scheduled_sms ORDER BY scheduledAt ASC")
+    fun observeAll(): Flow<List<ScheduledSmsEntity>>
+
+    @Query("SELECT * FROM scheduled_sms WHERE status = 'PENDING' ORDER BY scheduledAt ASC")
+    suspend fun getPending(): List<ScheduledSmsEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ScheduledSmsEntity): Long
+
+    @Query("UPDATE scheduled_sms SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Delete
+    suspend fun delete(item: ScheduledSmsEntity)
+}
