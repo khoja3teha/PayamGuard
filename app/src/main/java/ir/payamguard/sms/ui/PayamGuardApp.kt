@@ -15,6 +15,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -95,6 +97,7 @@ import ir.payamguard.sms.domain.OtpExtractor
 import ir.payamguard.sms.domain.OfflineSmsAgent
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
+import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.NotificationHelper
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.launch
@@ -114,6 +117,8 @@ fun PayamGuardApp(
     viewModel: PayamGuardViewModel,
     initialAddress: String? = null,
     initialName: String? = null,
+    initialDraftBody: String? = null,
+    onConsumeInitialDraft: () -> Unit = {},
     onRequestDefaultSms: () -> Unit,
     onRequestPermissions: () -> Unit
 ) {
@@ -148,8 +153,16 @@ fun PayamGuardApp(
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
 
-    LaunchedEffect(initialAddress) {
-        if (initialAddress != null) viewModel.loadConversation(initialAddress)
+    LaunchedEffect(initialAddress, initialName, initialDraftBody) {
+        if (!initialAddress.isNullOrBlank()) {
+            activeAddress = initialAddress
+            activeDisplayName = initialName?.ifBlank { initialAddress } ?: initialAddress
+            if (!initialDraftBody.isNullOrBlank()) {
+                draftForwardText = initialDraftBody
+                onConsumeInitialDraft()
+            }
+            viewModel.loadConversation(initialAddress)
+        }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
@@ -205,8 +218,11 @@ fun PayamGuardApp(
                         }
                     }
 
-                    Scaffold(
-                        modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            modifier = Modifier.onPreviewKeyEvent { keyEvent ->
                             if (keyEvent.type == KeyEventType.KeyDown &&
                                 keyEvent.key == Key.K &&
                                 (keyEvent.isMetaPressed || keyEvent.isCtrlPressed)
@@ -346,50 +362,121 @@ fun PayamGuardApp(
                                     )
                                 }
                                 else -> {
-                                    TopAppBar(
-                                        colors = TopAppBarDefaults.topAppBarColors(
-                                            containerColor = MaterialTheme.colorScheme.background,
-                                            titleContentColor = MaterialTheme.colorScheme.onBackground
-                                        ),
-                                        navigationIcon = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(horizontal = 12.dp)
-                                                    .size(38.dp)
-                                                    .clip(CircleShape)
-                                                    .border(2.dp, Color(0xFF4C8BF5), CircleShape)
-                                                    .padding(3.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFF0E6B58))
-                                                    .clickable { showSlideMenu = true },
-                                                contentAlignment = Alignment.Center
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        LiquidGlassSurface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(26.dp),
+                                            tint = MaterialTheme.colorScheme.surfaceVariant,
+                                            tintAlpha = 0.48f,
+                                            highlightAlpha = 0.62f,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .border(1.5.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                listOf(
+                                                                    MaterialTheme.colorScheme.primary,
+                                                                    MaterialTheme.colorScheme.tertiary
+                                                                )
+                                                            )
+                                                        )
+                                                        .clickable { showSlideMenu = true },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "a",
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        style = MaterialTheme.typography.titleMedium
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(12.dp))
                                                 Text(
-                                                    text = "a",
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    style = MaterialTheme.typography.titleMedium
+                                                    text = appTitle,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                            }
-                                        },
-                                        title = {
-                                            Text(
-                                                appTitle,
-                                                style = MaterialTheme.typography.headlineSmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        actions = {
-                                            IconButton(onClick = { showCommandPalette = true }) {
-                                                Icon(
-                                                    Icons.Default.Search,
-                                                    contentDescription = strings.searchPlaceholder,
-                                                    modifier = Modifier.size(iconSize)
-                                                )
+                                                LiquidGlassSurface(
+                                                    modifier = Modifier.clickable { showCommandPalette = true },
+                                                    shape = CircleShape,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    tintAlpha = 0.16f,
+                                                    highlightAlpha = 0.55f,
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            Icons.Default.Search,
+                                                            contentDescription = strings.searchPlaceholder,
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        Spacer(Modifier.width(5.dp))
+                                                        Text(
+                                                            text = strings.searchPlaceholder,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    )
+                                    }
                                 }
+                            }
+                        },
+                        bottomBar = {
+                            AnimatedVisibility(
+                                visible = !isSelectionMode && !searchActive && subView != HomeSubView.ABOUT,
+                                enter = fadeIn() + slideInVertically { it / 2 },
+                                exit = fadeOut() + slideOutVertically { it / 2 }
+                            ) {
+                                GlisseFloatingTabBar(
+                                    modifier = Modifier.navigationBarsPadding(),
+                                    selectedId = when (subView) {
+                                        HomeSubView.ARCHIVE -> HomeSubView.LIST.name
+                                        else -> subView.name
+                                    },
+                                    items = listOf(
+                                        GlisseTabItem(HomeSubView.LIST.name, strings.tabInbox, Icons.Default.Inbox),
+                                        GlisseTabItem(HomeSubView.QUARANTINE.name, strings.tabQuarantine, Icons.Default.Shield, quarantined.size),
+                                        GlisseTabItem(HomeSubView.RULES.name, strings.tabRules, Icons.Default.Rule),
+                                        GlisseTabItem(HomeSubView.STATS.name, strings.statsMenuTitle, Icons.Default.BarChart),
+                                        GlisseTabItem(HomeSubView.SETTINGS.name, strings.tabSettings, Icons.Default.Settings)
+                                    ),
+                                    onSelect = { id ->
+                                        when (id) {
+                                            HomeSubView.LIST.name -> subView = HomeSubView.LIST
+                                            HomeSubView.QUARANTINE.name -> subView = HomeSubView.QUARANTINE
+                                            HomeSubView.RULES.name -> subView = HomeSubView.RULES
+                                            HomeSubView.STATS.name -> {
+                                                viewModel.refreshAll()
+                                                subView = HomeSubView.STATS
+                                            }
+                                            HomeSubView.SETTINGS.name -> {
+                                                settingsCat = SettingsCategory.HUB
+                                                subView = HomeSubView.SETTINGS
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         },
                         floatingActionButton = {
@@ -402,27 +489,42 @@ fun PayamGuardApp(
                                     horizontalAlignment = Alignment.End,
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Surface(
+                                    LiquidGlassSurface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-                                        tonalElevation = 6.dp,
-                                        shadowElevation = 6.dp
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        tintAlpha = 0.24f,
+                                        highlightAlpha = 0.65f,
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
                                         BotAvatarCanvas(
                                             type = settings.botAvatarType,
                                             size = 54.dp,
-                                            onClick = { showAiComingSoonDialog = true },
-                                            modifier = Modifier.padding(4.dp)
+                                            onClick = { showAiComingSoonDialog = true }
                                         )
                                     }
-                                    ExtendedFloatingActionButton(
-                                        onClick = { showNewMessageDialog = true },
-                                        shape = RoundedCornerShape(16.dp),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        icon = { Icon(Icons.Default.ChatBubbleOutline, null, modifier = Modifier.size(20.dp)) },
-                                        text = { Text(strings.newMessageTitle, fontWeight = FontWeight.SemiBold) }
-                                    )
+                                    LiquidGlassSurface(
+                                        modifier = Modifier.clickable { showNewMessageDialog = true },
+                                        shape = CircleShape,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        tintAlpha = 0.36f,
+                                        highlightAlpha = 0.65f,
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Default.ChatBubbleOutline,
+                                                null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                strings.newMessageTitle,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -538,6 +640,8 @@ fun PayamGuardApp(
                         }
                     }
 
+                    }
+
                     if (showNewMessageDialog) {
                         NewMessageDialog(
                             strings = strings,
@@ -583,57 +687,16 @@ fun PayamGuardApp(
                     if (showCommandPalette) {
                         CommandPaletteDialog(
                             conversations = conversations,
-                            suggestions = listOf(
-                                CommandActionItem(Icons.Default.Edit, strings.newMessageTitle, "⌘N", "new sms message پیام جدید") {
-                                    showNewMessageDialog = true
-                                },
-                                CommandActionItem(Icons.Default.BarChart, strings.statsMenuTitle, "⌘S", "stats counter آمار شمارنده") {
-                                    viewModel.refreshAll()
-                                    subView = HomeSubView.STATS
-                                },
-                                CommandActionItem(Icons.Default.Archive, "${strings.archiveFolderTitle} (${archivedConversations.size})", "⌘A", "archive آرشیو") {
-                                    subView = HomeSubView.ARCHIVE
-                                },
-                                CommandActionItem(Icons.Default.Shield, "${strings.tabQuarantine} (${quarantined.size})", "⌘Q", "spam quarantine قرنطینه") {
-                                    subView = HomeSubView.QUARANTINE
-                                },
-                                CommandActionItem(Icons.Default.Rule, strings.tabRules, "⌘R", "rules قوانین") {
-                                    subView = HomeSubView.RULES
-                                },
-                                CommandActionItem(Icons.Default.MarkEmailRead, strings.markAllReadAction, "⇧⌘R", "read خوانده") {
-                                    viewModel.markAllRead()
-                                }
-                            ),
-                            settingsCommands = listOf(
-                                CommandActionItem(Icons.Default.Palette, strings.sectionAppearance, "⌘,", "theme dark light ظاهر تم فونت") {
-                                    settingsCat = SettingsCategory.APPEARANCE
-                                    subView = HomeSubView.SETTINGS
-                                },
-                                CommandActionItem(Icons.Default.Wallpaper, strings.sectionChatBubbleBg, "⌘W", "wallpaper bubble پس‌زمینه") {
-                                    settingsCat = SettingsCategory.WALLPAPER_BUBBLES
-                                    subView = HomeSubView.SETTINGS
-                                },
-                                CommandActionItem(Icons.Default.Mic, strings.sectionVoiceTyping, "⌘V", "voice orb beam صوتی") {
-                                    settingsCat = SettingsCategory.VOICE_TYPING
-                                    subView = HomeSubView.SETTINGS
-                                },
-                                CommandActionItem(Icons.Default.Notifications, strings.sectionNotifications, "⌘B", "notification اعلان") {
-                                    settingsCat = SettingsCategory.NOTIFICATIONS
-                                    subView = HomeSubView.SETTINGS
-                                },
-                                CommandActionItem(Icons.Default.CalendarMonth, strings.sectionCalendar, "⌘D", "calendar jalali تقویم شمسی") {
-                                    settingsCat = SettingsCategory.CALENDAR
-                                    subView = HomeSubView.SETTINGS
-                                },
-                                CommandActionItem(Icons.Default.Info, strings.aboutTitle, "⌘I", "about درباره علی خجسته") {
-                                    subView = HomeSubView.ABOUT
-                                }
-                            ),
                             strings = strings,
                             onOpenConversation = { conv ->
                                 activeAddress = conv.address
                                 activeDisplayName = conv.displayName
                                 viewModel.loadConversation(conv.address, conv.threadId)
+                            },
+                            onOpenContact = { phone, name ->
+                                activeAddress = phone
+                                activeDisplayName = name.ifBlank { phone }
+                                viewModel.loadConversation(phone)
                             },
                             onDismiss = { showCommandPalette = false }
                         )
@@ -765,8 +828,7 @@ private fun ConversationListScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = Color.Transparent
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (filtered.isEmpty() && !(archiveRevealed && settings.archiveOnTopPull && !isArchiveFolder)) {
@@ -780,7 +842,7 @@ private fun ConversationListScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(if (isArchiveFolder) strings.archiveEmpty else strings.noMessages)
-                    if (!isArchiveFolder) {
+                    if (!isArchiveFolder && !DeviceSmsHelper.hasReadSmsPermission(context)) {
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onRequestPermissions) { Text(strings.checkPermissions) }
                     }
@@ -941,13 +1003,10 @@ private fun ConversationListScreen(
                     onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
                 ) {
                     val rowContent: @Composable () -> Unit = {
-                        Row(
+                        LiquidGlassSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                                    else MaterialTheme.colorScheme.surface
-                                )
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .combinedClickable(
                                     onClick = {
                                         if (selectedAddresses.isNotEmpty()) {
@@ -960,8 +1019,23 @@ private fun ConversationListScreen(
                                     onLongClick = {
                                         if (!isSelected) selectedAddresses.add(item.address)
                                     }
-                                )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ),
+                            shape = RoundedCornerShape(22.dp),
+                            tint = when {
+                                isSelected -> MaterialTheme.colorScheme.primary
+                                hasUnread -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            tintAlpha = when {
+                                isSelected -> 0.34f
+                                hasUnread -> 0.20f
+                                else -> 0.38f
+                            },
+                            highlightAlpha = if (hasUnread || isSelected) 0.58f else 0.40f,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
+                        ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ContactAvatarCircle(
@@ -1058,6 +1132,7 @@ private fun ConversationListScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 
@@ -2431,16 +2506,12 @@ private fun CategorizedSettingsScreen(
                         settings.accentColor
                     ) { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
 
-                    ChipSelectorRow(
-                        strings.fontFamilyTitle,
-                        listOf(
-                            "DEFAULT" to if (settings.language == "en") "Default" else "پیش‌فرض",
-                            "SANS" to if (settings.language == "en") "Modern Sans" else "مدرن",
-                            "SERIF" to if (settings.language == "en") "Classic Serif" else "کلاسیک",
-                            "MONO" to if (settings.language == "en") "Monospace" else "ماشین‌تحریر"
-                        ),
-                        settings.fontFamily
-                    ) { v -> viewModel.updateSettings { it.copy(fontFamily = v) } }
+                    FontDropdownSettingRow(
+                        title = strings.fontFamilyTitle,
+                        selectedFontId = settings.fontFamily,
+                        isEnglish = settings.language == "en",
+                        onSelect = { v -> viewModel.updateSettings { it.copy(fontFamily = v) } }
+                    )
 
                     SliderSettingRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
                         viewModel.updateSettings { it.copy(fontScale = v) }
@@ -3276,4 +3347,71 @@ private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("PayamGuard", text))
     Toast.makeText(context, "کپی شد: $text", Toast.LENGTH_SHORT).show()
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FontDropdownSettingRow(
+    title: String,
+    selectedFontId: String,
+    isEnglish: Boolean,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedOption = remember(selectedFontId) {
+        appFontOptions.firstOrNull { it.id == selectedFontId } ?: appFontOptions.first()
+    }
+    val selectedLabel = if (isEnglish) selectedOption.titleEn else selectedOption.titleFa
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = !expanded }
+        ) {
+            OutlinedTextField(
+                value = selectedLabel,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .menuAnchor()
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.heightIn(max = 320.dp)
+            ) {
+                appFontOptions.forEach { opt ->
+                    val label = if (isEnglish) opt.titleEn else opt.titleFa
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = label,
+                                fontFamily = resolveFontFamily(opt.id),
+                                fontWeight = if (opt.id == selectedFontId) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            onSelect(opt.id)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
 }

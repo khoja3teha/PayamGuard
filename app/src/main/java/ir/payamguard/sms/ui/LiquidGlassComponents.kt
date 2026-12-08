@@ -65,7 +65,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -526,6 +528,135 @@ fun LiquidThinkingPill(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
             )
+        }
+    }
+}
+
+
+data class GlisseTabItem(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val badgeCount: Int = 0
+)
+
+/**
+ * Floating iOS 26 / Glisse Liquid Glass Tab Bar capsule.
+ */
+@Composable
+fun GlisseFloatingTabBar(
+    items: List<GlisseTabItem>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LiquidGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        shape = CircleShape,
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = 0.56f,
+        highlightAlpha = 0.62f,
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val selected = item.id == selectedId
+                val bgAlpha by animateFloatAsState(
+                    targetValue = if (selected) 0.30f else 0f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    label = "glisse_tab_bg"
+                )
+                val tintColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f)
+                    },
+                    animationSpec = tween(200),
+                    label = "glisse_tab_tint"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = bgAlpha)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.58f),
+                                            Color.White.copy(alpha = 0.14f)
+                                        )
+                                    ),
+                                    CircleShape
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { onSelect(item.id) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Box {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = tintColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            if (item.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 6.dp, y = (-4).dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (item.badgeCount > 99) "99+" else "${item.badgeCount}",
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                        if (selected) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

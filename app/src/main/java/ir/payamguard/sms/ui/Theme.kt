@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,11 +41,58 @@ fun resolveReceivedBubbleColor(key: String, isDark: Boolean): Color = when (key)
     else -> if (isDark) Color(0xFF231F1C) else Color(0xFFF1F5F9)
 }
 
-private fun resolveFontFamily(name: String): FontFamily = when (name) {
-    "SANS" -> FontFamily.SansSerif
-    "SERIF" -> FontFamily.Serif
+data class AppFontOption(
+    val id: String,
+    val titleFa: String,
+    val titleEn: String,
+    val familyName: String,
+    val style: Int = Typeface.NORMAL
+)
+
+val appFontOptions: List<AppFontOption> = listOf(
+    AppFontOption("DEFAULT", "پیش‌فرض سیستم", "System Default", "sans-serif"),
+    AppFontOption("VAZIRMATN", "وزیرمتن (Vazirmatn)", "Vazirmatn", "sans-serif"),
+    AppFontOption("IRANSANS", "ایران‌سنس (IRANSans)", "IRANSans", "sans-serif-medium"),
+    AppFontOption("SAHEL", "ساحل (Sahel)", "Sahel", "sans-serif-light"),
+    AppFontOption("SHABNAM", "شبنم (Shabnam)", "Shabnam", "sans-serif"),
+    AppFontOption("SAMIM", "صمیم (Samim)", "Samim", "sans-serif-condensed"),
+    AppFontOption("YEKAN", "یکان (B Yekan)", "Yekan", "sans-serif-medium"),
+    AppFontOption("NAZANIN", "نازنین (B Nazanin)", "Nazanin", "serif"),
+    AppFontOption("MITRA", "میترا (B Mitra)", "Mitra", "serif"),
+    AppFontOption("ESTEDAD", "استعداد (Estedad)", "Estedad", "sans-serif-light"),
+    AppFontOption("LALEZAR", "لاله‌زار (Lalezar)", "Lalezar", "sans-serif-black"),
+    AppFontOption("ROBOTO", "روبوتو (Roboto)", "Roboto", "sans-serif"),
+    AppFontOption("ROBOTO_LIGHT", "روبوتو سبک (Roboto Light)", "Roboto Light", "sans-serif-light"),
+    AppFontOption("ROBOTO_THIN", "روبوتو ظریف (Roboto Thin)", "Roboto Thin", "sans-serif-thin"),
+    AppFontOption("ROBOTO_CONDENSED", "روبوتو فشرده (Condensed)", "Roboto Condensed", "sans-serif-condensed"),
+    AppFontOption("ROBOTO_BLACK", "روبوتو ضخیم (Roboto Black)", "Roboto Black", "sans-serif-black"),
+    AppFontOption("NOTO_SANS", "نوتو سنس (Noto Sans)", "Noto Sans", "sans-serif"),
+    AppFontOption("NOTO_SERIF", "نوتو سریف (Noto Serif)", "Noto Serif", "serif"),
+    AppFontOption("SANS", "مدرن (Sans Serif)", "Modern Sans", "sans-serif"),
+    AppFontOption("SERIF", "کلاسیک (Serif)", "Classic Serif", "serif"),
+    AppFontOption("MONO", "ماشین‌تحریر (Monospace)", "Monospace", "monospace"),
+    AppFontOption("CASUAL", "صمیمی (Casual)", "Casual", "casual"),
+    AppFontOption("CURSIVE", "دست‌نویس (Cursive)", "Cursive", "cursive")
+)
+
+fun resolveFontFamily(name: String): FontFamily = when (name) {
+    "DEFAULT" -> FontFamily.Default
+    "SANS", "VAZIRMATN", "SHABNAM", "ROBOTO", "NOTO_SANS" -> FontFamily.SansSerif
+    "SERIF", "NAZANIN", "MITRA", "NOTO_SERIF" -> FontFamily.Serif
     "MONO" -> FontFamily.Monospace
-    else -> FontFamily.Default
+    "CURSIVE" -> FontFamily.Cursive
+    else -> {
+        val opt = appFontOptions.firstOrNull { it.id == name }
+        if (opt != null) {
+            try {
+                FontFamily(Typeface.create(opt.familyName, opt.style))
+            } catch (_: Exception) {
+                FontFamily.Default
+            }
+        } else {
+            FontFamily.Default
+        }
+    }
 }
 
 private fun scaledTypography(fontFamily: FontFamily, scale: Float): Typography {

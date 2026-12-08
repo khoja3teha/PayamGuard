@@ -60,7 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalContext
+import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
+import ir.payamguard.sms.sms.DeviceContact
+import ir.payamguard.sms.sms.DeviceContactsHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -294,51 +300,68 @@ data class CommandActionItem(
 @Composable
 fun CommandPaletteDialog(
     conversations: List<ConversationSummary>,
-    suggestions: List<CommandActionItem>,
-    settingsCommands: List<CommandActionItem>,
+    suggestions: List<CommandActionItem> = emptyList(),
+    settingsCommands: List<CommandActionItem> = emptyList(),
     strings: AppStrings,
     onOpenConversation: (ConversationSummary) -> Unit,
+    onOpenContact: (phone: String, name: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var allContacts by remember { mutableStateOf<List<DeviceContact>>(emptyList()) }
 
-    val matchedConvs = remember(query, conversations) {
-        if (query.isBlank()) conversations.take(3)
+    LaunchedEffect(Unit) {
+        allContacts = withContext(Dispatchers.IO) {
+            DeviceContactsHelper.loadAllContacts(context)
+        }
+    }
+
+    val normQuery = remember(query) { SpamFilterEngine.normalizeForAntiSpam(query) }
+
+    val matchedConvs = remember(normQuery, conversations) {
+        if (normQuery.isBlank()) conversations.take(6)
         else conversations.filter {
-            it.displayName.contains(query, ignoreCase = true) ||
-                it.address.contains(query, ignoreCase = true) ||
-                it.lastMessage.contains(query, ignoreCase = true)
-        }.take(6)
+            SpamFilterEngine.normalizeForAntiSpam(it.displayName).contains(normQuery) ||
+                SpamFilterEngine.normalizePhone(it.address).contains(normQuery, ignoreCase = true) ||
+                SpamFilterEngine.normalizeForAntiSpam(it.lastMessage).contains(normQuery)
+        }.take(12)
     }
-    val matchedSuggestions = remember(query, suggestions) {
-        if (query.isBlank()) suggestions
-        else suggestions.filter {
-            it.label.contains(query, ignoreCase = true) || it.keywords.contains(query, ignoreCase = true)
+
+    val matchedContacts = remember(normQuery, allContacts, matchedConvs) {
+        val convPhones = matchedConvs.map { SpamFilterEngine.normalizePhone(it.address) }.toSet()
+        val source = if (normQuery.isBlank()) {
+            allContacts.take(8)
+        } else {
+            allContacts.filter {
+                SpamFilterEngine.normalizeForAntiSpam(it.name).contains(normQuery) ||
+                    SpamFilterEngine.normalizePhone(it.phone).contains(normQuery, ignoreCase = true)
+            }.take(15)
         }
+        source.filter { SpamFilterEngine.normalizePhone(it.phone) !in convPhones }
     }
-    val matchedSettings = remember(query, settingsCommands) {
-        if (query.isBlank()) settingsCommands
-        else settingsCommands.filter {
-            it.label.contains(query, ignoreCase = true) || it.keywords.contains(query, ignoreCase = true)
-        }
+
+    val directNumberCandidate = remember(query) {
+        val digits = query.trim().filter { it.isDigit() || it == '+' }
+        if (digits.length >= 4 && query.trim().all { it.isDigit() || it == '+' || it == ' ' || it == '-' }) {
+            digits
+        } else null
     }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
-            tonalElevation = 8.dp,
-            shadowElevation = 16.dp,
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(26.dp),
+            tint = MaterialTheme.colorScheme.surfaceVariant,
+            tintAlpha = 0.62f,
+            highlightAlpha = 0.60f,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 540.dp)
+                .heightIn(max = 560.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Spotlight search header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -355,7 +378,7 @@ fun CommandPaletteDialog(
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = strings.cmdSearchHint,
+                                text = "جستجو در پیام‌ها و مخاطبین...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                             )
@@ -371,25 +394,23 @@ fun CommandPaletteDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    Surface(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    ) {
-                        Text(
-                            text = "ESC",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
 
-                if (matchedConvs.isEmpty() && matchedSuggestions.isEmpty() && matchedSettings.isEmpty()) {
+                if (matchedConvs.isEmpty() && matchedContacts.isEmpty() && directNumberCandidate == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -406,6 +427,36 @@ fun CommandPaletteDialog(
                         contentPadding = PaddingValues(vertical = 8.dp, horizontal = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        if (directNumberCandidate != null) {
+                            item(key = "direct_num") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenContact(directNumberCandidate, directNumberCandidate)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Sms,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "پیام جدید به $directNumberCandidate",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
                         if (matchedConvs.isNotEmpty()) {
                             item { CommandGroupHeader(strings.cmdConversationsHeader) }
                             items(matchedConvs, key = { "cmd_c_${it.normalizedAddress}" }) { conv ->
@@ -420,7 +471,7 @@ fun CommandPaletteDialog(
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ContactAvatarCircle(conv.displayName, conv.avatarBitmap, size = 32.dp)
+                                    ContactAvatarCircle(conv.displayName, conv.avatarBitmap, size = 34.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
@@ -442,22 +493,41 @@ fun CommandPaletteDialog(
                             }
                         }
 
-                        if (matchedSuggestions.isNotEmpty()) {
-                            item { CommandGroupHeader(strings.cmdSuggestionsHeader) }
-                            items(matchedSuggestions, key = { "cmd_s_${it.label}" }) { cmd ->
-                                CommandPaletteRow(cmd) {
-                                    onDismiss()
-                                    cmd.onSelect()
-                                }
+                        if (matchedContacts.isNotEmpty()) {
+                            item {
+                                CommandGroupHeader(
+                                    if (strings.tabInbox == "Inbox") "Contacts" else "مخاطبین"
+                                )
                             }
-                        }
-
-                        if (matchedSettings.isNotEmpty()) {
-                            item { CommandGroupHeader(strings.cmdSettingsHeader) }
-                            items(matchedSettings, key = { "cmd_st_${it.label}" }) { cmd ->
-                                CommandPaletteRow(cmd) {
-                                    onDismiss()
-                                    cmd.onSelect()
+                            items(matchedContacts, key = { "cmd_ct_${it.phone}" }) { ct ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenContact(ct.phone, ct.name)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ContactAvatarCircle(ct.name, null, size = 34.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            ct.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            ct.phone,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
