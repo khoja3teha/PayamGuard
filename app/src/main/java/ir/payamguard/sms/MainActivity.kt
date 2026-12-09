@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private var openAddressState by mutableStateOf<String?>(null)
     private var openNameState by mutableStateOf<String?>(null)
     private var openDraftBodyState by mutableStateOf<String?>(null)
+    private var openRequestToken by mutableIntStateOf(0)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -47,7 +49,12 @@ class MainActivity : ComponentActivity() {
                 initialAddress = openAddressState,
                 initialName = openNameState,
                 initialDraftBody = openDraftBodyState,
+                initialOpenToken = openRequestToken,
                 onConsumeInitialDraft = { openDraftBodyState = null },
+                onConsumeInitialAddress = {
+                    openAddressState = null
+                    openNameState = null
+                },
                 onRequestDefaultSms = {
                     defaultSmsLauncher.launch(DeviceSmsHelper.buildDefaultSmsIntent(this))
                 },
@@ -109,6 +116,8 @@ class MainActivity : ComponentActivity() {
                 ?: DeviceContactsHelper.lookupContactName(this, parsedAddress)
                 ?: parsedAddress
             openDraftBodyState = parsedBody
+            openRequestToken++
+            NotificationHelper.cancelNotificationForSender(this, parsedAddress)
         }
     }
 

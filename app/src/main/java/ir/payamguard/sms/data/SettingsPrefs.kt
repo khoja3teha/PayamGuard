@@ -16,7 +16,7 @@ data class AppSettings(
     val bubbleCornerDp: Float = 20f,
     val showInboxCardBorder: Boolean = false,
     val customAppTitle: String = "",
-    // تنظیمات عدد پیام‌های خوانده‌نشده (V1.9)
+    // تنظیمات عدد پیام‌های خوانده‌نشده
     val unreadBadgeSizeSp: Float = 15f,
     val unreadBadgeColor: String = "PRIMARY", // "PRIMARY", "EMERALD", "OCEAN", "ROSE", "AMBER", "WHITE"
     // تاریخ شمسی / میلادی و کالیبراسیون
@@ -27,12 +27,15 @@ data class AppSettings(
     val customChatBgUri: String = "",
     val sentBubbleColor: String = "PEACH",
     val receivedBubbleColor: String = "DARK_SURFACE",
-    // نوتیفیکیشن و حباب‌ها
+    // نوتیفیکیشن، پاسخ سریع، پاپ‌آپ و حباب‌ها
     val notificationsEnabled: Boolean = true,
     val notificationSound: Boolean = true,
     val notificationVibrate: Boolean = true,
     val notificationPrivacyHideBody: Boolean = false,
     val notificationShowOtpAction: Boolean = true,
+    val notificationDirectReplyEnabled: Boolean = true,
+    val popupOnIncomingSms: Boolean = true,
+    val popupShowOnLockScreen: Boolean = false,
     val notifFilterMode: String = "ALL",
     val bubblesMode: String = "SELECTED",
     // ژست‌های حرکتی، آرشیو و پیش‌نمایش لینک
@@ -41,20 +44,20 @@ data class AppSettings(
     val archiveOnTopPull: Boolean = true,
     val safeLinkPreviewEnabled: Boolean = true,
     val inboxPrivacyBlurPreview: Boolean = false,
-    // تایپ صوتی و افکت‌های نوری (V1.8 & V1.9)
-    val voiceTypingLanguage: String = "fa-IR", // "fa-IR", "en-US", "ar-SA", "tr-TR", "de-DE", "fr-FR"
+    // تایپ صوتی و افکت‌های نوری
+    val voiceTypingLanguage: String = "fa-IR",
     val voiceTypingAutoSpace: Boolean = true,
     val voiceOrbEnabled: Boolean = true,
-    val voiceRingStyle: String = "RIBBON_RING", // "RIBBON_RING", "MONO_GLOBE", "EMOTION_SPECTRUM", "SONAR_ORB"
-    val voiceBeamVariant: String = "COLORFUL",  // "COLORFUL", "OCEAN", "SUNSET", "FOREST", "CANDY", "ICE", "GOLD", "MONO"
+    val voiceRingStyle: String = "RIBBON_RING",
+    val voiceBeamVariant: String = "COLORFUL",
     val voicePositionEnabled: Boolean = true,
     val borderBeamEnabled: Boolean = true,
-    val borderBeamVariant: String = "COLORFUL", // "COLORFUL", "OCEAN", "SUNSET", "MONO"
-    val borderBeamStyle: String = "SWEEP",      // "SWEEP", "DUAL", "PULSE", "DASHED", "RAINBOW_FLOW"
+    val borderBeamVariant: String = "COLORFUL",
+    val borderBeamStyle: String = "SWEEP",
     val innerGlowEnabled: Boolean = true,
-    val innerGlowStyle: String = "AURORA",      // "NONE", "AURORA", "SHIMMER", "WAVE", "PARTICLES"
-    val botAvatarType: String = "CLOVER",       // "CLOVER", "CAT", "STAR", "DROID"
-    // موتور هوشمند ضداسپم پیشرفته (V2.4)
+    val innerGlowStyle: String = "AURORA",
+    val botAvatarType: String = "CLOVER",
+    // موتور هوشمند ضداسپم پیشرفته
     val filterProfile: String = "BALANCED",     // "GENTLE", "BALANCED", "FORTRESS"
     val defaultSpamAction: String = "QUARANTINE", // "QUARANTINE", "ARCHIVE", "DELETE"
     val ruleBlockUnknownLinks: Boolean = true,
@@ -92,6 +95,9 @@ class SettingsPrefs(context: Context) {
         notificationVibrate = prefs.getBoolean("notif_vibrate", true),
         notificationPrivacyHideBody = prefs.getBoolean("notif_hide_body", false),
         notificationShowOtpAction = prefs.getBoolean("notif_otp_action", true),
+        notificationDirectReplyEnabled = prefs.getBoolean("notif_direct_reply", true),
+        popupOnIncomingSms = prefs.getBoolean("popup_incoming_sms", true),
+        popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", false),
         notifFilterMode = prefs.getString("notif_filter_mode", "ALL") ?: "ALL",
         bubblesMode = prefs.getString("bubbles_mode", "SELECTED") ?: "SELECTED",
         swipeRightAction = prefs.getString("swipe_right", "ARCHIVE") ?: "ARCHIVE",
@@ -146,6 +152,9 @@ class SettingsPrefs(context: Context) {
             .putBoolean("notif_vibrate", s.notificationVibrate)
             .putBoolean("notif_hide_body", s.notificationPrivacyHideBody)
             .putBoolean("notif_otp_action", s.notificationShowOtpAction)
+            .putBoolean("notif_direct_reply", s.notificationDirectReplyEnabled)
+            .putBoolean("popup_incoming_sms", s.popupOnIncomingSms)
+            .putBoolean("popup_lock_screen", s.popupShowOnLockScreen)
             .putString("notif_filter_mode", s.notifFilterMode)
             .putString("bubbles_mode", s.bubblesMode)
             .putString("swipe_right", s.swipeRightAction)

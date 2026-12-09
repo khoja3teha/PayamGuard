@@ -45,10 +45,18 @@ class BubbleActivity : ComponentActivity() {
                         pref = pref,
                         viewModel = viewModel,
                         strings = strings,
-                        onBack = { finish() }
+                        onBack = {
+                            viewModel.clearActiveConversation()
+                            finish()
+                        }
                     )
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        viewModel.clearActiveConversation()
+        super.onDestroy()
     }
 }

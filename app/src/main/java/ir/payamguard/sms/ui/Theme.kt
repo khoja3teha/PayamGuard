@@ -1,5 +1,6 @@
 package ir.payamguard.sms.ui
 
+import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -9,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -17,13 +17,64 @@ import ir.payamguard.sms.data.AppSettings
 
 val LocalIconSize = compositionLocalOf<Dp> { 24.dp }
 
-private fun accentPalette(accent: String): Triple<Color, Color, Color> = when (accent) {
-    "PEACH" -> Triple(Color(0xFFF6B889), Color(0xFF563D2A), Color(0xFFF9DCC4))
-    "OCEAN" -> Triple(Color(0xFF38BDF8), Color(0xFF0C4A6E), Color(0xFFE0F2FE))
-    "VIOLET" -> Triple(Color(0xFFC084FC), Color(0xFF581C87), Color(0xFFF3E8FF))
-    "AMBER" -> Triple(Color(0xFFFBBF24), Color(0xFF78350F), Color(0xFFFEF3C7))
-    "ROSE" -> Triple(Color(0xFFFB7185), Color(0xFF881337), Color(0xFFFFE4E6))
-    else -> Triple(Color(0xFF34D399), Color(0xFF064E3B), Color(0xFFD1FAE5))
+private data class AccentPaletteSpec(
+    val primary: Color,
+    val darkContainer: Color,
+    val lightContainer: Color,
+    val tertiary: Color,
+    val secondaryDark: Color,
+    val secondaryLight: Color
+)
+
+private fun accentPalette(accent: String): AccentPaletteSpec = when (accent) {
+    "PEACH" -> AccentPaletteSpec(
+        primary = Color(0xFFF6B889),
+        darkContainer = Color(0xFF563D2A),
+        lightContainer = Color(0xFFF9DCC4),
+        tertiary = Color(0xFFF472B6),
+        secondaryDark = Color(0xFF60A5FA),
+        secondaryLight = Color(0xFF0284C7)
+    )
+    "OCEAN" -> AccentPaletteSpec(
+        primary = Color(0xFF38BDF8),
+        darkContainer = Color(0xFF0C4A6E),
+        lightContainer = Color(0xFFE0F2FE),
+        tertiary = Color(0xFF818CF8),
+        secondaryDark = Color(0xFF2DD4BF),
+        secondaryLight = Color(0xFF0D9488)
+    )
+    "VIOLET" -> AccentPaletteSpec(
+        primary = Color(0xFFC084FC),
+        darkContainer = Color(0xFF581C87),
+        lightContainer = Color(0xFFF3E8FF),
+        tertiary = Color(0xFFFB7185),
+        secondaryDark = Color(0xFF38BDF8),
+        secondaryLight = Color(0xFF4F46E5)
+    )
+    "AMBER" -> AccentPaletteSpec(
+        primary = Color(0xFFFBBF24),
+        darkContainer = Color(0xFF78350F),
+        lightContainer = Color(0xFFFEF3C7),
+        tertiary = Color(0xFFFB923C),
+        secondaryDark = Color(0xFF34D399),
+        secondaryLight = Color(0xFFD97706)
+    )
+    "ROSE" -> AccentPaletteSpec(
+        primary = Color(0xFFFB7185),
+        darkContainer = Color(0xFF881337),
+        lightContainer = Color(0xFFFFE4E6),
+        tertiary = Color(0xFFC084FC),
+        secondaryDark = Color(0xFFFDBA74),
+        secondaryLight = Color(0xFFE11D48)
+    )
+    else -> AccentPaletteSpec(
+        primary = Color(0xFF34D399),
+        darkContainer = Color(0xFF064E3B),
+        lightContainer = Color(0xFFD1FAE5),
+        tertiary = Color(0xFF38BDF8),
+        secondaryDark = Color(0xFF2DD4BF),
+        secondaryLight = Color(0xFF059669)
+    )
 }
 
 fun resolveSentBubbleColor(key: String, fallbackPrimary: Color): Color = when (key) {
@@ -114,7 +165,7 @@ private fun scaledTypography(fontFamily: FontFamily, scale: Float): Typography {
 
 @Composable
 fun PayamGuardTheme(settings: AppSettings, content: @Composable () -> Unit) {
-    val (primary, darkContainer, lightContainer) = accentPalette(settings.accentColor)
+    val palette = accentPalette(settings.accentColor)
     val isDark = when (settings.themeMode) {
         "LIGHT" -> false
         "DARK", "AMOLED" -> true
@@ -124,30 +175,34 @@ fun PayamGuardTheme(settings: AppSettings, content: @Composable () -> Unit) {
 
     val colorScheme = if (isDark) {
         darkColorScheme(
-            primary = primary,
-            onPrimary = Color(0xFF2B1708),
-            primaryContainer = darkContainer,
-            onPrimaryContainer = lightContainer,
-            secondary = Color(0xFF38BDF8),
-            background = if (isAmoled) Color.Black else Color(0xFF1F1B17),      // Header / outer warm dark
-            surface = if (isAmoled) Color(0xFF0A0A0A) else Color(0xFF161310),   // Rounded sheet list surface
-            surfaceVariant = if (isAmoled) Color(0xFF18181B) else Color(0xFF2B2520),
-            onBackground = Color(0xFFEAE1D9),
-            onSurface = Color(0xFFF5EFEA),
+            primary = palette.primary,
+            onPrimary = Color(0xFF1C130C),
+            primaryContainer = palette.darkContainer,
+            onPrimaryContainer = palette.lightContainer,
+            secondary = palette.secondaryDark,
+            tertiary = palette.tertiary,
+            background = if (isAmoled) Color.Black else Color(0xFF1C1917),
+            surface = if (isAmoled) Color(0xFF0A0A0A) else Color(0xFF151210),
+            surfaceVariant = if (isAmoled) Color(0xFF18181B) else Color(0xFF28231E),
+            onBackground = Color(0xFFEDE5DD),
+            onSurface = Color(0xFFF6F1EC),
+            outline = Color(0xFF524942),
             error = Color(0xFFF87171)
         )
     } else {
         lightColorScheme(
-            primary = primary,
-            onPrimary = Color(0xFF1E293B),
-            primaryContainer = lightContainer,
-            onPrimaryContainer = darkContainer,
-            secondary = Color(0xFF0284C7),
-            background = Color(0xFFF3F4F6),
+            primary = palette.primary,
+            onPrimary = Color(0xFF0F172A),
+            primaryContainer = palette.lightContainer,
+            onPrimaryContainer = palette.darkContainer,
+            secondary = palette.secondaryLight,
+            tertiary = palette.tertiary,
+            background = Color(0xFFF4F5F7),
             surface = Color.White,
-            surfaceVariant = Color(0xFFE2E8F0),
+            surfaceVariant = Color(0xFFE7ECF2),
             onBackground = Color(0xFF0F172A),
             onSurface = Color(0xFF0F172A),
+            outline = Color(0xFFCBD5E1),
             error = Color(0xFFDC2626)
         )
     }

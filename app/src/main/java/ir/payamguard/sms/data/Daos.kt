@@ -30,6 +30,9 @@ interface QuarantinedMessageDao {
     @Query("SELECT * FROM quarantined_messages ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<QuarantinedMessageEntity>>
 
+    @Query("SELECT * FROM quarantined_messages ORDER BY timestamp DESC")
+    suspend fun getAll(): List<QuarantinedMessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: QuarantinedMessageEntity)
 

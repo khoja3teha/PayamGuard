@@ -6,12 +6,20 @@ import ir.payamguard.sms.sms.SmsItem
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
- * 100% Offline Stateful Conversational Persian/English Agent for PayamGuard.
- * Supports multi-turn context, bank SMS financial analysis, full AppSettings control,
- * in-app navigation, and natural clarification when input is ambiguous.
+ * 100% Offline Pro Conversational Persian/English AI Agent for Amessages.
+ * Features:
+ * - Multi-turn memory & pronoun resolution (contacts + keywords)
+ * - Fuzzy contact/conversation matching (substring, token overlap, Levenshtein distance)
+ * - Pro Iranian Bank SMS Financial Analyzer (per-bank breakdown, net cashflow, largest expense, balance)
+ * - OTP Vault & Quick Finder with one-tap copy cards
+ * - Unread Inbox Smart Digest & Security/Suspicious-Link Audit
+ * - Smart Reply Draft Generator (formal, friendly, busy, on-the-way)
+ * - Old OTP Cleanup, Bulk Keyword Actions, Scheduled SMS management, Full AppSettings Control
  */
 object OfflineSmsAgent {
 
@@ -20,6 +28,13 @@ object OfflineSmsAgent {
         WHO_ARE_YOU,
         THANKS,
         BANK_SUMMARY,
+        FIND_OTP,
+        UNREAD_DIGEST,
+        SPAM_AUDIT,
+        CONTACT_INFO,
+        DRAFT_SMART_REPLY,
+        DELETE_OLD_OTPS,
+        CANCEL_SCHEDULED,
         CHANGE_SETTING,
         NAVIGATE_SCREEN,
         SEARCH_MESSAGES,
@@ -80,6 +95,14 @@ object OfflineSmsAgent {
         val humanDescription: String
     )
 
+    data class BankAccountSnapshot(
+        val bankName: String,
+        val depositToman: Long,
+        val withdrawToman: Long,
+        val txCount: Int,
+        val lastBalanceToman: Long?
+    )
+
     data class BankSummary(
         val timeLabel: String,
         val bankMessageCount: Int,
@@ -87,7 +110,26 @@ object OfflineSmsAgent {
         val withdrawCount: Int,
         val totalDepositToman: Long,
         val totalWithdrawToman: Long,
-        val lastBalanceToman: Long?
+        val netFlowToman: Long,
+        val largestWithdrawToman: Long,
+        val largestWithdrawBank: String?,
+        val lastBalanceToman: Long?,
+        val bankBreakdown: List<BankAccountSnapshot> = emptyList()
+    )
+
+    data class OtpHit(
+        val code: String,
+        val senderName: String,
+        val address: String,
+        val preview: String,
+        val timestamp: Long,
+        val relativeTime: String
+    )
+
+    data class SecurityAuditResult(
+        val scannedCount: Int,
+        val suspiciousLinkHits: List<AgentSearchHit>,
+        val topUnknownSenders: List<Pair<String, Int>>
     )
 
     data class AgentSearchHit(
@@ -145,7 +187,31 @@ object OfflineSmsAgent {
 
     private val phoneRegex = Regex("""(\+?98|0098|0)?9\d{9}|\b\d{4,12}\b""")
     private val quoteRegex = Regex("""[«"']([^»"']+)[»"']""")
-    private val pronounCues = listOf("همشونو", "همشون رو", "اونا رو", "اونارو", "اینا رو", "اینارو", "بذارش", "بزارش", "حذفشون", "پاکشون", "آرشیوشون", "بایگانیشون")
+    private val keywordPronounCues = listOf(
+        "همشونو", "همشون رو", "اونا رو", "اونارو", "اینا رو", "اینارو",
+        "حذفشون", "پاکشون", "آرشیوشون", "ارشیوشون", "بایگانیشون"
+    )
+    private val personPronounCues = listOf("بهش", "براش", "بذارش", "بزارش", "بلاکش", "مسدودش", "پینش", "میوتش", "شمارش", "شماره‌ش")
+
+    private val bankCatalog: List<Pair<String, List<String>>> = listOf(
+        "بانک ملت" to listOf("ملت", "mellat", "behpardakht"),
+        "بانک ملی" to listOf("ملی", "melli", "بام", "bam"),
+        "بانک سامان" to listOf("سامان", "saman"),
+        "بلوبانک" to listOf("بلوبانک", "بلو بانک", "blubank", "blu"),
+        "بانک تجارت" to listOf("تجارت", "tejarat"),
+        "بانک صادرات" to listOf("صادرات", "saderat", "سپهر"),
+        "بانک سپه" to listOf("سپه", "sepah"),
+        "بانک پارسیان" to listOf("پارسیان", "parsian"),
+        "بانک پاسارگاد" to listOf("پاسارگاد", "pasargad", "ویپاد", "wepod"),
+        "بانک کشاورزی" to listOf("کشاورزی", "keshavarzi"),
+        "بانک مسکن" to listOf("مسکن", "maskan"),
+        "بانک رفاه" to listOf("رفاه", "refah"),
+        "بانک رسالت" to listOf("رسالت", "resalat"),
+        "بانک شهر" to listOf("بانک شهر", "shahr"),
+        "بانک سینا" to listOf("بانک سینا", "sina"),
+        "بانک آینده" to listOf("آینده", "اینده", "ayandeh"),
+        "بانک مهر ایران" to listOf("مهر ایران", "قرض الحسنه مهر", "mehr")
+    )
 
     fun parse(
         rawInput: String,
@@ -167,34 +233,42 @@ object OfflineSmsAgent {
             return ParsedCommand(IntentType.THANKS)
         }
 
-        // Handle active multi-turn slot filling first
-        if (memory.awaitingSlot == AwaitingSlot.RECIPIENT_FOR_SMS) {
-            val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
-            val phone = extractedPhone ?: conv?.address ?: contact?.phone
-            val name = conv?.displayName ?: contact?.name ?: phone
-            if (phone != null) {
-                return ParsedCommand(
-                    intent = IntentType.SEND_SMS,
-                    targetPhone = phone,
-                    targetName = name,
-                    matchedConversation = conv,
-                    matchedContact = contact
-                )
+        // Active multi-turn slot filling
+        when (memory.awaitingSlot) {
+            AwaitingSlot.RECIPIENT_FOR_SMS -> {
+                val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
+                val phone = extractedPhone ?: conv?.address ?: contact?.phone
+                val name = conv?.displayName ?: contact?.name ?: phone
+                if (phone != null) {
+                    return ParsedCommand(
+                        intent = IntentType.SEND_SMS,
+                        targetPhone = phone,
+                        targetName = name,
+                        matchedConversation = conv,
+                        matchedContact = contact
+                    )
+                }
             }
-        } else if (memory.awaitingSlot == AwaitingSlot.BODY_FOR_SMS && !memory.pendingRecipientPhone.isNullOrBlank()) {
-            return ParsedCommand(
-                intent = IntentType.SEND_SMS,
-                targetPhone = memory.pendingRecipientPhone,
-                targetName = memory.pendingRecipientName ?: memory.pendingRecipientPhone,
-                messageBody = rawInput.trim()
-            )
-        } else if (memory.awaitingSlot == AwaitingSlot.SEARCH_QUERY) {
-            return ParsedCommand(IntentType.SEARCH_MESSAGES, keyword = rawInput.trim())
-        } else if (memory.awaitingSlot == AwaitingSlot.DELETE_KEYWORD) {
-            return ParsedCommand(IntentType.DELETE_MESSAGES_BY_KEYWORD, keyword = rawInput.trim())
+            AwaitingSlot.BODY_FOR_SMS -> {
+                if (!memory.pendingRecipientPhone.isNullOrBlank()) {
+                    return ParsedCommand(
+                        intent = IntentType.SEND_SMS,
+                        targetPhone = memory.pendingRecipientPhone,
+                        targetName = memory.pendingRecipientName ?: memory.pendingRecipientPhone,
+                        messageBody = rawInput.trim()
+                    )
+                }
+            }
+            AwaitingSlot.SEARCH_QUERY -> {
+                return ParsedCommand(IntentType.SEARCH_MESSAGES, keyword = rawInput.trim())
+            }
+            AwaitingSlot.DELETE_KEYWORD -> {
+                return ParsedCommand(IntentType.DELETE_MESSAGES_BY_KEYWORD, keyword = rawInput.trim())
+            }
+            AwaitingSlot.NONE -> {}
         }
 
-        // 0. Identity & Greetings & Small Talk
+        // 0. Identity, Greetings & Thanks
         if (matchesAny(text, listOf("تو کی هستی", "معرفی کن", "خودت رو معرفی", "مدلت چیه", "چجوری کار میکنی", "who are you"))) {
             return ParsedCommand(IntentType.WHO_ARE_YOU)
         }
@@ -204,7 +278,7 @@ object OfflineSmsAgent {
             "خوبی", "چطوری", "چخبر", "چه خبر", "هستی", "hi", "hello", "hey"
         )
         if (text in greetingSet || (text.split(" ").size <= 3 && matchesAny(text, listOf("سلام", "درود", "صبح بخیر", "چطوری", "خوبی")))) {
-            if (!matchesAny(text, listOf("پیام", "جستجو", "بگرد", "بفرست", "حذف", "بلک", "آرشیو", "بایگانی", "بانک", "تم", "تنظیم"))) {
+            if (!matchesAny(text, listOf("پیام", "جستجو", "بگرد", "بفرست", "حذف", "بلک", "آرشیو", "بایگانی", "بانک", "تم", "تنظیم", "رمز", "کد", "امنیت"))) {
                 return ParsedCommand(IntentType.GREETING)
             }
         }
@@ -220,46 +294,110 @@ object OfflineSmsAgent {
             return ParsedCommand(IntentType.HELP)
         }
 
-        // 2. Bank / Financial SMS Analysis (e.g., "تو پیامای بانکی بگرد ببین امروز چقد پول کشیده شده یا واریز شده")
-        val hasBankCue = matchesAny(text, listOf("بانک", "بانکی", "پول", "واریز", "برداشت", "کشیده", "خرید", "تراکنش", "حساب", "مانده", "موجودی", "خرج"))
+        // 2. Old OTP Cleanup (check before generic OTP finder / delete)
+        if (matchesAny(text, listOf("رمز", "پویا", "کد تایید", "otp")) &&
+            matchesAny(text, listOf("قدیمی", "پاک کن", "حذف کن", "تمیز کن", "پاکسازی", "clean", "delete"))
+        ) {
+            return ParsedCommand(IntentType.DELETE_OLD_OTPS)
+        }
+
+        // 3. OTP Vault / Quick Finder (e.g., "آخرین رمز پویا چی بود؟", "کد تایید دیجی‌کالا")
+        if (matchesAny(text, listOf("رمز پویا", "رمز دوم", "کد تایید", "کد ورود", "آخرین کد", "اخرین کد", "آخرین رمز", "اخرین رمز", "کدها", "otp")) &&
+            !matchesAny(text, listOf("محافظت", "روشن", "خاموش", "فعال", "غیرفعال"))
+        ) {
+            val serviceFilter = extractOtpServiceFilter(text)
+            return ParsedCommand(IntentType.FIND_OTP, keyword = serviceFilter)
+        }
+
+        // 4. Unread Inbox Smart Digest (e.g., "پیام‌های خوانده‌نشده چیا هستن؟", "خلاصه پیامای جدید")
+        if (matchesAny(text, listOf("خوانده نشده", "نخوندم", "نخونده", "خلاصه پیام", "پیامای جدید", "پیام های جدید", "unread", "digest", "briefing")) &&
+            !matchesAny(text, listOf("همه رو خوانده", "تیک بخوره", "سین کن", "mark all read"))
+        ) {
+            return ParsedCommand(IntentType.UNREAD_DIGEST)
+        }
+
+        // 5. Security & Suspicious Link Audit
+        if (matchesAny(text, listOf("گزارش امنیتی", "بررسی امنیتی", "لینک مشکوک", "لینک های مشکوک", "لینکای مشکوک", "فیشینگ", "اسپم ها رو بررسی", "security", "audit", "phishing"))) {
+            return ParsedCommand(IntentType.SPAM_AUDIT)
+        }
+
+        // 6. Bank / Financial SMS Analysis
+        val hasBankCue = matchesAny(text, listOf("بانک", "بانکی", "پول", "واریز", "برداشت", "کشیده", "خرید", "تراکنش", "حساب", "مانده", "موجودی", "خرج", "مالی", "هزینه"))
         if (hasBankCue && !matchesAny(text, listOf("بلک", "بلاک", "محافظت", "رمز دوم", "روشن", "خاموش"))) {
             val range = when {
                 text.contains("دیروز") -> BankTimeRange.YESTERDAY
-                matchesAny(text, listOf("هفته", "۷ روز", "7 روز")) -> BankTimeRange.THIS_WEEK
-                matchesAny(text, listOf("ماه", "۳۰ روز", "30 روز")) -> BankTimeRange.THIS_MONTH
+                matchesAny(text, listOf("هفته", "7 روز", "هفت روز")) -> BankTimeRange.THIS_WEEK
+                matchesAny(text, listOf("ماه", "30 روز", "سی روز")) -> BankTimeRange.THIS_MONTH
                 else -> BankTimeRange.TODAY
             }
             return ParsedCommand(IntentType.BANK_SUMMARY, bankTimeRange = range)
         }
 
-        // 3. App Settings Control via Chat
+        // 7. App Settings Control via Chat
         val setting = parseSettingChange(text)
         if (setting != null) {
             return ParsedCommand(IntentType.CHANGE_SETTING, settingChange = setting)
         }
 
-        // 4. In-App Navigation via Chat
+        // 8. In-App Navigation via Chat
         val nav = parseNavigationTarget(text)
         if (nav != null) {
             return ParsedCommand(IntentType.NAVIGATE_SCREEN, navigationTarget = nav)
         }
 
-        // 5. Stats / Report
+        // 9. Contact Info Lookup ("شماره علی چنده؟")
+        if (matchesAny(text, listOf("شماره", "تلفن", "شمارش", "contact")) &&
+            matchesAny(text, listOf("چنده", "چیه", "بده", "پیدا کن", "بیار", "number", "phone")) &&
+            !matchesAny(text, listOf("بلک", "بلاک", "وایت", "مسدود", "بفرست"))
+        ) {
+            val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
+            val phone = extractedPhone ?: conv?.address ?: contact?.phone ?: memory.lastContactPhone
+            val name = conv?.displayName ?: contact?.name ?: memory.lastContactName
+            return ParsedCommand(
+                intent = IntentType.CONTACT_INFO,
+                targetPhone = phone,
+                targetName = name,
+                matchedConversation = conv,
+                matchedContact = contact
+            )
+        }
+
+        // 10. Smart Reply Draft Generator ("پیشنهاد جواب برای علی", "یه متن آماده بنویس")
+        if (matchesAny(text, listOf("پیشنهاد جواب", "پیشنهاد پاسخ", "متن اماده", "متن آماده", "یه جواب", "جواب محترمانه", "جواب صمیمی", "smart reply", "draft reply"))) {
+            val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
+            val phone = extractedPhone ?: conv?.address ?: contact?.phone ?: memory.lastContactPhone
+            val name = conv?.displayName ?: contact?.name ?: memory.lastContactName
+            return ParsedCommand(
+                intent = IntentType.DRAFT_SMART_REPLY,
+                targetPhone = phone,
+                targetName = name,
+                keyword = text,
+                matchedConversation = conv,
+                matchedContact = contact
+            )
+        }
+
+        // 11. Stats / Report
         if (matchesAny(text, listOf("آمار", "امار", "گزارش", "چند تا پیام", "چقدر اسپم", "وضعیت پیام", "stats"))) {
             return ParsedCommand(IntentType.SHOW_STATS)
         }
 
-        // 6. List scheduled
+        // 12. Cancel or List Scheduled SMS
+        if (matchesAny(text, listOf("زمان بندی", "زمانبندی", "scheduled")) &&
+            matchesAny(text, listOf("لغو", "کنسل", "حذف", "پاک", "cancel"))
+        ) {
+            return ParsedCommand(IntentType.CANCEL_SCHEDULED)
+        }
         if (matchesAny(text, listOf("لیست زمان", "پیام های زمان", "پیامهای زمان", "پیامای زمان", "زمان بندی شده ها", "scheduled"))) {
             return ParsedCommand(IntentType.LIST_SCHEDULED)
         }
 
-        // 7. Mark all read
+        // 13. Mark all read
         if (matchesAny(text, listOf("همه رو خوانده", "همه پیام ها خوانده", "همه پیامها خوانده", "همه پیامای", "همه خوانده شده", "mark all read"))) {
             return ParsedCommand(IntentType.MARK_ALL_READ)
         }
 
-        // 8. Quarantine actions
+        // 14. Quarantine actions
         if (matchesAny(text, listOf("قرنطینه رو خالی", "پاک کردن قرنطینه", "حذف قرنطینه", "clear quarantine"))) {
             return ParsedCommand(IntentType.CLEAR_QUARANTINE)
         }
@@ -267,9 +405,8 @@ object OfflineSmsAgent {
             return ParsedCommand(IntentType.RESTORE_LAST_QUARANTINE)
         }
 
-        // 9. Follow-up pronoun resolution using memory.lastKeyword (e.g., "حذفشون کن", "بذارش تو بلک لیست")
-        val usesPronoun = matchesAny(text, pronounCues)
-        if (usesPronoun && !memory.lastKeyword.isNullOrBlank()) {
+        // 15. Follow-up pronoun resolution using memory.lastKeyword or memory.lastContactPhone
+        if (matchesAny(text, keywordPronounCues) && !memory.lastKeyword.isNullOrBlank()) {
             when {
                 matchesAny(text, listOf("حذف", "پاک", "دیلیت")) -> {
                     return ParsedCommand(IntentType.DELETE_MESSAGES_BY_KEYWORD, keyword = memory.lastKeyword)
@@ -283,12 +420,14 @@ object OfflineSmsAgent {
             }
         }
 
-        // 10. Schedule SMS (must check BEFORE generic Send SMS)
+        val usesPersonPronoun = matchesAny(text, personPronounCues)
+
+        // 16. Schedule SMS
         val parsedTime = parseRelativeTime(text, nowMillis)
         val hasSendVerb = matchesAny(text, listOf("بفرست", "ارسال کن", "پیام بده", "پیامک بده", "بنویس براش", "جواب بده", "جوابش رو بده", "پاسخ بده", "send"))
         val hasScheduleCue = parsedTime != null || matchesAny(text, listOf("زمان بندی", "زمانبندی", "دقیقه دیگه", "ساعت دیگه", "فردا", "امشب", "schedule"))
 
-        if (hasScheduleCue && (hasSendVerb || text.contains("به ") || extractedPhone != null)) {
+        if (hasScheduleCue && (hasSendVerb || text.contains("به ") || extractedPhone != null || usesPersonPronoun)) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             val phone = extractedPhone ?: conv?.address ?: contact?.phone ?: memory.lastContactPhone
             val name = conv?.displayName ?: contact?.name ?: memory.lastContactName ?: phone
@@ -307,11 +446,11 @@ object OfflineSmsAgent {
             )
         }
 
-        // 11. Send / Reply SMS
+        // 17. Send / Reply SMS
         if (hasSendVerb && !matchesAny(text, listOf("آرشیو", "ارشیو", "بایگانی", "بلک", "لیست سیاه", "قرنطینه"))) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
-            val phone = extractedPhone ?: conv?.address ?: contact?.phone
-            val name = conv?.displayName ?: contact?.name ?: phone
+            val phone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null
+            val name = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else phone
             val body = quotedText ?: extractMessageBody(rawInput, name)
             return ParsedCommand(
                 intent = IntentType.SEND_SMS,
@@ -323,7 +462,7 @@ object OfflineSmsAgent {
             )
         }
 
-        // 12. Bulk message actions by keyword (e.g., "پیامایی که کلمه لغو۱۱ داخلشون هست رو حذف کن")
+        // 18. Bulk message actions by keyword
         val hasMessageCondition = matchesAny(
             text,
             listOf("پیامایی که", "پیام هایی که", "پیامهایی که", "پیام های حاوی", "پیامهای حاوی", "پیامای حاوی", "داخلشون", "توشون", "کلمه ")
@@ -334,10 +473,7 @@ object OfflineSmsAgent {
 
         if (hasMessageCondition && hasDeleteVerb) {
             val kw = quotedText ?: extractConditionKeyword(text)
-            return ParsedCommand(
-                intent = IntentType.DELETE_MESSAGES_BY_KEYWORD,
-                keyword = kw
-            )
+            return ParsedCommand(intent = IntentType.DELETE_MESSAGES_BY_KEYWORD, keyword = kw)
         }
 
         if ((hasMessageCondition || text.contains("کلمه")) && hasArchiveVerb) {
@@ -348,20 +484,17 @@ object OfflineSmsAgent {
             )
         }
 
-        // 13. Search messages
+        // 19. Search messages
         if (matchesAny(text, listOf("جستجو", "بگرد", "پیدا کن", "سرچ", "دنبال ", "پیام های حاوی", "پیامهای حاوی", "پیامای حاوی", "search"))) {
             val query = quotedText ?: extractSearchQuery(text)
-            return ParsedCommand(
-                intent = IntentType.SEARCH_MESSAGES,
-                keyword = query.ifBlank { null }
-            )
+            return ParsedCommand(intent = IntentType.SEARCH_MESSAGES, keyword = query.ifBlank { null })
         }
 
-        // 14. Whitelist
+        // 20. Whitelist
         if (matchesAny(text, listOf("وایت لیست", "وایتلیست", "لیست سفید", "اعتماد", "مجاز کن", "از بلاک دربیار", "انبلاک", "آنبلاک", "whitelist"))) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
-            val phone = extractedPhone ?: conv?.address ?: contact?.phone
-            val name = conv?.displayName ?: contact?.name ?: phone
+            val phone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null
+            val name = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else phone
             return ParsedCommand(
                 intent = IntentType.ADD_WHITELIST_SENDER,
                 targetPhone = phone,
@@ -371,8 +504,8 @@ object OfflineSmsAgent {
             )
         }
 
-        // 15. Blacklist rule
-        val isBlacklist = matchesAny(text, listOf("بلک لیست", "بلکلیست", "لیست سیاه", "بلاک کن", "مسدود کن", "ببند", "blacklist", "block"))
+        // 21. Blacklist rule
+        val isBlacklist = matchesAny(text, listOf("بلک لیست", "بلکلیست", "لیست سیاه", "بلاک کن", "بلاکش", "مسدود کن", "مسدودش", "ببند", "blacklist", "block"))
         if (isBlacklist) {
             if (extractedPhone != null && !text.contains("کلمه")) {
                 return ParsedCommand(IntentType.ADD_BLACKLIST_SENDER, targetPhone = extractedPhone)
@@ -394,17 +527,24 @@ object OfflineSmsAgent {
                     matchedContact = contact
                 )
             }
+            if (usesPersonPronoun && !memory.lastContactPhone.isNullOrBlank() && !text.contains("کلمه")) {
+                return ParsedCommand(
+                    intent = IntentType.ADD_BLACKLIST_SENDER,
+                    targetPhone = memory.lastContactPhone,
+                    targetName = memory.lastContactName
+                )
+            }
             val kw = quotedText ?: extractConditionKeyword(text)
             return ParsedCommand(IntentType.ADD_BLACKLIST_KEYWORD, keyword = kw)
         }
 
-        // 16. Unarchive / Archive chat
+        // 22. Unarchive / Archive chat
         if (matchesAny(text, listOf("از آرشیو در", "از ارشیو در", "از بایگانی در", "خروج از بایگانی", "خروج از آرشیو", "unarchive"))) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, archivedConversations + conversations, contacts)
             return ParsedCommand(
                 intent = IntentType.UNARCHIVE_CHAT,
-                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone,
-                targetName = conv?.displayName ?: contact?.name,
+                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null,
+                targetName = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else null,
                 matchedConversation = conv,
                 matchedContact = contact
             )
@@ -414,14 +554,14 @@ object OfflineSmsAgent {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             return ParsedCommand(
                 intent = IntentType.ARCHIVE_CHAT,
-                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone,
-                targetName = conv?.displayName ?: contact?.name,
+                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null,
+                targetName = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else null,
                 matchedConversation = conv,
                 matchedContact = contact
             )
         }
 
-        // 17. Mark single chat read
+        // 23. Mark single chat read
         if (matchesAny(text, listOf("خوانده شده", "تیک بخوره", "سین کن", "mark read"))) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             return ParsedCommand(
@@ -433,7 +573,7 @@ object OfflineSmsAgent {
             )
         }
 
-        // 18. Delete thread
+        // 24. Delete thread
         if (hasDeleteVerb) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             return ParsedCommand(
@@ -445,13 +585,13 @@ object OfflineSmsAgent {
             )
         }
 
-        // 19. Pin / Mute
-        if (matchesAny(text, listOf("پین کن", "سنجاق کن", "بالا نگه دار", "pin"))) {
+        // 25. Pin / Mute
+        if (matchesAny(text, listOf("پین کن", "پینش", "سنجاق کن", "بالا نگه دار", "pin"))) {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             return ParsedCommand(
                 intent = IntentType.PIN_CHAT,
-                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone,
-                targetName = conv?.displayName ?: contact?.name,
+                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null,
+                targetName = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else null,
                 matchedConversation = conv,
                 matchedContact = contact
             )
@@ -460,8 +600,8 @@ object OfflineSmsAgent {
             val (conv, contact) = resolveRecipient(text, extractedPhone, allConvs, contacts)
             return ParsedCommand(
                 intent = IntentType.MUTE_CHAT,
-                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone,
-                targetName = conv?.displayName ?: contact?.name,
+                targetPhone = extractedPhone ?: conv?.address ?: contact?.phone ?: if (usesPersonPronoun) memory.lastContactPhone else null,
+                targetName = conv?.displayName ?: contact?.name ?: if (usesPersonPronoun) memory.lastContactName else null,
                 matchedConversation = conv,
                 matchedContact = contact
             )
@@ -514,9 +654,33 @@ object OfflineSmsAgent {
             }
         }
 
+        // Calendar
+        if (matchesAny(text, listOf("تقویم", "تاریخ", "calendar"))) {
+            if (matchesAny(text, listOf("شمسی", "جلالی", "jalali"))) {
+                return SettingChange("CALENDAR", "JALALI", "تقویم برنامه روی «شمسی (جلالی)» تنظیم شد.")
+            }
+            if (matchesAny(text, listOf("میلادی", "gregorian"))) {
+                return SettingChange("CALENDAR", "GREGORIAN", "تقویم برنامه روی «میلادی» تنظیم شد.")
+            }
+        }
+
+        // Popup on incoming SMS
+        if (matchesAny(text, listOf("پاپ اپ", "پاپ‌آپ", "پاپاپ", "پنجره پیام", "popup")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "پاپ‌آپ پیام‌های جدید خارج از برنامه خاموش شد." else "پاپ‌آپ پیام‌های جدید خارج از برنامه فعال شد."
+            return SettingChange("POPUP_SMS", v, label)
+        }
+
+        // Direct Reply in Notification
+        if (matchesAny(text, listOf("پاسخ مستقیم", "ریپلای نوتیف", "پاسخ در اعلان", "direct reply")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "پاسخ سریع از داخل نوار اعلان غیرفعال شد." else "پاسخ سریع از داخل نوار اعلان فعال شد."
+            return SettingChange("DIRECT_REPLY", v, label)
+        }
+
         // Anti-spam profile
-        if (matchesAny(text, listOf("قلعه", "سختگیر", "شدید", "fortress"))) {
-            return SettingChange("FILTER_PROFILE", "FORTRESS", "حالت ضداسپم روی «قلعه (سخت‌گیرانه)» تنظیم شد.")
+        if (matchesAny(text, listOf("قلعه", "دژ", "سختگیر", "شدید", "fortress"))) {
+            return SettingChange("FILTER_PROFILE", "FORTRESS", "حالت ضداسپم روی «دژ مستحکم (سخت‌گیرانه)» تنظیم شد.")
         }
         if (matchesAny(text, listOf("متعادل", "عادی", "balanced"))) {
             return SettingChange("FILTER_PROFILE", "BALANCED", "حالت ضداسپم روی «متعادل» تنظیم شد.")
@@ -571,7 +735,9 @@ object OfflineSmsAgent {
     }
 
     /**
-     * Offline Financial & Bank SMS Analyzer.
+     * Pro Offline Iranian Bank SMS Financial Analyzer.
+     * Fixes false-positive '+'/'-' matching, excludes card numbers/OTP/years,
+     * and computes per-bank breakdown, net cashflow, and largest withdrawal.
      */
     fun analyzeBankMessages(messages: List<SmsItem>, timeLabel: String): BankSummary {
         var bankCount = 0
@@ -579,53 +745,103 @@ object OfflineSmsAgent {
         var withdrawCount = 0
         var totalDepositToman = 0L
         var totalWithdrawToman = 0L
+        var largestWithdrawToman = 0L
+        var largestWithdrawBank: String? = null
         var lastBalanceToman: Long? = null
 
-        val bankSenderMarkers = listOf("bank", "بانک", "mellat", "melli", "tejarat", "saderat", "sepah", "parsian", "pasargad", "saman", "blu", "keshavarzi", "maskan", "refah", "resalat", "shahr", "sina", "ayandeh", "mehr")
-        val bankBodyMarkers = listOf("واریز", "برداشت", "انتقال", "خرید", "مانده", "موجودی", "حساب", "کارت", "شبا", "مبلغ")
-        val depositMarkers = listOf("واریز", "بستانکار", "افزایش موجودی", "+")
-        val withdrawMarkers = listOf("برداشت", "خرید", "انتقال به", "بدهکار", "کسر", "پرداخت", "-")
+        val perBankDep = linkedMapOf<String, Long>()
+        val perBankWith = linkedMapOf<String, Long>()
+        val perBankCount = linkedMapOf<String, Int>()
+        val perBankBal = linkedMapOf<String, Long>()
 
-        // Matches numbers like 1,250,000 or 1500000
-        val amountRegex = Regex("""(\d{1,3}(?:[,\u066C]\d{3})+|\d{4,12})""")
+        val bankBodyMarkers = listOf("واریز", "برداشت", "انتقال", "خرید", "مانده", "موجودی", "حساب", "کارت", "شبا", "مبلغ", "بستانکار", "بدهکار")
+        val depositStrong = listOf("واریز", "بستانکار", "افزایش موجودی", "برگشت وجه", "عودت")
+        val withdrawStrong = listOf("برداشت", "خرید", "انتقال به", "بدهکار", "کسر", "پرداخت", "قبض", "کارمزد")
+
+        val balanceRegex = Regex("""(?:مانده|موجودی)[^\d]{0,16}(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,13})""")
+        val labeledAmountRegex = Regex("""(?:مبلغ|واریز|برداشت|خرید|انتقال|پرداخت|بستانکار|بدهکار|[+\-])\s*:?\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{4,13})""")
+        val formattedAmountRegex = Regex("""(?<!\d)(\d{1,3}(?:[,\u066C]\d{3})+)(?!\d)""")
+        val signedDepositRegex = Regex("""(?<![\dA-Za-z])\+\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,12})""")
+        val signedWithdrawRegex = Regex("""(?<![\dA-Za-z])-\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,12})""")
 
         for (sms in messages) {
+            // Skip pure OTP messages that don't report a completed transaction
             val normBody = SpamFilterEngine.normalizeForAntiSpam(sms.body)
             val normAddr = SpamFilterEngine.normalizeForAntiSpam(sms.address)
-            val isBankSender = bankSenderMarkers.any { normAddr.contains(it) || normBody.contains(it) }
+            if (OtpExtractor.extractOtp(sms.body) != null &&
+                !normBody.contains("مانده") && !normBody.contains("واریز") && !normBody.contains("برداشت")
+            ) {
+                continue
+            }
+
+            val detectedBank = detectBankName(normAddr, normBody)
             val hasBankTerms = bankBodyMarkers.count { normBody.contains(it) } >= 2
-            if (!isBankSender && !hasBankTerms) continue
+            if (detectedBank == null && !hasBankTerms) continue
+            val bankName = detectedBank ?: "سایر بانک‌ها"
 
             bankCount++
-            val isRial = normBody.contains("ریال") || normBody.contains("ريال") || !normBody.contains("تومان")
+            perBankCount[bankName] = (perBankCount[bankName] ?: 0) + 1
 
-            // Extract balance ("مانده") if present
-            val balanceMatch = Regex("""(?:مانده|موجودی)[^\d]{0,14}(\d{1,3}(?:[,\u066C]\d{3})+|\d{4,12})""").find(normBody)
-            if (lastBalanceToman == null && balanceMatch != null) {
-                val rawBal = balanceMatch.groupValues[1].replace(",", "").replace("\u066C", "").toLongOrNull()
-                if (rawBal != null && rawBal > 0) {
-                    lastBalanceToman = if (isRial) rawBal / 10 else rawBal
+            val isRial = normBody.contains("ریال") || !normBody.contains("تومان")
+
+            // 1. Extract balance ("مانده" / "موجودی")
+            val balanceMatch = balanceRegex.find(normBody)
+            if (balanceMatch != null) {
+                val rawBal = parseCleanAmount(balanceMatch.groupValues[1])
+                if (rawBal != null && rawBal >= 100) {
+                    val balToman = if (isRial) rawBal / 10 else rawBal
+                    if (lastBalanceToman == null) lastBalanceToman = balToman
+                    if (!perBankBal.containsKey(bankName)) perBankBal[bankName] = balToman
                 }
             }
 
-            // Extract primary transaction amount (before مانده if possible)
+            // 2. Extract transaction amount (strictly before balance section when available)
             val beforeBalance = balanceMatch?.let { normBody.substring(0, it.range.first) } ?: normBody
-            val amtMatch = amountRegex.find(beforeBalance) ?: continue
-            val rawAmt = amtMatch.groupValues[1].replace(",", "").replace("\u066C", "").toLongOrNull() ?: continue
-            if (rawAmt < 100) continue
-            val tomanAmt = if (isRial) rawAmt / 10 else rawAmt
+            // Remove masked/full card numbers (16 digits or 6219-xxxx) and phone numbers before matching
+            val scrubbed = beforeBalance
+                .replace(Regex("""\b\d{4}[\-*xX]{4,8}\d{4}\b"""), " ")
+                .replace(Regex("""\b09\d{9}\b"""), " ")
+                .replace(Regex("""\b\d{4}/\d{1,2}/\d{1,2}\b"""), " ")
 
-            val isDep = depositMarkers.any { normBody.contains(it) } && !normBody.contains("برداشت")
-            val isWith = withdrawMarkers.any { normBody.contains(it) }
+            val amtStr = labeledAmountRegex.find(scrubbed)?.groupValues?.getOrNull(1)
+                ?: formattedAmountRegex.find(scrubbed)?.groupValues?.getOrNull(1)
+            val rawAmt = amtStr?.let { parseCleanAmount(it) } ?: continue
+            if (rawAmt < 1000L && isRial) continue
+            if (rawAmt < 100L) continue
+            val tomanAmt = if (isRial) rawAmt / 10 else rawAmt
+            if (tomanAmt <= 0L) continue
+
+            val isDep = (depositStrong.any { normBody.contains(it) } || signedDepositRegex.containsMatchIn(scrubbed)) &&
+                !normBody.contains("برداشت")
+            val isWith = withdrawStrong.any { normBody.contains(it) } || signedWithdrawRegex.containsMatchIn(scrubbed)
 
             if (isDep) {
                 depositCount++
                 totalDepositToman += tomanAmt
+                perBankDep[bankName] = (perBankDep[bankName] ?: 0L) + tomanAmt
             } else if (isWith) {
                 withdrawCount++
                 totalWithdrawToman += tomanAmt
+                perBankWith[bankName] = (perBankWith[bankName] ?: 0L) + tomanAmt
+                if (tomanAmt > largestWithdrawToman) {
+                    largestWithdrawToman = tomanAmt
+                    largestWithdrawBank = bankName
+                }
             }
         }
+
+        val breakdown = perBankCount.entries
+            .sortedByDescending { (perBankDep[it.key] ?: 0L) + (perBankWith[it.key] ?: 0L) }
+            .take(5)
+            .map { (bank, count) ->
+                BankAccountSnapshot(
+                    bankName = bank,
+                    depositToman = perBankDep[bank] ?: 0L,
+                    withdrawToman = perBankWith[bank] ?: 0L,
+                    txCount = count,
+                    lastBalanceToman = perBankBal[bank]
+                )
+            }
 
         return BankSummary(
             timeLabel = timeLabel,
@@ -634,13 +850,145 @@ object OfflineSmsAgent {
             withdrawCount = withdrawCount,
             totalDepositToman = totalDepositToman,
             totalWithdrawToman = totalWithdrawToman,
-            lastBalanceToman = lastBalanceToman
+            netFlowToman = totalDepositToman - totalWithdrawToman,
+            largestWithdrawToman = largestWithdrawToman,
+            largestWithdrawBank = largestWithdrawBank,
+            lastBalanceToman = lastBalanceToman,
+            bankBreakdown = breakdown
+        )
+    }
+
+    /**
+     * Scans recent SMS messages and returns extracted OTP codes with relative time labels.
+     */
+    fun extractRecentOtps(
+        messages: List<SmsItem>,
+        convNameMap: Map<String, String>,
+        serviceFilter: String? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+        limit: Int = 6
+    ): List<OtpHit> {
+        val normFilter = serviceFilter?.let { SpamFilterEngine.normalizeForAntiSpam(it) }?.takeIf { it.length >= 2 }
+        val results = mutableListOf<OtpHit>()
+        val seenCodes = hashSetOf<String>()
+
+        for (sms in messages) {
+            if (results.size >= limit) break
+            val code = OtpExtractor.extractOtp(sms.body) ?: continue
+            val normAddr = SpamFilterEngine.normalizePhone(sms.address)
+            val senderName = convNameMap[normAddr] ?: sms.address
+            if (normFilter != null) {
+                val haystack = SpamFilterEngine.normalizeForAntiSpam("$senderName ${sms.body}")
+                if (!haystack.contains(normFilter)) continue
+            }
+            val dedupeKey = "${normAddr}_$code"
+            if (!seenCodes.add(dedupeKey)) continue
+            results.add(
+                OtpHit(
+                    code = code,
+                    senderName = senderName,
+                    address = sms.address,
+                    preview = sms.body.replace("\n", " ").take(90),
+                    timestamp = sms.date,
+                    relativeTime = formatRelativeTimeFa(sms.date, nowMillis)
+                )
+            )
+        }
+        return results
+    }
+
+    /**
+     * Scans recent messages for shortened/suspicious links and top unknown bulk senders.
+     */
+    fun auditSecurity(
+        messages: List<SmsItem>,
+        contactPhones: Set<String>,
+        convNameMap: Map<String, String>
+    ): SecurityAuditResult {
+        val suspiciousHits = mutableListOf<AgentSearchHit>()
+        val unknownCounts = hashMapOf<String, Int>()
+
+        for (sms in messages) {
+            val norm = SpamFilterEngine.normalizePhone(sms.address)
+            val isContact = norm in contactPhones
+            if (!isContact) {
+                unknownCounts[sms.address] = (unknownCounts[sms.address] ?: 0) + 1
+                val link = LinkParser.extractFirstLink(sms.body)
+                if (link != null && link.isShortenedOrSuspicious && suspiciousHits.size < 6) {
+                    suspiciousHits.add(
+                        AgentSearchHit(
+                            address = sms.address,
+                            displayName = convNameMap[norm] ?: sms.address,
+                            body = sms.body,
+                            timestamp = sms.date,
+                            threadId = sms.threadId
+                        )
+                    )
+                }
+            }
+        }
+
+        val topUnknown = unknownCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key to it.value }
+
+        return SecurityAuditResult(
+            scannedCount = messages.size,
+            suspiciousLinkHits = suspiciousHits,
+            topUnknownSenders = topUnknown
+        )
+    }
+
+    /**
+     * Generates ready-to-send Persian/English reply drafts tailored to user tone cues.
+     */
+    fun generateReplyDrafts(toneCue: String, recipientName: String?): List<Pair<String, String>> {
+        val namePrefix = recipientName?.takeIf { it.isNotBlank() && !it.all { ch -> ch.isDigit() || ch == '+' } }
+        val formalGreeting = if (namePrefix != null) "سلام $namePrefix عزیز، " else "سلام وقت بخیر، "
+        return listOf(
+            "رسمی" to "${formalGreeting}پیام شما رسید. در اولین فرصت بررسی می‌کنم و اطلاع می‌دهم.",
+            "صمیمی" to "سلام! پیامت رو دیدم، الان یکم درگیرم ولی تا کمی دیگه بهت خبر می‌دم.",
+            "مشغولم / رانندگی" to "الان پشت فرمانم / در جلسه‌ام، بعداً باهات تماس می‌گیرم.",
+            "تشکر سریع" to "ممنون از اطلاعت، حتماً پیگیری می‌کنم."
         )
     }
 
     fun formatToman(amount: Long): String {
         val nf = NumberFormat.getInstance(Locale.US)
-        return "${nf.format(amount)} تومان"
+        val sign = if (amount < 0) "-" else ""
+        return "$sign${nf.format(abs(amount))} تومان"
+    }
+
+    private fun detectBankName(normAddr: String, normBody: String): String? {
+        for ((bankLabel, markers) in bankCatalog) {
+            if (markers.any { normAddr.contains(it) || normBody.contains(it) }) {
+                return bankLabel
+            }
+        }
+        if (normAddr.contains("bank") || normBody.contains("بانک")) return "بانک"
+        return null
+    }
+
+    private fun parseCleanAmount(raw: String): Long? =
+        raw.replace(",", "").replace("\u066C", "").trim().toLongOrNull()
+
+    private fun formatRelativeTimeFa(timestamp: Long, nowMillis: Long): String {
+        val diffMin = ((nowMillis - timestamp) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 1 -> "همین الان"
+            diffMin < 60 -> "$diffMin دقیقه پیش"
+            diffMin < 24 * 60 -> "${diffMin / 60} ساعت پیش"
+            else -> "${diffMin / (24 * 60)} روز پیش"
+        }
+    }
+
+    private fun extractOtpServiceFilter(text: String): String? {
+        val cleaned = text
+            .replace(Regex("(آخرین|اخرین|رمز پویا|رمز دوم|رمز|کد تایید|کد ورود|کدها|کد|otp|چی بود|چیه|بده|بیار|برام|پیدا کن|نشان بده|نشون بده|رو|را|از|برای)"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.takeIf { it.length >= 2 }
     }
 
     private fun matchesAny(text: String, patterns: List<String>): Boolean {
@@ -653,6 +1001,10 @@ object OfflineSmsAgent {
         return if (candidate.length >= 4) candidate else null
     }
 
+    /**
+     * Fuzzy contact & conversation resolver using exact substring, token overlap,
+     * and Levenshtein edit distance for minor Persian/English typos.
+     */
     private fun resolveRecipient(
         normalizedText: String,
         extractedPhone: String?,
@@ -670,35 +1022,68 @@ object OfflineSmsAgent {
             return conv to contact
         }
 
+        val inputWords = normalizedText.split(Regex("\\s+")).filter { it.length >= 2 }
+
+        fun scoreName(rawName: String): Int {
+            val normName = SpamFilterEngine.normalizeForAntiSpam(rawName)
+            if (normName.length < 2) return 0
+            if (normalizedText.contains(normName)) return 100 + normName.length * 10
+            val nameTokens = normName.split(Regex("\\s+")).filter { it.length >= 2 }
+            var bestTokenScore = 0
+            for (nt in nameTokens) {
+                if (nt in inputWords) {
+                    bestTokenScore = max(bestTokenScore, 70 + nt.length * 5)
+                } else if (nt.length >= 3) {
+                    for (iw in inputWords) {
+                        if (abs(iw.length - nt.length) <= 1 && levenshtein(iw, nt) <= 1) {
+                            bestTokenScore = max(bestTokenScore, 55 + nt.length * 3)
+                        }
+                    }
+                }
+            }
+            return bestTokenScore
+        }
+
         var bestConv: ConversationSummary? = null
         var bestConvScore = 0
         for (c in conversations) {
-            val normName = SpamFilterEngine.normalizeForAntiSpam(c.displayName)
-            if (normName.length < 2) continue
-            if (normalizedText.contains(normName)) {
-                val score = normName.length * 10
-                if (score > bestConvScore) {
-                    bestConvScore = score
-                    bestConv = c
-                }
+            val s = scoreName(c.displayName)
+            if (s > bestConvScore) {
+                bestConvScore = s
+                bestConv = c
             }
         }
 
         var bestContact: DeviceContact? = null
         var bestContactScore = 0
         for (ct in contacts) {
-            val normName = SpamFilterEngine.normalizeForAntiSpam(ct.name)
-            if (normName.length < 2) continue
-            if (normalizedText.contains(normName)) {
-                val score = normName.length * 10
-                if (score > bestContactScore) {
-                    bestContactScore = score
-                    bestContact = ct
-                }
+            val s = scoreName(ct.name)
+            if (s > bestContactScore) {
+                bestContactScore = s
+                bestContact = ct
             }
         }
 
         return bestConv to bestContact
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[b.length]
     }
 
     private fun extractConditionKeyword(text: String): String? {

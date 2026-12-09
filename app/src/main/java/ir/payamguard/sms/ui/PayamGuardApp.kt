@@ -118,7 +118,9 @@ fun PayamGuardApp(
     initialAddress: String? = null,
     initialName: String? = null,
     initialDraftBody: String? = null,
+    initialOpenToken: Int = 0,
     onConsumeInitialDraft: () -> Unit = {},
+    onConsumeInitialAddress: () -> Unit = {},
     onRequestDefaultSms: () -> Unit,
     onRequestPermissions: () -> Unit
 ) {
@@ -153,7 +155,7 @@ fun PayamGuardApp(
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
 
-    LaunchedEffect(initialAddress, initialName, initialDraftBody) {
+    LaunchedEffect(initialAddress, initialName, initialDraftBody, initialOpenToken) {
         if (!initialAddress.isNullOrBlank()) {
             activeAddress = initialAddress
             activeDisplayName = initialName?.ifBlank { initialAddress } ?: initialAddress
@@ -162,6 +164,7 @@ fun PayamGuardApp(
                 onConsumeInitialDraft()
             }
             viewModel.loadConversation(initialAddress)
+            onConsumeInitialAddress()
         }
     }
 
@@ -179,6 +182,7 @@ fun PayamGuardApp(
                 if (currentAddr != null) {
                     BackHandler(enabled = true) {
                         activeAddress = null
+                        viewModel.clearActiveConversation()
                         viewModel.refreshAll()
                     }
                     val norm = SpamFilterEngine.normalizePhone(currentAddr)
@@ -193,6 +197,7 @@ fun PayamGuardApp(
                         strings = strings,
                         onBack = {
                             activeAddress = null
+                            viewModel.clearActiveConversation()
                             viewModel.refreshAll()
                         },
                         onOpenContactForForward = { targetAddr, targetName, text ->
@@ -812,10 +817,18 @@ private fun ConversationListScreen(
 
     var archiveRevealed by remember { mutableStateOf(false) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
+    var quickFilter by remember { mutableStateOf("ALL") } // "ALL", "UNREAD", "BANK"
 
-    val filtered = remember(conversations, searchQuery) {
-        if (searchQuery.isBlank()) conversations
-        else conversations.filter {
+    val unreadConvsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+
+    val filtered = remember(conversations, searchQuery, quickFilter, isArchiveFolder) {
+        val base = if (isArchiveFolder) conversations else when (quickFilter) {
+            "UNREAD" -> conversations.filter { it.unreadCount > 0 }
+            "BANK" -> conversations.filter { OtpExtractor.isBankOrOtpMessage(it.lastMessage) }
+            else -> conversations
+        }
+        if (searchQuery.isBlank()) base
+        else base.filter {
             it.displayName.contains(searchQuery, ignoreCase = true) ||
                 it.address.contains(searchQuery, ignoreCase = true) ||
                 it.lastMessage.contains(searchQuery, ignoreCase = true)
@@ -921,6 +934,40 @@ private fun ConversationListScreen(
                                 Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
                             }
                         )
+                    }
+                }
+            }
+
+            if (!isArchiveFolder && conversations.isNotEmpty()) {
+                item(key = "inbox_quick_filter_pills") {
+                    val isEn = settings.language == "en"
+                    val filterOptions = listOf(
+                        "ALL" to (if (isEn) "All" else "همه"),
+                        "UNREAD" to (if (isEn) "Unread ($unreadConvsCount)" else "خوانده‌نشده ($unreadConvsCount)"),
+                        "BANK" to (if (isEn) "Banks & OTP" else "بانکی و رمز")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        filterOptions.forEach { (key, label) ->
+                            val selected = quickFilter == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { quickFilter = key },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                shape = CircleShape
+                            )
+                        }
                     }
                 }
             }
@@ -1283,11 +1330,19 @@ fun ConversationScreen(
 
     val listState = rememberLazyListState()
     var scrolledToLatestOnce by remember(address) { mutableStateOf(false) }
+    val lastMsgKey = displayedMessages.lastOrNull()?.let { "${it.id}_${it.date}" }
 
-    LaunchedEffect(displayedMessages.size, address) {
-        if (displayedMessages.isNotEmpty() && !scrolledToLatestOnce) {
-            listState.scrollToItem(displayedMessages.lastIndex)
-            scrolledToLatestOnce = true
+    LaunchedEffect(lastMsgKey, address) {
+        if (displayedMessages.isNotEmpty()) {
+            if (!scrolledToLatestOnce) {
+                listState.scrollToItem(displayedMessages.lastIndex)
+                scrolledToLatestOnce = true
+            } else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                if (lastVisible >= (displayedMessages.lastIndex - 3).coerceAtLeast(0)) {
+                    listState.animateScrollToItem(displayedMessages.lastIndex)
+                }
+            }
         }
     }
 
@@ -2737,41 +2792,109 @@ private fun CategorizedSettingsScreen(
                 }
 
                 SettingsCategory.NOTIFICATIONS -> {
-                    SettingSwitchRow(strings.notifEnabledTitle, "", settings.notificationsEnabled) { v ->
-                        viewModel.updateSettings { it.copy(notificationsEnabled = v) }
+                    val isEn = settings.language == "en"
+                    val hasOverlayPerm = remember(settings.popupOnIncomingSms) {
+                        NotificationHelper.canDrawOverlays(context)
                     }
-                    ChipSelectorRow(
-                        strings.notifFilterModeTitle,
-                        listOf(
-                            "ALL" to if (settings.language == "en") "All" else "همه",
-                            "BANK_ONLY" to if (settings.language == "en") "Banks & OTP Only" else "فقط بانک‌ها و رمز پویا",
-                            "SELECTED_CONTACTS" to if (settings.language == "en") "Selected Only" else "مخاطبین انتخابی",
-                            "NONE" to if (settings.language == "en") "Off" else "خاموش"
-                        ),
-                        settings.notifFilterMode
-                    ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
-                    SettingSwitchRow(strings.notifSoundTitle, "", settings.notificationSound) { v ->
-                        viewModel.updateSettings { it.copy(notificationSound = v) }
+                    FigmaSettingsSectionTitle(if (isEn) "Notification Bar & Quick Reply" else "نوار اعلان و پاسخ سریع")
+                    FigmaSettingsCardGroup {
+                        SettingSwitchRow(strings.notifEnabledTitle, "", settings.notificationsEnabled) { v ->
+                            viewModel.updateSettings { it.copy(notificationsEnabled = v) }
+                        }
+                        SettingSwitchRow(
+                            title = if (isEn) "Direct Reply in Notification" else "پاسخ مستقیم در نوار اعلان",
+                            subtitle = if (isEn) "Type and send replies directly from the notification bar" else "تایپ و ارسال پاسخ پیامک بدون باز کردن برنامه از داخل نوار اعلان",
+                            checked = settings.notificationDirectReplyEnabled
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(notificationDirectReplyEnabled = v) }
+                        }
+                        SettingSwitchRow(strings.notifOtpTitle, "", settings.notificationShowOtpAction) { v ->
+                            viewModel.updateSettings { it.copy(notificationShowOtpAction = v) }
+                        }
+                        SettingSwitchRow(strings.notifHideBodyTitle, "", settings.notificationPrivacyHideBody) { v ->
+                            viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) }
+                        }
                     }
-                    SettingSwitchRow(strings.notifVibrateTitle, "", settings.notificationVibrate) { v ->
-                        viewModel.updateSettings { it.copy(notificationVibrate = v) }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    FigmaSettingsSectionTitle(if (isEn) "New Message Popup (Outside App)" else "پاپ‌آپ پیام جدید (خارج از برنامه)")
+                    FigmaSettingsCardGroup {
+                        SettingSwitchRow(
+                            title = if (isEn) "Show Popup for New SMS" else "نمایش پاپ‌آپ برای پیامک‌های جدید",
+                            subtitle = if (isEn) "Float a quick-reply popup when outside Amessages" else "نمایش پنجره شناور پاسخ سریع هنگام دریافت پیامک وقتی در برنامه نیستید",
+                            checked = settings.popupOnIncomingSms
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(popupOnIncomingSms = v) }
+                        }
+                        SettingSwitchRow(
+                            title = if (isEn) "Show Popup on Lock Screen" else "نمایش پاپ‌آپ روی صفحه قفل",
+                            subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید حتی زمانی که صفحه گوشی قفل است",
+                            checked = settings.popupShowOnLockScreen
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) }
+                        }
+                        if (settings.popupOnIncomingSms) {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { NotificationHelper.openOverlayPermissionSettings(context) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (hasOverlayPerm) {
+                                        if (isEn) "Display Over Apps: Granted" else "مجوز نمایش روی برنامه‌ها: فعال"
+                                    } else {
+                                        if (isEn) "Grant 'Display Over Other Apps' Permission" else "فعال‌سازی مجوز نمایش روی برنامه‌های دیگر"
+                                    }
+                                )
+                            }
+                        }
                     }
-                    SettingSwitchRow(strings.notifHideBodyTitle, "", settings.notificationPrivacyHideBody) { v ->
-                        viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    FigmaSettingsSectionTitle(if (isEn) "Filter, Sound & Bubbles" else "فیلتر، صدا و حباب‌ها")
+                    FigmaSettingsCardGroup {
+                        ChipSelectorRow(
+                            strings.notifFilterModeTitle,
+                            listOf(
+                                "ALL" to if (isEn) "All" else "همه",
+                                "BANK_ONLY" to if (isEn) "Banks & OTP Only" else "فقط بانک‌ها و رمز پویا",
+                                "SELECTED_CONTACTS" to if (isEn) "Selected Only" else "مخاطبین انتخابی",
+                                "NONE" to if (isEn) "Off" else "خاموش"
+                            ),
+                            settings.notifFilterMode
+                        ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
+                        SettingSwitchRow(strings.notifSoundTitle, "", settings.notificationSound) { v ->
+                            viewModel.updateSettings { it.copy(notificationSound = v) }
+                        }
+                        SettingSwitchRow(strings.notifVibrateTitle, "", settings.notificationVibrate) { v ->
+                            viewModel.updateSettings { it.copy(notificationVibrate = v) }
+                        }
+                        ChipSelectorRow(
+                            strings.bubblesModeTitle,
+                            listOf(
+                                "SELECTED" to if (isEn) "Selected Contacts" else "مخاطبین انتخابی",
+                                "ALL" to if (isEn) "All" else "همه",
+                                "NONE" to if (isEn) "Off" else "خاموش"
+                            ),
+                            settings.bubblesMode
+                        ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
                     }
-                    SettingSwitchRow(strings.notifOtpTitle, "", settings.notificationShowOtpAction) { v ->
-                        viewModel.updateSettings { it.copy(notificationShowOtpAction = v) }
-                    }
-                    ChipSelectorRow(
-                        strings.bubblesModeTitle,
-                        listOf(
-                            "SELECTED" to if (settings.language == "en") "Selected Contacts" else "مخاطبین انتخابی",
-                            "ALL" to if (settings.language == "en") "All" else "همه",
-                            "NONE" to if (settings.language == "en") "Off" else "خاموش"
-                        ),
-                        settings.bubblesMode
-                    ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
-                    OutlinedButton(onClick = { NotificationHelper.openSystemNotificationSettings(context) }, modifier = Modifier.fillMaxWidth()) {
+
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { NotificationHelper.openSystemNotificationSettings(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
                         Text(strings.openSystemNotifBtn)
                     }
                 }

@@ -114,7 +114,7 @@ object DeviceSmsHelper {
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
 
                 var count = 0
-                while (c.moveToNext() && count < 1000) {
+                while (c.moveToNext() && count < 3000) {
                     val addr = c.getString(addrIdx) ?: "ناشناس"
                     val norm = SpamFilterEngine.normalizePhone(addr)
                     if (blockedSenders.any { norm.equals(it, true) || norm.startsWith(it, true) }) {
@@ -174,6 +174,14 @@ object DeviceSmsHelper {
         val targetNorm = SpamFilterEngine.normalizePhone(targetAddress)
         val result = mutableListOf<SmsItem>()
 
+        // Fast SQL pre-filter using trailing digits when possible
+        val digitsOnly = targetNorm.filter { it.isDigit() }
+        val (selection, selectionArgs) = if (digitsOnly.length >= 7) {
+            "${Telephony.Sms.ADDRESS} LIKE ?" to arrayOf("%${digitsOnly.takeLast(7)}")
+        } else {
+            null to null
+        }
+
         try {
             val projection = arrayOf(
                 Telephony.Sms._ID,
@@ -187,8 +195,8 @@ object DeviceSmsHelper {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 projection,
-                null,
-                null,
+                selection,
+                selectionArgs,
                 "${Telephony.Sms.DATE} ASC"
             )?.use { c ->
                 val idIdx = c.getColumnIndexOrThrow(Telephony.Sms._ID)
@@ -264,6 +272,29 @@ object DeviceSmsHelper {
         }
     }
 
+    fun markAddressAsRead(context: Context, targetAddress: String) {
+        if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return
+        try {
+            val msgs = loadMessagesForAddress(context, targetAddress)
+            val threadIds = msgs.filter { !it.read }.map { it.threadId }.distinct()
+            if (threadIds.isNotEmpty()) {
+                threadIds.forEach { tid -> markThreadAsRead(context, tid) }
+            } else {
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.READ, 1)
+                    put(Telephony.Sms.SEEN, 1)
+                }
+                context.contentResolver.update(
+                    Telephony.Sms.CONTENT_URI,
+                    values,
+                    "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.READ} = 0",
+                    arrayOf(targetAddress)
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun markAllThreadsAsRead(context: Context) {
         if (!isDefaultSmsApp(context)) return
         try {
@@ -302,10 +333,10 @@ object DeviceSmsHelper {
         if (destination.isBlank() || text.isBlank()) return false
         return try {
             val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(SmsManager::class.java)
+                context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
             } else {
                 SmsManager.getDefault()
-            }
+            } ?: return false
             val parts = smsManager.divideMessage(text)
             if (parts.size > 1) {
                 smsManager.sendMultipartTextMessage(destination, null, parts, null, null)
@@ -486,11 +517,17 @@ object DeviceSmsHelper {
         return results
     }
 
-
     fun loadMessagesSince(
         context: Context,
         sinceTimestamp: Long,
         limit: Int = 800
+    ): List<SmsItem> = loadMessagesBetween(context, sinceTimestamp, Long.MAX_VALUE, limit)
+
+    fun loadMessagesBetween(
+        context: Context,
+        startTimestamp: Long,
+        endTimestamp: Long,
+        limit: Int = 1000
     ): List<SmsItem> {
         if (!hasReadSmsPermission(context)) return emptyList()
         val results = mutableListOf<SmsItem>()
@@ -504,8 +541,12 @@ object DeviceSmsHelper {
                 Telephony.Sms.TYPE,
                 Telephony.Sms.READ
             )
-            val selection = "${Telephony.Sms.DATE} >= ?"
-            val args = arrayOf(sinceTimestamp.toString())
+            val (selection, args) = if (endTimestamp == Long.MAX_VALUE) {
+                "${Telephony.Sms.DATE} >= ?" to arrayOf(startTimestamp.toString())
+            } else {
+                "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} < ?" to
+                    arrayOf(startTimestamp.toString(), endTimestamp.toString())
+            }
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 projection,
@@ -539,5 +580,4 @@ object DeviceSmsHelper {
         }
         return results
     }
-
 }

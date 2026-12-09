@@ -1,4 +1,7 @@
-# Keep Room entities & DAOs
+# PayamGuard / Amessages ProGuard Rules
+-keepattributes *Annotation*
+-keepclassmembers class * extends androidx.room.RoomDatabase {
+    <init>(...);
+}
 -keep class ir.payamguard.sms.data.** { *; }
--keep class * extends androidx.room.RoomDatabase
--dontwarn androidx.room.paging.**
+-dontwarn kotlin.jvm.internal.**
