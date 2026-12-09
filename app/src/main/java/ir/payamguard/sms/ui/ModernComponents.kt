@@ -242,12 +242,14 @@ fun CommandPaletteTrigger(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-        modifier = modifier.height(40.dp)
+    LiquidGlassSurface(
+        shape = CircleShape,
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = 0.44f,
+        highlightAlpha = 0.56f,
+        modifier = modifier
+            .height(42.dp)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -859,11 +861,11 @@ fun FigmaToggleCardRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
-        tonalElevation = 1.dp,
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(20.dp),
+        tint = if (checked) iconTint else MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = if (checked) 0.18f else 0.36f,
+        highlightAlpha = if (checked) 0.60f else 0.44f,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -876,8 +878,8 @@ fun FigmaToggleCardRow(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(iconTint.copy(alpha = 0.16f)),
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(iconTint.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp))
@@ -889,14 +891,18 @@ fun FigmaToggleCardRow(
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             Spacer(Modifier.width(10.dp))
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            LiquidGlassSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                activeColor = iconTint
+            )
         }
     }
 }
@@ -909,13 +915,14 @@ fun FigmaCategoryCardRow(
     badgeValue: String,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(20.dp),
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = 0.38f,
+        highlightAlpha = 0.50f,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -972,11 +979,11 @@ fun FigmaSettingsCardGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
-        tonalElevation = 1.dp,
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = 0.40f,
+        highlightAlpha = 0.50f,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -1046,13 +1053,12 @@ fun SlideOverMenuPanel(
             ) + fadeOut(tween(150)),
             modifier = Modifier.align(if (fromRight) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft)
         ) {
-            Surface(
-                shape = if (fromRight) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-                else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                tonalElevation = 10.dp,
-                shadowElevation = 20.dp,
+            LiquidGlassSurface(
+                shape = if (fromRight) RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp)
+                else RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp),
+                tint = MaterialTheme.colorScheme.surface,
+                tintAlpha = 0.84f,
+                highlightAlpha = 0.68f,
                 modifier = Modifier
                     .fillMaxHeight()
                     .widthIn(min = 280.dp, max = 330.dp)
@@ -1106,15 +1112,17 @@ fun SlideOverMenuPanel(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items.forEach { item ->
-                            Surface(
-                                onClick = {
-                                    onDismiss()
-                                    item.onClick()
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
-                                modifier = Modifier.fillMaxWidth()
+                            LiquidGlassSurface(
+                                shape = RoundedCornerShape(18.dp),
+                                tint = item.iconTint,
+                                tintAlpha = 0.14f,
+                                highlightAlpha = 0.44f,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onDismiss()
+                                        item.onClick()
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1160,14 +1168,19 @@ fun SlideOverMenuPanel(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    LiquidGlassButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
+                        tinted = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text(footerButtonText, fontWeight = FontWeight.Bold)
+                        Text(
+                            footerButtonText,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
@@ -1337,18 +1350,15 @@ fun <T> FeatureCardGridSelector(
                 rowItems.forEach { opt ->
                     val isSelected = opt.value == selected
                     val iconColor = if (opt.tint != Color.Unspecified) opt.tint else MaterialTheme.colorScheme.primary
-                    Surface(
-                        onClick = { onSelect(opt.value) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-                        else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                        ),
-                        tonalElevation = if (isSelected) 4.dp else 1.dp,
-                        modifier = Modifier.weight(1f)
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        tint = if (isSelected) iconColor else MaterialTheme.colorScheme.surfaceVariant,
+                        tintAlpha = if (isSelected) 0.26f else 0.36f,
+                        borderWidth = if (isSelected) 1.6.dp else 1.dp,
+                        highlightAlpha = if (isSelected) 0.78f else 0.44f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelect(opt.value) }
                     ) {
                         Column(
                             modifier = Modifier
@@ -1436,11 +1446,11 @@ fun AnimatedStatCounterCard(
         )
     }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, iconTint.copy(alpha = 0.28f)),
-        tonalElevation = 2.dp,
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        tint = iconTint,
+        tintAlpha = 0.18f,
+        highlightAlpha = 0.58f,
         modifier = modifier
     ) {
         Column(

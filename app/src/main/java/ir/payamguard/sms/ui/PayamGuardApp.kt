@@ -288,36 +288,49 @@ fun PayamGuardApp(
                                     )
                                 }
                                 searchActive -> {
-                                    TopAppBar(
-                                        title = {
-                                            OutlinedTextField(
-                                                value = searchQuery,
-                                                onValueChange = { searchQuery = it },
-                                                placeholder = { Text(strings.searchPlaceholder) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(24.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        },
-                                        navigationIcon = {
-                                            IconButton(onClick = {
-                                                searchActive = false
-                                                searchQuery = ""
-                                            }) {
-                                                Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.cancel, modifier = Modifier.size(iconSize))
-                                            }
-                                        },
-                                        actions = {
-                                            if (searchQuery.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        LiquidGlassSurface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(26.dp),
+                                            tint = MaterialTheme.colorScheme.surfaceVariant,
+                                            tintAlpha = 0.52f,
+                                            highlightAlpha = 0.66f,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
                                                 IconButton(onClick = {
-                                                    viewModel.addRule("BLOCK_KEYWORD", searchQuery)
-                                                    Toast.makeText(context, "${strings.blockKeyword}: $searchQuery", Toast.LENGTH_SHORT).show()
+                                                    searchActive = false
+                                                    searchQuery = ""
                                                 }) {
-                                                    Icon(Icons.Default.Block, strings.blockKeyword, modifier = Modifier.size(iconSize))
+                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.cancel, modifier = Modifier.size(iconSize))
+                                                }
+                                                LiquidGlassInput(
+                                                    value = searchQuery,
+                                                    onValueChange = { searchQuery = it },
+                                                    placeholder = strings.searchPlaceholder,
+                                                    leadingIcon = Icons.Default.Search,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (searchQuery.isNotBlank()) {
+                                                    IconButton(onClick = {
+                                                        viewModel.addRule("BLOCK_KEYWORD", searchQuery)
+                                                        Toast.makeText(context, "${strings.blockKeyword}: $searchQuery", Toast.LENGTH_SHORT).show()
+                                                    }) {
+                                                        Icon(Icons.Default.Block, strings.blockKeyword, modifier = Modifier.size(iconSize))
+                                                    }
                                                 }
                                             }
                                         }
-                                    )
+                                    }
                                 }
                                 subView != HomeSubView.LIST -> {
                                     val titleText = when (subView) {
@@ -339,32 +352,54 @@ fun PayamGuardApp(
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    TopAppBar(
-                                        title = { Text(titleText, fontWeight = FontWeight.Bold) },
-                                        navigationIcon = {
-                                            IconButton(onClick = {
-                                                if (subView == HomeSubView.SETTINGS && settingsCat != SettingsCategory.HUB) {
-                                                    settingsCat = SettingsCategory.HUB
-                                                } else {
-                                                    subView = HomeSubView.LIST
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        LiquidGlassSurface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(26.dp),
+                                            tint = MaterialTheme.colorScheme.surfaceVariant,
+                                            tintAlpha = 0.50f,
+                                            highlightAlpha = 0.64f,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                IconButton(onClick = {
+                                                    if (subView == HomeSubView.SETTINGS && settingsCat != SettingsCategory.HUB) {
+                                                        settingsCat = SettingsCategory.HUB
+                                                    } else {
+                                                        subView = HomeSubView.LIST
+                                                    }
+                                                }) {
+                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
                                                 }
-                                            }) {
-                                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
-                                            }
-                                        },
-                                        actions = {
-                                            if (subView == HomeSubView.ARCHIVE && archivedConversations.isNotEmpty()) {
-                                                TextButton(onClick = {
-                                                    selectedAddresses.clear()
-                                                    selectedAddresses.addAll(archivedConversations.map { it.address })
-                                                }) { Text(strings.selectAllAction) }
-                                                TextButton(onClick = {
-                                                    archivedConversations.forEach { viewModel.setArchived(it.address, false) }
-                                                    Toast.makeText(context, strings.unarchivedMsgToast, Toast.LENGTH_SHORT).show()
-                                                }) { Text(strings.unarchiveAction) }
+                                                Text(
+                                                    text = titleText,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (subView == HomeSubView.ARCHIVE && archivedConversations.isNotEmpty()) {
+                                                    TextButton(onClick = {
+                                                        selectedAddresses.clear()
+                                                        selectedAddresses.addAll(archivedConversations.map { it.address })
+                                                    }) { Text(strings.selectAllAction) }
+                                                    TextButton(onClick = {
+                                                        archivedConversations.forEach { viewModel.setArchived(it.address, false) }
+                                                        Toast.makeText(context, strings.unarchivedMsgToast, Toast.LENGTH_SHORT).show()
+                                                    }) { Text(strings.unarchiveAction) }
+                                                }
                                             }
                                         }
-                                    )
+                                    }
                                 }
                                 else -> {
                                     Box(
@@ -507,28 +542,25 @@ fun PayamGuardApp(
                                             onClick = { showAiComingSoonDialog = true }
                                         )
                                     }
-                                    LiquidGlassSurface(
-                                        modifier = Modifier.clickable { showNewMessageDialog = true },
+                                    LiquidGlassButton(
+                                        onClick = { showNewMessageDialog = true },
                                         shape = CircleShape,
+                                        tinted = true,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        tintAlpha = 0.36f,
-                                        highlightAlpha = 0.65f,
                                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                Icons.Default.ChatBubbleOutline,
-                                                null,
-                                                modifier = Modifier.size(20.dp),
-                                                tint = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                strings.newMessageTitle,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
+                                        Icon(
+                                            Icons.Default.ChatBubbleOutline,
+                                            null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            strings.newMessageTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
                                 }
                             }
@@ -540,12 +572,14 @@ fun PayamGuardApp(
                                 .padding(padding)
                         ) {
                             if (!isDefaultSms && subView == HomeSubView.LIST) {
-                                Surface(
+                                LiquidGlassSurface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 14.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                    shape = RoundedCornerShape(22.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    tintAlpha = 0.24f,
+                                    highlightAlpha = 0.60f
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(14.dp),
@@ -1400,49 +1434,63 @@ fun ConversationScreen(
                     }
                 )
             } else {
-                TopAppBar(
-                    title = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        tint = MaterialTheme.colorScheme.surfaceVariant,
+                        tintAlpha = 0.54f,
+                        highlightAlpha = 0.64f,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showContactSheet = true }
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 38.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                                if (pref?.groupMembers?.isNotBlank() == true) {
-                                    Text(
-                                        "+ ${pref.groupMembers}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showContactSheet = true }
+                            ) {
+                                ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 38.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                                    if (pref?.groupMembers?.isNotBlank() == true) {
+                                        Text(
+                                            "+ ${pref.groupMembers}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            try {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            } catch (_: Exception) {}
-                        }) {
-                            Icon(Icons.Default.Call, strings.callAction, modifier = Modifier.size(iconSize))
-                        }
-                        IconButton(onClick = { topMenuExpanded = true }) {
-                            Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
-                        }
-                        DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
+                            LiquidGlassButtonGroup {
+                                IconButton(onClick = {
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    } catch (_: Exception) {}
+                                }) {
+                                    Icon(Icons.Default.Call, strings.callAction, modifier = Modifier.size(iconSize))
+                                }
+                                Box {
+                                    IconButton(onClick = { topMenuExpanded = true }) {
+                                        Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
+                                    }
+                                    DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
                             DropdownMenuItem(
                                 text = { Text(strings.addPeopleAction) },
                                 leadingIcon = { Icon(Icons.Default.GroupAdd, null) },
@@ -1481,9 +1529,12 @@ fun ConversationScreen(
                                     onBack()
                                 }
                             )
+                                    }
+                                }
+                            }
                         }
                     }
-                )
+                }
             }
         }
     ) { padding ->
@@ -3201,19 +3252,43 @@ private fun QuarantineScreen(
         }
         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items, key = { it.id }) { item ->
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                LiquidGlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                    tintAlpha = 0.14f,
+                    highlightAlpha = 0.52f,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(item.address, fontWeight = FontWeight.Bold)
-                            Text("${strings.spamScorePrefix}${item.score}%", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            LiquidGlassBadge(
+                                text = "${strings.spamScorePrefix}${item.score}%",
+                                dotColor = MaterialTheme.colorScheme.error
+                            )
                         }
-                        Text(item.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.height(4.dp))
+                        Text(item.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(6.dp))
-                        Text(item.body)
-                        Spacer(Modifier.height(8.dp))
+                        Text(item.body, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onRestore(item) }) { Text(strings.trustWhitelist) }
-                            TextButton(onClick = { onDelete(item) }) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+                            LiquidGlassButton(
+                                onClick = { onRestore(item) },
+                                tinted = true,
+                                tint = Color(0xFF34D399),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(strings.trustWhitelist, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            LiquidGlassButton(
+                                onClick = { onDelete(item) },
+                                tinted = false,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(strings.delete, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -3336,16 +3411,19 @@ private fun <T> ChipSelectorRow(title: String, options: List<Pair<T, String>>, s
 
 @Composable
 private fun SliderSettingRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
-        tonalElevation = 1.dp,
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(20.dp),
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        tintAlpha = 0.38f,
+        highlightAlpha = 0.50f,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            Slider(value = value, onValueChange = onChange, valueRange = range)
+            LiquidGlassSlider(value = value, onValueChange = onChange, valueRange = range)
         }
     }
 }
@@ -3396,11 +3474,11 @@ private fun NewMessageDialog(
                     innerGlowStyle = innerGlowStyle,
                     active = borderBeamEnabled
                 ) {
-                    OutlinedTextField(
+                    LiquidGlassInput(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text(strings.searchContactsHint) },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        placeholder = strings.searchContactsHint,
+                        leadingIcon = Icons.Default.Search,
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -3447,7 +3525,7 @@ private fun NewMessageDialog(
             }
         },
         confirmButton = {
-            Button(
+            LiquidGlassButton(
                 onClick = {
                     val clean = query.trim()
                     if (clean.isNotEmpty()) {
@@ -3459,8 +3537,12 @@ private fun NewMessageDialog(
                         }
                     }
                 },
-                enabled = query.isNotBlank()
-            ) { Text(strings.nextAction) }
+                enabled = query.isNotBlank(),
+                tinted = true,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(strings.nextAction, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )

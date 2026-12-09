@@ -181,30 +181,31 @@ fun SmartRulesCenterScreen(
             innerGlowStyle = settings.innerGlowStyle,
             active = settings.borderBeamEnabled
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                shape = RoundedCornerShape(20.dp),
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                tint = MaterialTheme.colorScheme.surfaceVariant,
+                tintAlpha = 0.44f,
+                highlightAlpha = 0.56f,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    LiquidGlassInput(
                         value = testSender,
                         onValueChange = { testSender = it },
-                        label = { Text(if (isEn) "Test Sender (e.g. 983000)" else "شماره فرستنده تست (مثلاً 983000)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = if (isEn) "Test Sender (e.g. 983000)" else "شماره فرستنده تست (مثلاً 983000)",
+                        leadingIcon = Icons.Default.Phone,
+                        singleLine = true
                     )
-                    OutlinedTextField(
+                    LiquidGlassInput(
                         value = testBody,
                         onValueChange = { testBody = it },
-                        label = { Text(if (isEn) "Paste sample SMS text..." else "متن پیامک تبلیغاتی را اینجا تست کن...") },
-                        minLines = 2,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = if (isEn) "Paste sample SMS text..." else "متن پیامک تبلیغاتی را اینجا تست کن...",
+                        leadingIcon = Icons.Default.Sms,
+                        singleLine = false,
+                        minLines = 2
                     )
 
                     if (testDecision != null) {
@@ -276,81 +277,58 @@ fun SmartRulesCenterScreen(
         // 5. Custom Rules Builder (Keywords / Senders / Whitelist)
         FigmaSettingsSectionTitle(if (isEn) "Custom Rules (${rules.size})" else "قوانین سفارشی شما (${rules.size})")
         FigmaSettingsCardGroup {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = selectedType == "BLOCK_KEYWORD",
-                    onClick = { selectedType = "BLOCK_KEYWORD" },
-                    label = { Text(strings.blockKeyword, maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = selectedType == "BLOCK_SENDER",
-                    onClick = { selectedType = "BLOCK_SENDER" },
-                    label = { Text(strings.blockSender, maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = selectedType == "ALLOW_SENDER",
-                    onClick = { selectedType = "ALLOW_SENDER" },
-                    label = { Text(strings.allowSender, maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            val typeValues = listOf("BLOCK_KEYWORD", "BLOCK_SENDER", "ALLOW_SENDER")
+            LiquidGlassTabs(
+                options = listOf(strings.blockKeyword, strings.blockSender, strings.allowSender),
+                selectedIndex = typeValues.indexOf(selectedType).coerceAtLeast(0),
+                onSelect = { idx -> selectedType = typeValues[idx] }
+            )
 
             if (selectedType != "ALLOW_SENDER") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = selectedRuleAction == "QUARANTINE",
-                        onClick = { selectedRuleAction = "QUARANTINE" },
-                        label = { Text(if (isEn) "Quarantine" else "قرنطینه") }
-                    )
-                    FilterChip(
-                        selected = selectedRuleAction == "ARCHIVE",
-                        onClick = { selectedRuleAction = "ARCHIVE" },
-                        label = { Text(if (isEn) "Archive" else "آرشیو") }
-                    )
-                    FilterChip(
-                        selected = selectedRuleAction == "DELETE",
-                        onClick = { selectedRuleAction = "DELETE" },
-                        label = { Text(if (isEn) "Delete" else "حذف") }
-                    )
-                }
+                val actionValues = listOf("QUARANTINE", "ARCHIVE", "DELETE")
+                LiquidGlassTabs(
+                    options = listOf(
+                        if (isEn) "Quarantine" else "قرنطینه",
+                        if (isEn) "Archive" else "آرشیو",
+                        if (isEn) "Delete" else "حذف"
+                    ),
+                    selectedIndex = actionValues.indexOf(selectedRuleAction).coerceAtLeast(0),
+                    onSelect = { idx -> selectedRuleAction = actionValues[idx] }
+                )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                LiquidGlassInput(
                     value = patternText,
                     onValueChange = { patternText = it },
-                    placeholder = {
-                        Text(
-                            when (selectedType) {
-                                "BLOCK_KEYWORD" -> strings.ruleKeywordHint
-                                "BLOCK_SENDER" -> strings.ruleSenderHint
-                                else -> strings.ruleAllowHint
-                            }
-                        )
+                    placeholder = when (selectedType) {
+                        "BLOCK_KEYWORD" -> strings.ruleKeywordHint
+                        "BLOCK_SENDER" -> strings.ruleSenderHint
+                        else -> strings.ruleAllowHint
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    leadingIcon = Icons.Default.Rule,
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
                 Spacer(Modifier.width(8.dp))
-                Button(
+                LiquidGlassButton(
                     onClick = {
                         if (patternText.isNotBlank()) {
                             onAddRule(selectedType, patternText, selectedRuleAction)
                             patternText = ""
                         }
                     },
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text(strings.add) }
+                    enabled = patternText.isNotBlank(),
+                    tinted = true,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        strings.add,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
 
@@ -361,11 +339,11 @@ fun SmartRulesCenterScreen(
                 "BLOCK_SENDER" -> Triple(strings.blockSender, Color(0xFFFB7185), Icons.Default.Block)
                 else -> Triple(strings.allowSender, Color(0xFF34D399), Icons.Default.VerifiedUser)
             }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)),
-                tonalElevation = 1.dp,
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                tint = tint,
+                tintAlpha = 0.14f,
+                highlightAlpha = 0.48f,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
