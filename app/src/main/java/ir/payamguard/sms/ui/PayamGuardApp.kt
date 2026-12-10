@@ -326,7 +326,40 @@ fun PayamGuardApp(
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    Box(
+                                    if (subView == HomeSubView.SETTINGS) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(BeuiSettingsTokens.canvasBg())
+                                                .statusBarsPadding()
+                                                .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = {
+                                                if (settingsCat != SettingsCategory.HUB) {
+                                                    settingsCat = SettingsCategory.HUB
+                                                } else {
+                                                    subView = HomeSubView.LIST
+                                                }
+                                            }) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                                    contentDescription = null,
+                                                    tint = BeuiSettingsTokens.primaryInk(),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = titleText,
+                                                color = BeuiSettingsTokens.primaryInk(),
+                                                fontSize = if (settingsCat == SettingsCategory.HUB) 26.sp else 20.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    } else Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .statusBarsPadding()
@@ -2617,11 +2650,15 @@ private fun CategorizedSettingsScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val isDefaultSms by viewModel.isDefaultSms.collectAsState()
+    val isEn = settings.language == "en"
     val isDark = when (settings.themeMode) {
         "LIGHT" -> false
         "DARK", "AMOLED" -> true
         else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
+    var searchQuery by remember { mutableStateOf("") }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -2638,6 +2675,20 @@ private fun CategorizedSettingsScreen(
         }
     }
 
+    val themeDisplay = when (settings.themeMode) {
+        "DARK" -> if (isEn) "Dark" else "تاریک"
+        "AMOLED" -> "AMOLED"
+        "LIGHT" -> if (isEn) "Light" else "روشن"
+        else -> if (isEn) "System" else "سیستم"
+    }
+    val languageDisplay = if (isEn) "English" else "فارسی"
+    val calendarDisplay = if (settings.calendarType == "JALALI") {
+        if (isEn) "Jalali" else "شمسی"
+    } else {
+        if (isEn) "Gregorian" else "میلادی"
+    }
+    val appDisplayName = settings.customAppTitle.ifBlank { strings.defaultAppName }
+
     AnimatedContent(
         targetState = category,
         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
@@ -2646,463 +2697,628 @@ private fun CategorizedSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(BeuiSettingsTokens.canvasBg())
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .navigationBarsPadding()
         ) {
             when (cat) {
                 SettingsCategory.HUB -> {
-                    // Section 1: Quick Toggle Cards (Dark Mode, Notifications, Private Mode, Auto Smart Filter)
-                    FigmaSettingsSectionTitle(strings.quickSettingsHeader)
-                    FigmaToggleCardRow(
-                        icon = Icons.Default.DarkMode,
-                        iconTint = Color(0xFFA855F7),
-                        title = strings.darkModeLabel,
-                        subtitle = strings.darkModeSub,
-                        checked = isDark,
-                        onCheckedChange = { dark ->
-                            viewModel.updateSettings { it.copy(themeMode = if (dark) "DARK" else "LIGHT") }
-                        }
+                    // Search bar
+                    BeuiSettingsSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = if (isEn) "Search settings" else "جستجو در تنظیمات"
                     )
-                    FigmaToggleCardRow(
-                        icon = Icons.Default.Notifications,
-                        iconTint = Color(0xFF38BDF8),
-                        title = strings.notifEnabledTitle,
-                        subtitle = settings.notifFilterMode,
-                        checked = settings.notificationsEnabled,
-                        onCheckedChange = { enabled ->
-                            viewModel.updateSettings { it.copy(notificationsEnabled = enabled) }
-                        }
-                    )
-                    FigmaToggleCardRow(
-                        icon = Icons.Default.Lock,
-                        iconTint = Color(0xFFFB7185),
-                        title = strings.privateModeLabel,
-                        subtitle = strings.privateModeSub,
-                        checked = settings.inboxPrivacyBlurPreview,
-                        onCheckedChange = { priv ->
-                            viewModel.updateSettings {
-                                it.copy(
-                                    inboxPrivacyBlurPreview = priv,
-                                    notificationPrivacyHideBody = priv
+
+                    val q = searchQuery.trim().lowercase()
+                    fun matches(vararg terms: String): Boolean =
+                        q.isEmpty() || terms.any { it.lowercase().contains(q) }
+
+                    if (q.isEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        // Identity card matching Maya Collins [Pro] card in reference
+                        BeuiIdentityCard(
+                            title = appDisplayName,
+                            badge = if (isEn) "Offline" else "آفلاین",
+                            subtitle = if (isEn) "100% Offline · SMS Privacy Shield" else "کاملاً آفلاین · محافظ هوشمند پیامک",
+                            onClick = { onSelectCategory(SettingsCategory.IDENTITY) }
+                        )
+                    }
+
+                    // SECTION 1: GENERAL
+                    val showNotifToggle = matches("notifications", "اعلان", "نوتیفیکیشن", strings.notifEnabledTitle)
+                    val showAppearance = matches("appearance", "theme", "font", "color", "accent", "ظاهر", "تم", "فونت", "رنگ", strings.sectionAppearance)
+                    val showLanguage = matches("language", "english", "persian", "زبان", "فارسی", "انگلیسی", strings.languageTitle)
+                    val showWallpaper = matches("wallpaper", "bubble", "background", "chat", "پس‌زمینه", "حباب", "گفتگو", strings.sectionChatBubbleBg)
+                    val showCalendar = matches("calendar", "date", "jalali", "gregorian", "تقویم", "تاریخ", "شمسی", "میلادی", strings.sectionCalendar)
+
+                    if (showNotifToggle || showAppearance || showLanguage || showWallpaper || showCalendar) {
+                        BeuiSettingsSectionHeader(if (isEn) "General" else "عمومی")
+                        BeuiSettingsGroup {
+                            var first = true
+                            if (showNotifToggle) {
+                                first = false
+                                BeuiToggleRow(
+                                    icon = Icons.Default.Notifications,
+                                    title = strings.notifEnabledTitle,
+                                    checked = settings.notificationsEnabled,
+                                    onCheckedChange = { enabled ->
+                                        viewModel.updateSettings { it.copy(notificationsEnabled = enabled) }
+                                    }
+                                )
+                            }
+                            if (showAppearance) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.DarkMode,
+                                    title = strings.sectionAppearance,
+                                    valueText = themeDisplay,
+                                    onClick = { onSelectCategory(SettingsCategory.APPEARANCE) }
+                                )
+                            }
+                            if (showLanguage) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Language,
+                                    title = strings.languageTitle,
+                                    valueText = languageDisplay,
+                                    onClick = { showLanguageDialog = true }
+                                )
+                            }
+                            if (showWallpaper) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Wallpaper,
+                                    title = strings.sectionChatBubbleBg,
+                                    valueText = settings.chatBgMode,
+                                    onClick = { onSelectCategory(SettingsCategory.WALLPAPER_BUBBLES) }
+                                )
+                            }
+                            if (showCalendar) {
+                                if (!first) BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.CalendarMonth,
+                                    title = strings.sectionCalendar,
+                                    valueText = calendarDisplay,
+                                    onClick = { onSelectCategory(SettingsCategory.CALENDAR) }
                                 )
                             }
                         }
-                    )
-                    FigmaToggleCardRow(
-                        icon = Icons.Default.Wifi,
-                        iconTint = Color(0xFF34D399),
-                        title = strings.autoSyncFilterLabel,
-                        subtitle = strings.autoSyncFilterSub,
-                        checked = settings.smartFilterEnabled,
-                        onCheckedChange = { smart ->
-                            viewModel.updateSettings { it.copy(smartFilterEnabled = smart) }
-                        }
-                    )
-
-                    // Section 2: Personalization & Visual Effects
-                    FigmaSettingsSectionTitle(strings.personalizationHeader)
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Palette,
-                        iconTint = Color(0xFFC084FC),
-                        title = strings.sectionAppearance,
-                        badgeValue = settings.accentColor
-                    ) { onSelectCategory(SettingsCategory.APPEARANCE) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Wallpaper,
-                        iconTint = Color(0xFF38BDF8),
-                        title = strings.sectionChatBubbleBg,
-                        badgeValue = settings.chatBgMode
-                    ) { onSelectCategory(SettingsCategory.WALLPAPER_BUBBLES) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Mic,
-                        iconTint = Color(0xFFF59E0B),
-                        title = strings.sectionVoiceTyping,
-                        badgeValue = settings.voiceTypingLanguage
-                    ) { onSelectCategory(SettingsCategory.VOICE_TYPING) }
-
-                    // Section 3: Security, Calendar & Gestures
-                    FigmaSettingsSectionTitle(strings.securityControlsHeader)
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.NotificationsActive,
-                        iconTint = Color(0xFF60A5FA),
-                        title = strings.sectionNotifications,
-                        badgeValue = settings.bubblesMode
-                    ) { onSelectCategory(SettingsCategory.NOTIFICATIONS) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.CalendarMonth,
-                        iconTint = Color(0xFF34D399),
-                        title = strings.sectionCalendar,
-                        badgeValue = settings.calendarType
-                    ) { onSelectCategory(SettingsCategory.CALENDAR) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Shield,
-                        iconTint = Color(0xFFFB7185),
-                        title = strings.sectionFilter,
-                        badgeValue = if (settings.smartFilterEnabled) "ON" else "OFF"
-                    ) { onSelectCategory(SettingsCategory.ANTISPAM) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.TouchApp,
-                        iconTint = Color(0xFFFBBF24),
-                        title = strings.sectionGestures,
-                        badgeValue = "${settings.swipeRightAction}/${settings.swipeLeftAction}"
-                    ) { onSelectCategory(SettingsCategory.GESTURES) }
-
-                    // Section 4: System & About
-                    FigmaSettingsSectionTitle(strings.systemAboutHeader)
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Tune,
-                        iconTint = Color(0xFF94A3B8),
-                        title = strings.sectionIdentity,
-                        badgeValue = settings.customAppTitle.ifBlank { strings.defaultAppName }
-                    ) { onSelectCategory(SettingsCategory.IDENTITY) }
-                    FigmaCategoryCardRow(
-                        icon = Icons.Default.Info,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        title = strings.aboutTitle,
-                        badgeValue = "V1.0.0"
-                    ) { onOpenAbout() }
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                SettingsCategory.APPEARANCE -> {
-                    ChipSelectorRow(strings.languageTitle, listOf("fa" to "فارسی", "en" to "English"), settings.language) { v ->
-                        viewModel.updateSettings { it.copy(language = v) }
                     }
-                    ChipSelectorRow(
-                        strings.themeTitle,
-                        listOf(
-                            "DARK" to if (settings.language == "en") "Dark" else "تاریک",
-                            "AMOLED" to "AMOLED",
-                            "LIGHT" to if (settings.language == "en") "Light" else "روشن",
-                            "SYSTEM" to if (settings.language == "en") "System" else "سیستم"
-                        ),
-                        settings.themeMode
-                    ) { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
 
-                    ChipSelectorRow(
-                        strings.accentTitle,
-                        listOf(
-                            "PEACH" to if (settings.language == "en") "Peach" else "هلویی",
-                            "EMERALD" to if (settings.language == "en") "Emerald" else "زمردی",
-                            "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
-                            "VIOLET" to if (settings.language == "en") "Violet" else "بنفش",
-                            "AMBER" to if (settings.language == "en") "Amber" else "کهربایی",
-                            "ROSE" to if (settings.language == "en") "Rose" else "یاقوتی"
-                        ),
-                        settings.accentColor
-                    ) { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
+                    // SECTION 2: PRIVACY & SECURITY
+                    val showPrivate = matches("private", "privacy", "blur", "lock", "حریم خصوصی", "مخفی", strings.privateModeLabel)
+                    val showSmartFilter = matches("spam", "filter", "smart", "ضداسپم", "فیلتر", "هوشمند", strings.autoSyncFilterLabel)
+                    val showAntiSpamNav = matches("anti-spam", "shield", "otp", "bank", "ضداسپم", "محافظت", "امنیت", strings.sectionFilter)
+                    val showNotifNav = matches("popup", "bubbles", "sound", "vibrate", "پاپ‌آپ", "اعلان", "صدا", "حباب", strings.sectionNotifications)
 
-                    FontDropdownSettingRow(
-                        title = strings.fontFamilyTitle,
-                        selectedFontId = settings.fontFamily,
-                        isEnglish = settings.language == "en",
-                        onSelect = { v -> viewModel.updateSettings { it.copy(fontFamily = v) } }
-                    )
-
-                    SliderSettingRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
-                        viewModel.updateSettings { it.copy(fontScale = v) }
-                    }
-                    SliderSettingRow(
-                        if (settings.language == "en") "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
-                        else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
-                        settings.tabBarOpacity,
-                        0.25f..1.0f
-                    ) { v ->
-                        viewModel.updateSettings { it.copy(tabBarOpacity = v) }
-                    }
-                    SliderSettingRow("${strings.iconSizeTitle}: ${settings.iconSizeDp.roundToInt()}dp", settings.iconSizeDp, 20f..30f) { v ->
-                        viewModel.updateSettings { it.copy(iconSizeDp = v) }
-                    }
-                    SliderSettingRow("${strings.bubbleCornerTitle}: ${settings.bubbleCornerDp.roundToInt()}dp", settings.bubbleCornerDp, 6f..26f) { v ->
-                        viewModel.updateSettings { it.copy(bubbleCornerDp = v) }
-                    }
-                    SettingSwitchRow(strings.showInboxCardTitle, strings.showInboxCardSub, settings.showInboxCardBorder) { v ->
-                        viewModel.updateSettings { it.copy(showInboxCardBorder = v) }
-                    }
-                    HorizontalDivider()
-                    SliderSettingRow("${strings.unreadSizeTitle}: ${settings.unreadBadgeSizeSp.roundToInt()}sp", settings.unreadBadgeSizeSp, 11f..22f) { v ->
-                        viewModel.updateSettings { it.copy(unreadBadgeSizeSp = v) }
-                    }
-                    ChipSelectorRow(
-                        strings.unreadColorTitle,
-                        listOf(
-                            "PRIMARY" to if (settings.language == "en") "Theme" else "رنگ تم",
-                            "EMERALD" to if (settings.language == "en") "Green" else "سبز",
-                            "OCEAN" to if (settings.language == "en") "Blue" else "آبی",
-                            "ROSE" to if (settings.language == "en") "Rose" else "قرمز",
-                            "AMBER" to if (settings.language == "en") "Gold" else "طلایی",
-                            "WHITE" to if (settings.language == "en") "White" else "سفید"
-                        ),
-                        settings.unreadBadgeColor
-                    ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
-                    ChipSelectorRow(
-                        strings.botAvatarTypeTitle,
-                        listOf(
-                            "CLOVER" to "Clover",
-                            "CAT" to "Cat",
-                            "STAR" to "Star",
-                            "DROID" to "Droid"
-                        ),
-                        settings.botAvatarType
-                    ) { v -> viewModel.updateSettings { it.copy(botAvatarType = v) } }
-                }
-
-                SettingsCategory.WALLPAPER_BUBBLES -> {
-                    Text(strings.chatBgModeTitle, fontWeight = FontWeight.Bold)
-                    val patterns = listOf(
-                        "GEOMETRIC" to if (settings.language == "en") "Persian Lattice" else "اسلیمی هندسی",
-                        "DOODLE" to if (settings.language == "en") "Chat Doodle" else "طرح گفتگو",
-                        "AURORA" to if (settings.language == "en") "Aurora 2026" else "شفق مدرن",
-                        "TOPO" to if (settings.language == "en") "Waves" else "امواج توپو",
-                        "GRID" to if (settings.language == "en") "Minimal Dots" else "نقطه‌ای مینیمال",
-                        "NONE" to if (settings.language == "en") "Plain Solid" else "ساده"
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        patterns.forEach { (key, label) ->
-                            val selected = settings.chatBgMode == key
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(104.dp)
-                                    .clickable { viewModel.updateSettings { it.copy(chatBgMode = key) } }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 104.dp, height = 132.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(16.dp)
-                                        )
-                                ) {
-                                    ChatPatternBackground(
-                                        patternKey = key,
-                                        isDark = isDark,
-                                        accentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                    if (selected) {
-                                        Icon(
-                                            Icons.Default.CheckCircle,
-                                            null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                                .size(20.dp)
-                                        )
+                    if (showPrivate || showSmartFilter || showAntiSpamNav || showNotifNav) {
+                        BeuiSettingsSectionHeader(if (isEn) "Privacy & Security" else "حریم خصوصی و امنیت")
+                        BeuiSettingsGroup {
+                            var first = true
+                            if (showPrivate) {
+                                first = false
+                                BeuiToggleRow(
+                                    icon = Icons.Default.Lock,
+                                    title = strings.privateModeLabel,
+                                    checked = settings.inboxPrivacyBlurPreview,
+                                    onCheckedChange = { priv ->
+                                        viewModel.updateSettings {
+                                            it.copy(
+                                                inboxPrivacyBlurPreview = priv,
+                                                notificationPrivacyHideBody = priv
+                                            )
+                                        }
                                     }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                )
+                            }
+                            if (showSmartFilter) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiToggleRow(
+                                    icon = Icons.Default.AutoAwesome,
+                                    title = strings.autoSyncFilterLabel,
+                                    checked = settings.smartFilterEnabled,
+                                    onCheckedChange = { smart ->
+                                        viewModel.updateSettings { it.copy(smartFilterEnabled = smart) }
+                                    }
+                                )
+                            }
+                            if (showAntiSpamNav) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Shield,
+                                    title = strings.sectionFilter,
+                                    valueText = if (settings.smartFilterEnabled) (if (isEn) "On" else "فعال") else (if (isEn) "Off" else "خاموش"),
+                                    onClick = { onSelectCategory(SettingsCategory.ANTISPAM) }
+                                )
+                            }
+                            if (showNotifNav) {
+                                if (!first) BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.NotificationsActive,
+                                    title = strings.sectionNotifications,
+                                    valueText = settings.bubblesMode,
+                                    onClick = { onSelectCategory(SettingsCategory.NOTIFICATIONS) }
+                                )
                             }
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = { galleryPicker.launch(arrayOf("image/*")) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.pickFromGallery)
+                    // SECTION 3: EXPERIENCE
+                    val showDarkToggle = matches("dark", "mode", "تاریک", "حالت شب", strings.darkModeLabel)
+                    val showVoice = matches("voice", "mic", "glow", "beam", "orb", "صوتی", "میکروفون", "نور", strings.sectionVoiceTyping)
+                    val showGestures = matches("gesture", "swipe", "archive", "ژست", "سوایپ", "آرشیو", strings.sectionGestures)
+
+                    if (showDarkToggle || showVoice || showGestures) {
+                        BeuiSettingsSectionHeader(if (isEn) "Experience" else "امکانات و تجربه")
+                        BeuiSettingsGroup {
+                            var first = true
+                            if (showDarkToggle) {
+                                first = false
+                                BeuiToggleRow(
+                                    icon = Icons.Default.Contrast,
+                                    title = strings.darkModeLabel,
+                                    checked = isDark,
+                                    onCheckedChange = { dark ->
+                                        viewModel.updateSettings { it.copy(themeMode = if (dark) "DARK" else "LIGHT") }
+                                    }
+                                )
+                            }
+                            if (showVoice) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Mic,
+                                    title = strings.sectionVoiceTyping,
+                                    valueText = settings.voiceTypingLanguage,
+                                    onClick = { onSelectCategory(SettingsCategory.VOICE_TYPING) }
+                                )
+                            }
+                            if (showGestures) {
+                                if (!first) BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.TouchApp,
+                                    title = strings.sectionGestures,
+                                    valueText = "${settings.swipeRightAction}/${settings.swipeLeftAction}",
+                                    onClick = { onSelectCategory(SettingsCategory.GESTURES) }
+                                )
+                            }
+                        }
                     }
 
-                    HorizontalDivider()
+                    // SECTION 4: SUPPORT & SYSTEM
+                    val showIdentity = matches("identity", "title", "default", "sms", "نام برنامه", "پیش‌فرض", strings.sectionIdentity)
+                    val showAbout = matches("about", "version", "info", "درباره", "نسخه", strings.aboutTitle)
 
-                    val bubbleColorOpts = listOf(
-                        "PEACH" to if (settings.language == "en") "Peach" else "هلویی",
-                        "EMERALD" to if (settings.language == "en") "Emerald" else "زمردی",
-                        "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
-                        "VIOLET" to if (settings.language == "en") "Violet" else "بنفش",
-                        "ROSE" to if (settings.language == "en") "Rose" else "یاقوتی"
+                    if (showIdentity || showAbout) {
+                        BeuiSettingsSectionHeader(if (isEn) "Support" else "پشتیبانی و سیستم")
+                        BeuiSettingsGroup {
+                            var first = true
+                            if (showIdentity) {
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Tune,
+                                    title = strings.sectionIdentity,
+                                    valueText = appDisplayName,
+                                    onClick = { onSelectCategory(SettingsCategory.IDENTITY) }
+                                )
+                            }
+                            if (showAbout) {
+                                if (!first) BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.Info,
+                                    title = strings.aboutTitle,
+                                    onClick = onOpenAbout
+                                )
+                            }
+                        }
+                    }
+
+                    // Footer action + version matching reference video bottom
+                    Spacer(Modifier.height(22.dp))
+                    if (!isDefaultSms) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onRequestDefaultSms() }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sms,
+                                contentDescription = null,
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = strings.setDefaultSmsBtn,
+                                color = Color(0xFFEF4444),
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (isEn) "Version 1.5.9" else "نسخه ۱.۵.۹",
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 12.5.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 24.dp)
                     )
-                    ChipSelectorRow(strings.sentBubbleColorTitle, bubbleColorOpts, settings.sentBubbleColor) { v ->
-                        viewModel.updateSettings { it.copy(sentBubbleColor = v) }
+                }
+
+                SettingsCategory.APPEARANCE -> {
+                    BeuiSettingsSectionHeader(if (isEn) "Language & Theme" else "زبان و تم")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(
+                            strings.languageTitle,
+                            listOf("fa" to "فارسی", "en" to "English"),
+                            settings.language
+                        ) { v -> viewModel.updateSettings { it.copy(language = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.themeTitle,
+                            listOf(
+                                "DARK" to if (isEn) "Dark" else "تاریک",
+                                "AMOLED" to "AMOLED",
+                                "LIGHT" to if (isEn) "Light" else "روشن",
+                                "SYSTEM" to if (isEn) "System" else "سیستم"
+                            ),
+                            settings.themeMode
+                        ) { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.accentTitle,
+                            listOf(
+                                "PEACH" to if (isEn) "Peach" else "هلویی",
+                                "EMERALD" to if (isEn) "Emerald" else "زمردی",
+                                "OCEAN" to if (isEn) "Ocean" else "اقیانوسی",
+                                "VIOLET" to if (isEn) "Violet" else "بنفش",
+                                "AMBER" to if (isEn) "Amber" else "کهربایی",
+                                "ROSE" to if (isEn) "Rose" else "یاقوتی"
+                            ),
+                            settings.accentColor
+                        ) { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
                     }
-                    ChipSelectorRow(
-                        strings.receivedBubbleColorTitle,
-                        listOf(
-                            "DARK_SURFACE" to if (settings.language == "en") "Default" else "پیش‌فرض",
-                            "SLATE" to if (settings.language == "en") "Slate" else "سرمه‌ای تیره",
-                            "WARM_GRAY" to if (settings.language == "en") "Warm" else "خاکستری گرم"
-                        ),
-                        settings.receivedBubbleColor
-                    ) { v -> viewModel.updateSettings { it.copy(receivedBubbleColor = v) } }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Typography & Layout" else "فونت و چیدمان")
+                    BeuiSettingsGroup {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            FontDropdownSettingRow(
+                                title = strings.fontFamilyTitle,
+                                selectedFontId = settings.fontFamily,
+                                isEnglish = isEn,
+                                onSelect = { v -> viewModel.updateSettings { it.copy(fontFamily = v) } }
+                            )
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiSliderRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
+                            viewModel.updateSettings { it.copy(fontScale = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiSliderRow(
+                            if (isEn) "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
+                            else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
+                            settings.tabBarOpacity,
+                            0.25f..1.0f
+                        ) { v -> viewModel.updateSettings { it.copy(tabBarOpacity = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiSliderRow("${strings.iconSizeTitle}: ${settings.iconSizeDp.roundToInt()}dp", settings.iconSizeDp, 20f..30f) { v ->
+                            viewModel.updateSettings { it.copy(iconSizeDp = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiSliderRow("${strings.bubbleCornerTitle}: ${settings.bubbleCornerDp.roundToInt()}dp", settings.bubbleCornerDp, 6f..26f) { v ->
+                            viewModel.updateSettings { it.copy(bubbleCornerDp = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(
+                            title = strings.showInboxCardTitle,
+                            subtitle = strings.showInboxCardSub,
+                            checked = settings.showInboxCardBorder,
+                            onCheckedChange = { v -> viewModel.updateSettings { it.copy(showInboxCardBorder = v) } }
+                        )
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Badges & Assistant Avatar" else "نشان خوانده‌نشده و آواتار")
+                    BeuiSettingsGroup {
+                        BeuiSliderRow("${strings.unreadSizeTitle}: ${settings.unreadBadgeSizeSp.roundToInt()}sp", settings.unreadBadgeSizeSp, 11f..22f) { v ->
+                            viewModel.updateSettings { it.copy(unreadBadgeSizeSp = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.unreadColorTitle,
+                            listOf(
+                                "PRIMARY" to if (isEn) "Theme" else "رنگ تم",
+                                "EMERALD" to if (isEn) "Green" else "سبز",
+                                "OCEAN" to if (isEn) "Blue" else "آبی",
+                                "ROSE" to if (isEn) "Rose" else "قرمز",
+                                "AMBER" to if (isEn) "Gold" else "طلایی",
+                                "WHITE" to if (isEn) "White" else "سفید"
+                            ),
+                            settings.unreadBadgeColor
+                        ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.botAvatarTypeTitle,
+                            listOf(
+                                "CLOVER" to "Clover",
+                                "CAT" to "Cat",
+                                "STAR" to "Star",
+                                "DROID" to "Droid"
+                            ),
+                            settings.botAvatarType
+                        ) { v -> viewModel.updateSettings { it.copy(botAvatarType = v) } }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.WALLPAPER_BUBBLES -> {
+                    BeuiSettingsSectionHeader(strings.chatBgModeTitle)
+                    BeuiSettingsGroup {
+                        val patterns = listOf(
+                            "GEOMETRIC" to if (isEn) "Persian Lattice" else "اسلیمی هندسی",
+                            "DOODLE" to if (isEn) "Chat Doodle" else "طرح گفتگو",
+                            "AURORA" to if (isEn) "Aurora 2026" else "شفق مدرن",
+                            "TOPO" to if (isEn) "Waves" else "امواج توپو",
+                            "GRID" to if (isEn) "Minimal Dots" else "نقطه‌ای مینیمال",
+                            "NONE" to if (isEn) "Plain Solid" else "ساده"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            patterns.forEach { (key, label) ->
+                                val selected = settings.chatBgMode == key
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(100.dp)
+                                        .clickable { viewModel.updateSettings { it.copy(chatBgMode = key) } }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 100.dp, height = 126.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) BeuiSettingsTokens.activeBlue else BeuiSettingsTokens.cardBorder(),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                    ) {
+                                        ChatPatternBackground(
+                                            patternKey = key,
+                                            isDark = isDark,
+                                            accentColor = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Default.CheckCircle,
+                                                null,
+                                                tint = BeuiSettingsTokens.activeBlue,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        label,
+                                        color = BeuiSettingsTokens.primaryInk(),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiNavRow(
+                            icon = Icons.Default.Image,
+                            title = strings.pickFromGallery,
+                            onClick = { galleryPicker.launch(arrayOf("image/*")) }
+                        )
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Message Bubbles" else "رنگ حباب‌های گفتگو")
+                    BeuiSettingsGroup {
+                        val bubbleColorOpts = listOf(
+                            "PEACH" to if (isEn) "Peach" else "هلویی",
+                            "EMERALD" to if (isEn) "Emerald" else "زمردی",
+                            "OCEAN" to if (isEn) "Ocean" else "اقیانوسی",
+                            "VIOLET" to if (isEn) "Violet" else "بنفش",
+                            "ROSE" to if (isEn) "Rose" else "یاقوتی"
+                        )
+                        BeuiChipRow(strings.sentBubbleColorTitle, bubbleColorOpts, settings.sentBubbleColor) { v ->
+                            viewModel.updateSettings { it.copy(sentBubbleColor = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.receivedBubbleColorTitle,
+                            listOf(
+                                "DARK_SURFACE" to if (isEn) "Default" else "پیش‌فرض",
+                                "SLATE" to if (isEn) "Slate" else "سرمه‌ای تیره",
+                                "WARM_GRAY" to if (isEn) "Warm" else "خاکستری گرم"
+                            ),
+                            settings.receivedBubbleColor
+                        ) { v -> viewModel.updateSettings { it.copy(receivedBubbleColor = v) } }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.VOICE_TYPING -> {
-                    ChipSelectorRow(
-                        strings.voiceLangTitle,
-                        listOf(
-                            "fa-IR" to "فارسی (ایران)",
-                            "en-US" to "English (US)",
-                            "ar-SA" to "العربية",
-                            "tr-TR" to "Türkçe",
-                            "de-DE" to "Deutsch",
-                            "fr-FR" to "Français"
-                        ),
-                        settings.voiceTypingLanguage
-                    ) { v -> viewModel.updateSettings { it.copy(voiceTypingLanguage = v) } }
-
-                    SettingSwitchRow(strings.voiceAutoSpaceTitle, "", settings.voiceTypingAutoSpace) { v ->
-                        viewModel.updateSettings { it.copy(voiceTypingAutoSpace = v) }
+                    BeuiSettingsSectionHeader(if (isEn) "Voice Typing" else "تایپ صوتی")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(
+                            strings.voiceLangTitle,
+                            listOf(
+                                "fa-IR" to "فارسی (ایران)",
+                                "en-US" to "English (US)",
+                                "ar-SA" to "العربية",
+                                "tr-TR" to "Türkçe",
+                                "de-DE" to "Deutsch",
+                                "fr-FR" to "Français"
+                            ),
+                            settings.voiceTypingLanguage
+                        ) { v -> viewModel.updateSettings { it.copy(voiceTypingLanguage = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.voiceAutoSpaceTitle, checked = settings.voiceTypingAutoSpace) { v ->
+                            viewModel.updateSettings { it.copy(voiceTypingAutoSpace = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.voiceOrbTitle, checked = settings.voiceOrbEnabled) { v ->
+                            viewModel.updateSettings { it.copy(voiceOrbEnabled = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.voiceRingStyleTitle,
+                            listOf(
+                                "RIBBON_RING" to "Ribbon Ring",
+                                "MONO_GLOBE" to "Mono Globe",
+                                "EMOTION_SPECTRUM" to "Emotion Spectrum",
+                                "SONAR_ORB" to "Sonar Orb"
+                            ),
+                            settings.voiceRingStyle
+                        ) { v -> viewModel.updateSettings { it.copy(voiceRingStyle = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.voiceBeamColorTitle,
+                            listOf(
+                                "COLORFUL" to "Colorful",
+                                "OCEAN" to "Ocean",
+                                "SUNSET" to "Sunset",
+                                "FOREST" to "Forest",
+                                "CANDY" to "Candy",
+                                "ICE" to "Ice",
+                                "GOLD" to "Gold",
+                                "MONO" to "Mono"
+                            ),
+                            settings.voiceBeamVariant
+                        ) { v -> viewModel.updateSettings { it.copy(voiceBeamVariant = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.voicePositionTitle, checked = settings.voicePositionEnabled) { v ->
+                            viewModel.updateSettings { it.copy(voicePositionEnabled = v) }
+                        }
                     }
-                    SettingSwitchRow(strings.voiceOrbTitle, "", settings.voiceOrbEnabled) { v ->
-                        viewModel.updateSettings { it.copy(voiceOrbEnabled = v) }
-                    }
-                    ChipSelectorRow(
-                        strings.voiceRingStyleTitle,
-                        listOf(
-                            "RIBBON_RING" to "Ribbon Ring",
-                            "MONO_GLOBE" to "Mono Globe",
-                            "EMOTION_SPECTRUM" to "Emotion Spectrum",
-                            "SONAR_ORB" to "Sonar Orb"
-                        ),
-                        settings.voiceRingStyle
-                    ) { v -> viewModel.updateSettings { it.copy(voiceRingStyle = v) } }
-                    ChipSelectorRow(
-                        strings.voiceBeamColorTitle,
-                        listOf(
-                            "COLORFUL" to "Colorful",
-                            "OCEAN" to "Ocean",
-                            "SUNSET" to "Sunset",
-                            "FOREST" to "Forest",
-                            "CANDY" to "Candy",
-                            "ICE" to "Ice",
-                            "GOLD" to "Gold",
-                            "MONO" to "Mono"
-                        ),
-                        settings.voiceBeamVariant
-                    ) { v -> viewModel.updateSettings { it.copy(voiceBeamVariant = v) } }
-                    SettingSwitchRow(strings.voicePositionTitle, "", settings.voicePositionEnabled) { v ->
-                        viewModel.updateSettings { it.copy(voicePositionEnabled = v) }
-                    }
 
-                    HorizontalDivider()
-
-                    SettingSwitchRow(strings.borderBeamTitle, "", settings.borderBeamEnabled) { v ->
-                        viewModel.updateSettings { it.copy(borderBeamEnabled = v) }
+                    BeuiSettingsSectionHeader(if (isEn) "Border Beam & Inner Glow" else "افکت‌های نوری و درخشش")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(title = strings.borderBeamTitle, checked = settings.borderBeamEnabled) { v ->
+                            viewModel.updateSettings { it.copy(borderBeamEnabled = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.borderBeamStyleTitle,
+                            listOf(
+                                "SWEEP" to if (isEn) "Sweep" else "چرخشی",
+                                "DUAL" to if (isEn) "Dual Beam" else "دوبل",
+                                "PULSE" to if (isEn) "Pulse" else "تپشی",
+                                "DASHED" to if (isEn) "Dashed" else "خط‌چین متحرک",
+                                "RAINBOW_FLOW" to if (isEn) "Flow" else "جریان پیوسته"
+                            ),
+                            settings.borderBeamStyle
+                        ) { v -> viewModel.updateSettings { it.copy(borderBeamStyle = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.borderBeamVariantTitle,
+                            listOf(
+                                "COLORFUL" to if (isEn) "Colorful" else "رنگارنگ",
+                                "OCEAN" to if (isEn) "Ocean" else "اقیانوسی",
+                                "SUNSET" to if (isEn) "Sunset" else "غروب",
+                                "MONO" to if (isEn) "Mono" else "تک‌رنگ"
+                            ),
+                            settings.borderBeamVariant
+                        ) { v -> viewModel.updateSettings { it.copy(borderBeamVariant = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.innerGlowTitle, checked = settings.innerGlowEnabled) { v ->
+                            viewModel.updateSettings { it.copy(innerGlowEnabled = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            strings.innerGlowStyleTitle,
+                            listOf(
+                                "AURORA" to if (isEn) "Aurora" else "شفق",
+                                "SHIMMER" to if (isEn) "Shimmer" else "درخشش مورب",
+                                "WAVE" to if (isEn) "Wave" else "موج مایع",
+                                "PARTICLES" to if (isEn) "Particles" else "ذرات نوری",
+                                "NONE" to if (isEn) "Off" else "خاموش"
+                            ),
+                            settings.innerGlowStyle
+                        ) { v -> viewModel.updateSettings { it.copy(innerGlowStyle = v) } }
                     }
-                    ChipSelectorRow(
-                        strings.borderBeamStyleTitle,
-                        listOf(
-                            "SWEEP" to if (settings.language == "en") "Sweep" else "چرخشی",
-                            "DUAL" to if (settings.language == "en") "Dual Beam" else "دوبل",
-                            "PULSE" to if (settings.language == "en") "Pulse" else "تپشی",
-                            "DASHED" to if (settings.language == "en") "Dashed" else "خط‌چین متحرک",
-                            "RAINBOW_FLOW" to if (settings.language == "en") "Flow" else "جریان پیوسته"
-                        ),
-                        settings.borderBeamStyle
-                    ) { v -> viewModel.updateSettings { it.copy(borderBeamStyle = v) } }
-                    ChipSelectorRow(
-                        strings.borderBeamVariantTitle,
-                        listOf(
-                            "COLORFUL" to if (settings.language == "en") "Colorful" else "رنگارنگ",
-                            "OCEAN" to if (settings.language == "en") "Ocean" else "اقیانوسی",
-                            "SUNSET" to if (settings.language == "en") "Sunset" else "غروب",
-                            "MONO" to if (settings.language == "en") "Mono" else "تک‌رنگ"
-                        ),
-                        settings.borderBeamVariant
-                    ) { v -> viewModel.updateSettings { it.copy(borderBeamVariant = v) } }
-
-                    HorizontalDivider()
-
-                    SettingSwitchRow(strings.innerGlowTitle, "", settings.innerGlowEnabled) { v ->
-                        viewModel.updateSettings { it.copy(innerGlowEnabled = v) }
-                    }
-                    ChipSelectorRow(
-                        strings.innerGlowStyleTitle,
-                        listOf(
-                            "AURORA" to if (settings.language == "en") "Aurora" else "شفق",
-                            "SHIMMER" to if (settings.language == "en") "Shimmer" else "درخشش مورب",
-                            "WAVE" to if (settings.language == "en") "Wave" else "موج مایع",
-                            "PARTICLES" to if (settings.language == "en") "Particles" else "ذرات نوری",
-                            "NONE" to if (settings.language == "en") "Off" else "خاموش"
-                        ),
-                        settings.innerGlowStyle
-                    ) { v -> viewModel.updateSettings { it.copy(innerGlowStyle = v) } }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.NOTIFICATIONS -> {
-                    val isEn = settings.language == "en"
                     val hasOverlayPerm = remember(settings.popupOnIncomingSms) {
                         NotificationHelper.canDrawOverlays(context)
                     }
-                    FigmaSettingsSectionTitle(if (isEn) "Notification Bar & Quick Reply" else "نوار اعلان و پاسخ سریع")
-                    FigmaSettingsCardGroup {
-                        SettingSwitchRow(strings.notifEnabledTitle, "", settings.notificationsEnabled) { v ->
+                    BeuiSettingsSectionHeader(if (isEn) "Notification Bar & Quick Reply" else "نوار اعلان و پاسخ سریع")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(title = strings.notifEnabledTitle, checked = settings.notificationsEnabled) { v ->
                             viewModel.updateSettings { it.copy(notificationsEnabled = v) }
                         }
-                        SettingSwitchRow(
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(
                             title = if (isEn) "Direct Reply in Notification" else "پاسخ مستقیم در نوار اعلان",
                             subtitle = if (isEn) "Type and send replies directly from the notification bar" else "تایپ و ارسال پاسخ پیامک بدون باز کردن برنامه از داخل نوار اعلان",
                             checked = settings.notificationDirectReplyEnabled
-                        ) { v ->
-                            viewModel.updateSettings { it.copy(notificationDirectReplyEnabled = v) }
-                        }
-                        SettingSwitchRow(strings.notifOtpTitle, "", settings.notificationShowOtpAction) { v ->
+                        ) { v -> viewModel.updateSettings { it.copy(notificationDirectReplyEnabled = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.notifOtpTitle, checked = settings.notificationShowOtpAction) { v ->
                             viewModel.updateSettings { it.copy(notificationShowOtpAction = v) }
                         }
-                        SettingSwitchRow(strings.notifHideBodyTitle, "", settings.notificationPrivacyHideBody) { v ->
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.notifHideBodyTitle, checked = settings.notificationPrivacyHideBody) { v ->
                             viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) }
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
-
-                    FigmaSettingsSectionTitle(if (isEn) "New Message Popup (Outside App)" else "پاپ‌آپ پیام جدید (خارج از برنامه)")
-                    FigmaSettingsCardGroup {
-                        SettingSwitchRow(
+                    BeuiSettingsSectionHeader(if (isEn) "New Message Popup (Outside App)" else "پاپ‌آپ پیام جدید (خارج از برنامه)")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
                             title = if (isEn) "Show Popup for New SMS" else "نمایش پاپ‌آپ برای پیامک‌های جدید",
                             subtitle = if (isEn) "Float a quick-reply popup when outside Amessages" else "نمایش پنجره شناور پاسخ سریع هنگام دریافت پیامک وقتی در برنامه نیستید",
                             checked = settings.popupOnIncomingSms
-                        ) { v ->
-                            viewModel.updateSettings { it.copy(popupOnIncomingSms = v) }
-                        }
-                        SettingSwitchRow(
+                        ) { v -> viewModel.updateSettings { it.copy(popupOnIncomingSms = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(
                             title = if (isEn) "Show Popup on Lock Screen" else "نمایش پاپ‌آپ روی صفحه قفل",
                             subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید حتی زمانی که صفحه گوشی قفل است",
                             checked = settings.popupShowOnLockScreen
-                        ) { v ->
-                            viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) }
-                        }
+                        ) { v -> viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) } }
                         if (settings.popupOnIncomingSms) {
-                            Spacer(Modifier.height(6.dp))
-                            OutlinedButton(
-                                onClick = { NotificationHelper.openOverlayPermissionSettings(context) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(
-                                    if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    if (hasOverlayPerm) {
-                                        if (isEn) "Display Over Apps: Granted" else "مجوز نمایش روی برنامه‌ها: فعال"
-                                    } else {
-                                        if (isEn) "Grant 'Display Over Other Apps' Permission" else "فعال‌سازی مجوز نمایش روی برنامه‌های دیگر"
-                                    }
-                                )
-                            }
+                            BeuiRowDivider(indented = false)
+                            BeuiNavRow(
+                                icon = if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
+                                title = if (hasOverlayPerm) {
+                                    if (isEn) "Display Over Apps: Granted" else "مجوز نمایش روی برنامه‌ها: فعال"
+                                } else {
+                                    if (isEn) "Grant Display Over Apps" else "فعال‌سازی مجوز نمایش روی برنامه‌ها"
+                                },
+                                onClick = { NotificationHelper.openOverlayPermissionSettings(context) }
+                            )
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
-
-                    FigmaSettingsSectionTitle(if (isEn) "Filter, Sound & Bubbles" else "فیلتر، صدا و حباب‌ها")
-                    FigmaSettingsCardGroup {
-                        ChipSelectorRow(
+                    BeuiSettingsSectionHeader(if (isEn) "Filter, Sound & Bubbles" else "فیلتر، صدا و حباب‌ها")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(
                             strings.notifFilterModeTitle,
                             listOf(
                                 "ALL" to if (isEn) "All" else "همه",
@@ -3112,13 +3328,16 @@ private fun CategorizedSettingsScreen(
                             ),
                             settings.notifFilterMode
                         ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
-                        SettingSwitchRow(strings.notifSoundTitle, "", settings.notificationSound) { v ->
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.notifSoundTitle, checked = settings.notificationSound) { v ->
                             viewModel.updateSettings { it.copy(notificationSound = v) }
                         }
-                        SettingSwitchRow(strings.notifVibrateTitle, "", settings.notificationVibrate) { v ->
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(title = strings.notifVibrateTitle, checked = settings.notificationVibrate) { v ->
                             viewModel.updateSettings { it.copy(notificationVibrate = v) }
                         }
-                        ChipSelectorRow(
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
                             strings.bubblesModeTitle,
                             listOf(
                                 "SELECTED" to if (isEn) "Selected Contacts" else "مخاطبین انتخابی",
@@ -3127,99 +3346,209 @@ private fun CategorizedSettingsScreen(
                             ),
                             settings.bubblesMode
                         ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiNavRow(
+                            icon = Icons.Default.Notifications,
+                            title = strings.openSystemNotifBtn,
+                            onClick = { NotificationHelper.openSystemNotificationSettings(context) }
+                        )
                     }
-
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = { NotificationHelper.openSystemNotificationSettings(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(strings.openSystemNotifBtn)
-                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.CALENDAR -> {
-                    ChipSelectorRow(
-                        strings.calendarTypeTitle,
-                        listOf(
-                            "JALALI" to if (settings.language == "en") "Solar (Jalali)" else "شمسی",
-                            "GREGORIAN" to if (settings.language == "en") "Gregorian" else "میلادی"
-                        ),
-                        settings.calendarType
-                    ) { v -> viewModel.updateSettings { it.copy(calendarType = v) } }
-                    ChipSelectorRow(
-                        "${strings.jalaliOffsetTitle} (${settings.jalaliDayOffset})",
-                        listOf(-2 to "-2", -1 to "-1", 0 to "0", 1 to "+1", 2 to "+2"),
-                        settings.jalaliDayOffset
-                    ) { off -> viewModel.updateSettings { it.copy(jalaliDayOffset = off) } }
+                    BeuiSettingsSectionHeader(if (isEn) "Calendar System" else "سیستم تقویم و تاریخ")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(
+                            strings.calendarTypeTitle,
+                            listOf(
+                                "JALALI" to if (isEn) "Solar (Jalali)" else "شمسی",
+                                "GREGORIAN" to if (isEn) "Gregorian" else "میلادی"
+                            ),
+                            settings.calendarType
+                        ) { v -> viewModel.updateSettings { it.copy(calendarType = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(
+                            "${strings.jalaliOffsetTitle} (${settings.jalaliDayOffset})",
+                            listOf(-2 to "-2", -1 to "-1", 0 to "0", 1 to "+1", 2 to "+2"),
+                            settings.jalaliDayOffset
+                        ) { off -> viewModel.updateSettings { it.copy(jalaliDayOffset = off) } }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.ANTISPAM -> {
-                    SettingSwitchRow(strings.smartFilterTitle, strings.smartFilterSub, settings.smartFilterEnabled) { v ->
-                        viewModel.updateSettings { it.copy(smartFilterEnabled = v) }
+                    BeuiSettingsSectionHeader(if (isEn) "Protection & Smart Filter" else "محافظت و فیلتر هوشمند")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.Shield,
+                            title = strings.smartFilterTitle,
+                            subtitle = strings.smartFilterSub,
+                            checked = settings.smartFilterEnabled
+                        ) { v -> viewModel.updateSettings { it.copy(smartFilterEnabled = v) } }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.Block,
+                            title = strings.adPrefixTitle,
+                            subtitle = strings.adPrefixSub,
+                            checked = settings.blockAdPrefixes
+                        ) { v -> viewModel.updateSettings { it.copy(blockAdPrefixes = v) } }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.Person,
+                            title = strings.protectContactsTitle,
+                            subtitle = strings.protectContactsSub,
+                            checked = settings.protectContacts
+                        ) { v -> viewModel.updateSettings { it.copy(protectContacts = v) } }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.Key,
+                            title = strings.protectOtpTitle,
+                            subtitle = strings.protectOtpSub,
+                            checked = settings.protectOtpAndBank
+                        ) { v -> viewModel.updateSettings { it.copy(protectOtpAndBank = v) } }
                     }
-                    SettingSwitchRow(strings.adPrefixTitle, strings.adPrefixSub, settings.blockAdPrefixes) { v ->
-                        viewModel.updateSettings { it.copy(blockAdPrefixes = v) }
-                    }
-                    SettingSwitchRow(strings.protectContactsTitle, strings.protectContactsSub, settings.protectContacts) { v ->
-                        viewModel.updateSettings { it.copy(protectContacts = v) }
-                    }
-                    SettingSwitchRow(strings.protectOtpTitle, strings.protectOtpSub, settings.protectOtpAndBank) { v ->
-                        viewModel.updateSettings { it.copy(protectOtpAndBank = v) }
-                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.GESTURES -> {
                     val swipeOptions = listOf(
-                        "ARCHIVE" to if (settings.language == "en") "Archive" else "آرشیو",
-                        "PIN" to if (settings.language == "en") "Pin" else "سنجاق",
-                        "BLOCK" to if (settings.language == "en") "Block" else "مسدودسازی",
-                        "MARK_READ" to if (settings.language == "en") "Mark Read" else "خوانده‌شده",
-                        "NONE" to if (settings.language == "en") "Off" else "خاموش"
+                        "ARCHIVE" to if (isEn) "Archive" else "آرشیو",
+                        "PIN" to if (isEn) "Pin" else "سنجاق",
+                        "BLOCK" to if (isEn) "Block" else "مسدودسازی",
+                        "MARK_READ" to if (isEn) "Mark Read" else "خوانده‌شده",
+                        "NONE" to if (isEn) "Off" else "خاموش"
                     )
-                    ChipSelectorRow(strings.swipeRightTitle, swipeOptions, settings.swipeRightAction) { v ->
-                        viewModel.updateSettings { it.copy(swipeRightAction = v) }
+                    BeuiSettingsSectionHeader(if (isEn) "Swipe Actions" else "ژست‌های کشیدن")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(strings.swipeRightTitle, swipeOptions, settings.swipeRightAction) { v ->
+                            viewModel.updateSettings { it.copy(swipeRightAction = v) }
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiChipRow(strings.swipeLeftTitle, swipeOptions, settings.swipeLeftAction) { v ->
+                            viewModel.updateSettings { it.copy(swipeLeftAction = v) }
+                        }
                     }
-                    ChipSelectorRow(strings.swipeLeftTitle, swipeOptions, settings.swipeLeftAction) { v ->
-                        viewModel.updateSettings { it.copy(swipeLeftAction = v) }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Inbox Interactions" else "تعاملات صندوق ورودی")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            title = strings.archiveTopPullTitle,
+                            subtitle = strings.archiveTopPullSub,
+                            checked = settings.archiveOnTopPull
+                        ) { v -> viewModel.updateSettings { it.copy(archiveOnTopPull = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(
+                            title = strings.safeLinkPreviewTitle,
+                            subtitle = strings.safeLinkPreviewSub,
+                            checked = settings.safeLinkPreviewEnabled
+                        ) { v -> viewModel.updateSettings { it.copy(safeLinkPreviewEnabled = v) } }
+                        BeuiRowDivider(indented = false)
+                        BeuiToggleRow(
+                            title = strings.inboxPrivacyTitle,
+                            subtitle = strings.inboxPrivacySub,
+                            checked = settings.inboxPrivacyBlurPreview
+                        ) { v -> viewModel.updateSettings { it.copy(inboxPrivacyBlurPreview = v) } }
                     }
-                    SettingSwitchRow(strings.archiveTopPullTitle, strings.archiveTopPullSub, settings.archiveOnTopPull) { v ->
-                        viewModel.updateSettings { it.copy(archiveOnTopPull = v) }
-                    }
-                    SettingSwitchRow(strings.safeLinkPreviewTitle, strings.safeLinkPreviewSub, settings.safeLinkPreviewEnabled) { v ->
-                        viewModel.updateSettings { it.copy(safeLinkPreviewEnabled = v) }
-                    }
-                    SettingSwitchRow(strings.inboxPrivacyTitle, strings.inboxPrivacySub, settings.inboxPrivacyBlurPreview) { v ->
-                        viewModel.updateSettings { it.copy(inboxPrivacyBlurPreview = v) }
-                    }
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.IDENTITY -> {
                     var customTitleInput by remember(settings.customAppTitle) { mutableStateOf(settings.customAppTitle) }
-                    OutlinedTextField(
-                        value = customTitleInput,
-                        onValueChange = {
-                            customTitleInput = it
-                            viewModel.updateSettings { s -> s.copy(customAppTitle = it) }
-                        },
-                        label = { Text(strings.customTitleLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(onClick = onRequestDefaultSms, modifier = Modifier.fillMaxWidth()) {
-                        Text(strings.setDefaultSmsBtn)
+                    BeuiSettingsSectionHeader(if (isEn) "App Identity" else "هویت برنامه")
+                    BeuiSettingsGroup {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            OutlinedTextField(
+                                value = customTitleInput,
+                                onValueChange = {
+                                    customTitleInput = it
+                                    viewModel.updateSettings { s -> s.copy(customAppTitle = it) }
+                                },
+                                label = { Text(strings.customTitleLabel) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        BeuiRowDivider(indented = false)
+                        BeuiNavRow(
+                            icon = Icons.Default.Sms,
+                            title = strings.setDefaultSmsBtn,
+                            valueText = if (isDefaultSms) (if (isEn) "Active" else "فعال") else (if (isEn) "Not set" else "تنظیم نشده"),
+                            onClick = onRequestDefaultSms
+                        )
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(strings.offlineSecurityBanner, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(14.dp))
+                    BeuiSettingsGroup {
+                        Text(
+                            text = strings.offlineSecurityBanner,
+                            color = BeuiSettingsTokens.secondaryInk(),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(14.dp)
+                        )
                     }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
+    }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            containerColor = BeuiSettingsTokens.cardBg(),
+            title = {
+                Text(
+                    strings.languageTitle,
+                    color = BeuiSettingsTokens.primaryInk(),
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("en" to "English", "fa" to "فارسی").forEach { (code, label) ->
+                        val selected = settings.language == code
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) BeuiSettingsTokens.activeBlue.copy(alpha = 0.16f)
+                                    else Color.Transparent
+                                )
+                                .clickable {
+                                    viewModel.updateSettings { it.copy(language = code) }
+                                    showLanguageDialog = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) BeuiSettingsTokens.activeBlue else BeuiSettingsTokens.primaryInk(),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 15.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = BeuiSettingsTokens.activeBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(if (isEn) "Done" else "بستن", color = BeuiSettingsTokens.activeBlue)
+                }
+            }
+        )
     }
 }
 
