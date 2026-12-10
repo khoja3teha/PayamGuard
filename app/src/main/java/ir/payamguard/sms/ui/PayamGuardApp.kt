@@ -464,22 +464,10 @@ fun PayamGuardApp(
                                                             modifier = Modifier.size(19.dp)
                                                         )
                                                     }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(38.dp)
-                                                            .clip(CircleShape)
-                                                            .background(chipBg)
-                                                            .border(0.9.dp, chipBorder, CircleShape)
-                                                            .clickable { showAiComingSoonDialog = true },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.AutoAwesome,
-                                                            contentDescription = "AI Assistant",
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(19.dp)
-                                                        )
-                                                    }
+                                                    EyeTrackerIcon(
+                                                        size = 38.dp,
+                                                        onClick = { showAiComingSoonDialog = true }
+                                                    )
                                                 }
                                             }
                                         }
