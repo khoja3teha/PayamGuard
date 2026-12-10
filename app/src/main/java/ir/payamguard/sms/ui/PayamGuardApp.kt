@@ -778,31 +778,11 @@ fun PayamGuardApp(
                                 subView = HomeSubView.STATS
                             },
                             UserMenuActionItem(
-                                icon = Icons.Default.Archive,
-                                label = strings.archiveFolderTitle,
-                                badge = "${archivedConversations.size}"
-                            ) {
-                                subView = HomeSubView.ARCHIVE
-                            },
-                            UserMenuActionItem(
-                                icon = Icons.Default.Shield,
-                                label = strings.tabQuarantine,
-                                badge = "${quarantined.size}"
-                            ) {
-                                subView = HomeSubView.QUARANTINE
-                            },
-                            UserMenuActionItem(
                                 icon = Icons.Default.Rule,
                                 label = strings.tabRules,
                                 badge = "${rules.size}"
                             ) {
                                 subView = HomeSubView.RULES
-                            },
-                            UserMenuActionItem(
-                                icon = Icons.Default.MarkEmailRead,
-                                label = strings.markAllReadAction
-                            ) {
-                                viewModel.markAllRead()
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.Settings,

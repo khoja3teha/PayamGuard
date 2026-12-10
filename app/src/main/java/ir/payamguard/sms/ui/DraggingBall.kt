@@ -103,7 +103,6 @@ fun DraggingBallFab(
     val haptic = LocalHapticFeedback.current
     val currentOnClick by rememberUpdatedState(onClick)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val accentColor = MaterialTheme.colorScheme.primary
 
     val g = (grip / 100f).coerceIn(0f, 1f)
     val stretchStrength = (stretch / 100f).coerceIn(0f, 1f)
@@ -167,11 +166,6 @@ fun DraggingBallFab(
                 stiffness = 500f
             ),
             label = "ball_pinch_y"
-        )
-        val activeRingAlpha by animateFloatAsState(
-            targetValue = if (isGrabbed) 0.72f else 0f,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
-            label = "ball_ring_alpha"
         )
 
         // Elastic velocity stretch & wobble recovery
@@ -318,16 +312,12 @@ fun DraggingBallFab(
                         size = Size(baseDia - 2.dp.toPx(), baseDia - 2.dp.toPx())
                     )
 
-                    // Crisp hairline glass rim (glows softly with primary accent when drag is unlocked)
+                    // Crisp hairline glass rim (stays clean without selection outline on grab)
                     drawOval(
-                        color = if (activeRingAlpha > 0.02f) {
-                            accentColor.copy(alpha = activeRingAlpha)
-                        } else {
-                            slabBorder
-                        },
+                        color = slabBorder,
                         topLeft = Offset(left, top),
                         size = ovalSize,
-                        style = Stroke(width = if (activeRingAlpha > 0.02f) 1.8.dp.toPx() else 1.dp.toPx())
+                        style = Stroke(width = 1.dp.toPx())
                     )
                 }
             }

@@ -35,10 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +70,7 @@ data class UserMenuActionItem(
 
 /**
  * Floating UserMenu popover anchored to the Profile icon in the top bar.
- * Modeled after the compact identity card + clean action rows + inline sliding Theme switch.
+ * Compact identity header + clean action rows + inline 2-state Light/Dark sliding switch.
  * Theme changes keep the menu open; navigation items close the menu immediately.
  */
 @Composable
@@ -143,30 +142,30 @@ fun UserMenuPanel(
                 .padding(top = 62.dp, start = 14.dp, end = 14.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = cardBg,
                 border = BorderStroke(0.8.dp, cardBorder),
                 shadowElevation = if (isDark) 18.dp else 12.dp,
                 modifier = Modifier
-                    .width(290.dp)
-                    .heightIn(max = 540.dp)
+                    .width(306.dp)
+                    .heightIn(max = 560.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    // Compact Identity Header with signature gradient orb + plan/offline pill
+                    // Compact Identity Header with signature gradient orb + offline pill
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(
                                     Brush.linearGradient(
@@ -181,15 +180,15 @@ fun UserMenuPanel(
                         )
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = title,
-                                    fontSize = 15.sp,
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = textPrimary,
                                     maxLines = 1,
@@ -198,14 +197,14 @@ fun UserMenuPanel(
                                 if (badgeLabel.isNotBlank()) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .clip(RoundedCornerShape(7.dp))
                                             .background(pillBg)
-                                            .border(0.6.dp, pillBorder, RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .border(0.6.dp, pillBorder, RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = badgeLabel,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = textSecondary
                                         )
@@ -214,7 +213,7 @@ fun UserMenuPanel(
                             }
                             Text(
                                 text = subtitle,
-                                fontSize = 12.5.sp,
+                                fontSize = 13.5.sp,
                                 color = textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -228,31 +227,31 @@ fun UserMenuPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp)
+                            .padding(vertical = 8.dp)
                     ) {
                         items.forEach { item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 6.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(11.dp))
                                     .clickable {
                                         onDismiss()
                                         item.onClick()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = null,
                                     tint = iconMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                                 Text(
                                     text = item.label,
-                                    fontSize = 14.sp,
+                                    fontSize = 15.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = textPrimary,
                                     maxLines = 1,
@@ -262,13 +261,13 @@ fun UserMenuPanel(
                                 if (!item.badge.isNullOrBlank() && item.badge != "0") {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .clip(RoundedCornerShape(7.dp))
                                             .background(pillBg)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = item.badge,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = textSecondary
                                         )
@@ -280,13 +279,9 @@ fun UserMenuPanel(
 
                     HorizontalDivider(thickness = 0.7.dp, color = dividerColor)
 
-                    // Inline Segmented Theme Switch (keeps menu open on change)
-                    val selectedIndex = when (themeMode) {
-                        "LIGHT" -> 0
-                        "DARK", "AMOLED" -> 1
-                        else -> 2
-                    }
-                    val segWidth = 34.dp
+                    // Inline 2-state Light / Dark Theme Switch (keeps menu open on change)
+                    val selectedIndex = if (themeMode == "LIGHT" || (!isDark && themeMode == "SYSTEM")) 0 else 1
+                    val segWidth = 42.dp
                     val segPad = 3.dp
                     val thumbOffset by animateDpAsState(
                         targetValue = segWidth * selectedIndex,
@@ -303,47 +298,45 @@ fun UserMenuPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .padding(horizontal = 18.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Contrast,
                             contentDescription = null,
                             tint = iconMuted,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(21.dp)
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(14.dp))
                         Text(
                             text = if (isEnglish) "Theme" else "تم",
-                            fontSize = 14.sp,
+                            fontSize = 15.5.sp,
                             color = textPrimary,
                             modifier = Modifier.weight(1f)
                         )
 
-                        // 3-segment sliding switch: Light / Dark / System
+                        // 2-segment sliding switch: Light / Dark
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(trackBg)
                                 .padding(segPad)
-                                .height(30.dp)
-                                .width(segWidth * 3)
+                                .height(34.dp)
+                                .width(segWidth * 2)
                         ) {
-                            // Sliding thumb (Modifier.offset is RTL-aware and matches Row order)
                             Box(
                                 modifier = Modifier
                                     .offset(x = thumbOffset)
                                     .width(segWidth)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(thumbBg)
-                                    .border(0.6.dp, thumbBorder, RoundedCornerShape(7.dp))
+                                    .border(0.6.dp, thumbBorder, RoundedCornerShape(8.dp))
                             )
                             Row(modifier = Modifier.fillMaxSize()) {
                                 val themeOptions = listOf(
                                     Triple("LIGHT", Icons.Default.LightMode, if (isEnglish) "Light" else "روشن"),
-                                    Triple("DARK", Icons.Default.DarkMode, if (isEnglish) "Dark" else "تاریک"),
-                                    Triple("SYSTEM", Icons.Default.DesktopWindows, if (isEnglish) "System" else "سیستم")
+                                    Triple("DARK", Icons.Default.DarkMode, if (isEnglish) "Dark" else "تاریک")
                                 )
                                 themeOptions.forEachIndexed { idx, (modeValue, iconVec, desc) ->
                                     val active = idx == selectedIndex
@@ -351,7 +344,7 @@ fun UserMenuPanel(
                                         modifier = Modifier
                                             .width(segWidth)
                                             .fillMaxHeight()
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null
@@ -362,7 +355,7 @@ fun UserMenuPanel(
                                             imageVector = iconVec,
                                             contentDescription = desc,
                                             tint = if (active) textPrimary else textSecondary,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
