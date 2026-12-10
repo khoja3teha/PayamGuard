@@ -763,77 +763,72 @@ fun PayamGuardApp(
                         )
                     }
 
-                    SlideOverMenuPanel(
+                    UserMenuPanel(
                         visible = showSlideMenu,
-                        title = strings.slidePanelTitle,
-                        description = strings.slidePanelDesc,
-                        fromRight = settings.language != "en",
+                        title = appTitle,
+                        subtitle = strings.slidePanelDesc,
+                        badgeLabel = if (settings.language == "en") "Offline" else "آفلاین",
                         items = listOf(
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.BarChart,
-                                iconTint = Color(0xFF34D399),
                                 label = strings.statsMenuTitle,
                                 badge = formatCompactNumber(smsStats.totalMessages)
                             ) {
                                 viewModel.refreshAll()
                                 subView = HomeSubView.STATS
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.Archive,
-                                iconTint = Color(0xFF38BDF8),
                                 label = strings.archiveFolderTitle,
                                 badge = "${archivedConversations.size}"
                             ) {
                                 subView = HomeSubView.ARCHIVE
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.Shield,
-                                iconTint = Color(0xFFFB7185),
                                 label = strings.tabQuarantine,
                                 badge = "${quarantined.size}"
                             ) {
                                 subView = HomeSubView.QUARANTINE
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.Rule,
-                                iconTint = Color(0xFFF59E0B),
                                 label = strings.tabRules,
                                 badge = "${rules.size}"
                             ) {
                                 subView = HomeSubView.RULES
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.MarkEmailRead,
-                                iconTint = Color(0xFF60A5FA),
                                 label = strings.markAllReadAction
                             ) {
                                 viewModel.markAllRead()
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.Settings,
-                                iconTint = Color(0xFFC084FC),
                                 label = strings.tabSettings
                             ) {
                                 settingsCat = SettingsCategory.HUB
                                 subView = HomeSubView.SETTINGS
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.AutoStories,
-                                iconTint = Color(0xFF38BDF8),
                                 label = strings.appGuideMenuTitle
                             ) {
                                 showAppTour = true
                             },
-                            SlideOverMenuItem(
+                            UserMenuActionItem(
                                 icon = Icons.Default.Info,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                label = strings.aboutTitle,
-                                badge = "V1.0.0"
+                                label = strings.aboutTitle
                             ) {
                                 subView = HomeSubView.ABOUT
                             }
                         ),
-                        footerButtonText = strings.slidePanelFooterBtn,
+                        themeMode = settings.themeMode,
+                        isEnglish = settings.language == "en",
+                        onThemeChange = { newMode ->
+                            viewModel.updateSettings { it.copy(themeMode = newMode) }
+                        },
                         onDismiss = { showSlideMenu = false }
                     )
 

@@ -32,10 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -52,9 +54,10 @@ import kotlin.math.roundToInt
    A ball you can drag and a ball you have to GRAB are the same
    interaction with one thing added: the object has to answer
    the hand before it moves.
-     press   it PINCHES, narrower and taller, the way a soft
-             thing does between two fingers
-     let go  it rounds back out on a spring
+     long-press  unlocks drag mode with haptic feedback and
+                 PINCHES the ball, narrower and taller, the way
+                 a soft thing does between two fingers
+     let go      rounds back out on a spring and locks in place
 
    Area is roughly kept — 0.16 out of the width against 0.08
    into the height — so it reads as squeezed rather than as
@@ -87,6 +90,8 @@ fun DraggingBallFab(
     size: Dp = 56.dp,
     /* how hard it is squeezed while held, 0..100 */
     grip: Int = 50,
+    /* long-press hold duration required to unlock dragging */
+    longPressDelayMs: Long = 360L,
     bottomClearance: Dp = 104.dp,
     topClearance: Dp = 96.dp,
     sideMargin: Dp = 18.dp,
@@ -95,8 +100,10 @@ fun DraggingBallFab(
     val context = LocalContext.current
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
+    val haptic = LocalHapticFeedback.current
     val currentOnClick by rememberUpdatedState(onClick)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val accentColor = MaterialTheme.colorScheme.primary
 
     val g = (grip / 100f).coerceIn(0f, 1f)
     val stretchStrength = (stretch / 100f).coerceIn(0f, 1f)
@@ -144,7 +151,7 @@ fun DraggingBallFab(
         var targetVelX by remember { mutableFloatStateOf(0f) }
         var targetVelY by remember { mutableFloatStateOf(0f) }
 
-        // Pinch-on-grab spring: narrower across the grip, taller along it (area preserved)
+        // Pinch-on-grab spring: activates only after long-press unlocks drag mode
         val pinchScaleX by animateFloatAsState(
             targetValue = if (isGrabbed) 1f - 0.16f * g else 1f,
             animationSpec = spring(
@@ -160,6 +167,11 @@ fun DraggingBallFab(
                 stiffness = 500f
             ),
             label = "ball_pinch_y"
+        )
+        val activeRingAlpha by animateFloatAsState(
+            targetValue = if (isGrabbed) 0.72f else 0f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+            label = "ball_ring_alpha"
         )
 
         // Elastic velocity stretch & wobble recovery
@@ -194,33 +206,46 @@ fun DraggingBallFab(
             modifier = Modifier
                 .absoluteOffset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
                 .size(size)
-                .pointerInput(minX, maxX, minY, maxY, maxW, maxH) {
+                .pointerInput(minX, maxX, minY, maxY, maxW, maxH, longPressDelayMs) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        isGrabbed = true
-                        var totalDist = 0f
-                        var isDragging = false
+                        var releasedEarly = false
+                        var movedBeforeUnlock = false
 
-                        try {
-                            drag(down.id) { change ->
-                                val delta = change.positionChange()
-                                totalDist += delta.getDistance()
-                                if (!isDragging && totalDist > touchSlop) {
-                                    isDragging = true
+                        // Wait for long-press before unlocking DraggingBall mode
+                        val earlyOutcome = withTimeoutOrNull(longPressDelayMs) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    releasedEarly = true
+                                    break
                                 }
-                                if (isDragging) {
+                                if ((change.position - down.position).getDistance() > touchSlop) {
+                                    movedBeforeUnlock = true
+                                    break
+                                }
+                            }
+                            true
+                        }
+
+                        if (earlyOutcome == null) {
+                            // Long-press reached -> unlock drag mode with haptic + pinch feedback
+                            isGrabbed = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            try {
+                                drag(down.id) { change ->
+                                    val delta = change.positionChange()
                                     change.consume()
                                     posX = (posX + delta.x).coerceIn(minX, maxX)
                                     posY = (posY + delta.y).coerceIn(minY, maxY)
                                     targetVelX = (targetVelX * 0.40f + delta.x * 0.60f).coerceIn(-36f, 36f)
                                     targetVelY = (targetVelY * 0.40f + delta.y * 0.60f).coerceIn(-36f, 36f)
                                 }
-                            }
-                        } finally {
-                            isGrabbed = false
-                            targetVelX = 0f
-                            targetVelY = 0f
-                            if (isDragging) {
+                            } finally {
+                                isGrabbed = false
+                                targetVelX = 0f
+                                targetVelY = 0f
                                 hasCustomPos = true
                                 savedFracX = (posX / maxW).coerceIn(0f, 1f)
                                 savedFracY = (posY / maxH).coerceIn(0f, 1f)
@@ -229,9 +254,10 @@ fun DraggingBallFab(
                                     .putFloat("frac_x", savedFracX)
                                     .putFloat("frac_y", savedFracY)
                                     .apply()
-                            } else {
-                                currentOnClick()
                             }
+                        } else if (releasedEarly && !movedBeforeUnlock) {
+                            // Short tap -> open New Message directly without moving
+                            currentOnClick()
                         }
                     }
                 },
@@ -292,12 +318,16 @@ fun DraggingBallFab(
                         size = Size(baseDia - 2.dp.toPx(), baseDia - 2.dp.toPx())
                     )
 
-                    // Crisp hairline glass rim
+                    // Crisp hairline glass rim (glows softly with primary accent when drag is unlocked)
                     drawOval(
-                        color = slabBorder,
+                        color = if (activeRingAlpha > 0.02f) {
+                            accentColor.copy(alpha = activeRingAlpha)
+                        } else {
+                            slabBorder
+                        },
                         topLeft = Offset(left, top),
                         size = ovalSize,
-                        style = Stroke(width = 1.dp.toPx())
+                        style = Stroke(width = if (activeRingAlpha > 0.02f) 1.8.dp.toPx() else 1.dp.toPx())
                     )
                 }
             }
