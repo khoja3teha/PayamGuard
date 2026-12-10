@@ -138,6 +138,7 @@ fun PayamGuardApp(
     val contactPrefs by viewModel.contactPrefs.collectAsState()
     val smsStats by viewModel.smsStats.collectAsState()
     val learnedTokens by viewModel.learnedTokens.collectAsState()
+    val starredMessages by viewModel.starredMessages.collectAsState()
 
     val strings = remember(settings.language) { stringsFor(settings.language) }
     val layoutDir = if (settings.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -300,51 +301,6 @@ fun PayamGuardApp(
                                         }
                                     )
                                 }
-                                searchActive -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        LiquidGlassSurface(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(26.dp),
-                                            tint = MaterialTheme.colorScheme.surfaceVariant,
-                                            tintAlpha = 0.52f,
-                                            highlightAlpha = 0.66f,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(onClick = {
-                                                    searchActive = false
-                                                    searchQuery = ""
-                                                }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.cancel, modifier = Modifier.size(iconSize))
-                                                }
-                                                LiquidGlassInput(
-                                                    value = searchQuery,
-                                                    onValueChange = { searchQuery = it },
-                                                    placeholder = strings.searchPlaceholder,
-                                                    leadingIcon = Icons.Default.Search,
-                                                    shape = CircleShape,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (searchQuery.isNotBlank()) {
-                                                    IconButton(onClick = {
-                                                        viewModel.addRule("BLOCK_KEYWORD", searchQuery)
-                                                        Toast.makeText(context, "${strings.blockKeyword}: $searchQuery", Toast.LENGTH_SHORT).show()
-                                                    }) {
-                                                        Icon(Icons.Default.Block, strings.blockKeyword, modifier = Modifier.size(iconSize))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                                 subView != HomeSubView.LIST -> {
                                     val titleText = when (subView) {
                                         HomeSubView.ARCHIVE -> strings.archiveFolderTitle
@@ -427,92 +383,38 @@ fun PayamGuardApp(
                                         unreadTotal > 0 -> if (isEn) "$unreadTotal unread" else "$unreadTotal خوانده‌نشده"
                                         else -> if (isEn) "All caught up" else "همه پیام‌ها خوانده شده"
                                     }
-                                    val chipBg = if (isDarkHdr) Color(0xFF161618) else Color(0xFFF3F4F6)
+                                    val chipBg = if (isDarkHdr) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)
                                     val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+                                    val headerSurfaceBg = if (isDarkHdr) Color(0xFF121216).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
+                                    val headerBottomCurve = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 18.dp)
-                                            .padding(top = 12.dp, bottom = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = headerBottomCurve,
+                                        color = headerSurfaceBg,
+                                        shadowElevation = if (isDarkHdr) 8.dp else 4.dp,
+                                        border = BorderStroke(
+                                            0.6.dp,
+                                            if (isDarkHdr) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.06f)
+                                        )
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .statusBarsPadding()
+                                                .padding(horizontal = 16.dp)
+                                                .padding(top = 12.dp, bottom = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = headerTitle,
-                                                    fontSize = 28.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onBackground,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = unreadSubtitle,
-                                                    fontSize = 13.sp,
-                                                    color = if (isDarkHdr) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                                    maxLines = 1
-                                                )
-                                            }
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
+                                                // آیکون پروفایل در ابتدای نوار (در فارسی سمت راست، در انگلیسی سمت چپ) هماهنگ با جهت باز شدن منوی کشویی
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(38.dp)
-                                                        .clip(CircleShape)
-                                                        .background(chipBg)
-                                                        .border(0.9.dp, chipBorder, CircleShape)
-                                                        .clickable { searchActive = true },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Search,
-                                                        contentDescription = strings.searchPlaceholder,
-                                                        tint = MaterialTheme.colorScheme.onBackground,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .clip(CircleShape)
-                                                        .background(chipBg)
-                                                        .border(0.9.dp, chipBorder, CircleShape)
-                                                        .clickable { showAiComingSoonDialog = true },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.AutoAwesome,
-                                                        contentDescription = "AI Assistant",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .clip(CircleShape)
-                                                        .background(chipBg)
-                                                        .border(0.9.dp, chipBorder, CircleShape)
-                                                        .clickable { showNewMessageDialog = true },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Edit,
-                                                        contentDescription = strings.newMessageTitle,
-                                                        tint = MaterialTheme.colorScheme.onBackground,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
+                                                        .size(40.dp)
                                                         .clip(CircleShape)
                                                         .background(chipBg)
                                                         .border(0.9.dp, chipBorder, CircleShape)
@@ -520,11 +422,80 @@ fun PayamGuardApp(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Menu,
-                                                        contentDescription = "Menu",
+                                                        imageVector = Icons.Default.Person,
+                                                        contentDescription = "Profile Menu",
                                                         tint = MaterialTheme.colorScheme.onBackground,
-                                                        modifier = Modifier.size(19.dp)
+                                                        modifier = Modifier.size(21.dp)
                                                     )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = headerTitle,
+                                                        fontSize = 25.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onBackground,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = unreadSubtitle,
+                                                        fontSize = 12.5.sp,
+                                                        color = if (isDarkHdr) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(chipBg)
+                                                            .border(0.9.dp, chipBorder, CircleShape)
+                                                            .clickable { searchActive = true },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Search,
+                                                            contentDescription = strings.searchPlaceholder,
+                                                            tint = MaterialTheme.colorScheme.onBackground,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(chipBg)
+                                                            .border(0.9.dp, chipBorder, CircleShape)
+                                                            .clickable { showAiComingSoonDialog = true },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.AutoAwesome,
+                                                            contentDescription = "AI Assistant",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(chipBg)
+                                                            .border(0.9.dp, chipBorder, CircleShape)
+                                                            .clickable { showNewMessageDialog = true },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Edit,
+                                                            contentDescription = strings.newMessageTitle,
+                                                            tint = MaterialTheme.colorScheme.onBackground,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -535,10 +506,18 @@ fun PayamGuardApp(
                         bottomBar = {},
                         floatingActionButton = {}
                     ) { padding ->
+                        val topContentPadding = if (subView == HomeSubView.LIST && !isSelectionMode) {
+                            (padding.calculateTopPadding() - 22.dp).coerceAtLeast(0.dp)
+                        } else {
+                            padding.calculateTopPadding()
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(padding)
+                                .padding(
+                                    top = topContentPadding,
+                                    bottom = padding.calculateBottomPadding()
+                                )
                         ) {
                             if (!isDefaultSms && subView == HomeSubView.LIST) {
                                 LiquidGlassSurface(
@@ -752,6 +731,32 @@ fun PayamGuardApp(
                                 viewModel.loadConversation(phone)
                             },
                             onDismiss = { showCommandPalette = false }
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = searchActive,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 14 },
+                        exit = fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 14 }
+                    ) {
+                        DedicatedSearchScreen(
+                            conversations = conversations,
+                            archivedConversations = archivedConversations,
+                            starredMessages = starredMessages,
+                            initialQuery = searchQuery,
+                            isEnglish = settings.language == "en",
+                            strings = strings,
+                            onClose = {
+                                searchActive = false
+                                searchQuery = ""
+                            },
+                            onOpenConversation = { conv ->
+                                searchActive = false
+                                searchQuery = ""
+                                activeAddress = conv.address
+                                activeDisplayName = conv.displayName
+                                viewModel.loadConversation(conv.address, conv.threadId)
+                            }
                         )
                     }
 
@@ -970,7 +975,7 @@ private fun ConversationListScreen(
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+            contentPadding = PaddingValues(top = if (!isArchiveFolder) 26.dp else 6.dp, bottom = 108.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull) {
@@ -1301,30 +1306,6 @@ private fun ConversationListScreen(
             }
         }
 
-        // دکمه برگشت به بالای لیست (فعال و با انیمیشن نرم)
-        AnimatedVisibility(
-            visible = isScrolledAway,
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp)
-        ) {
-            MetalCircleButton(
-                onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                size = 44.dp,
-                preset = MetalPreset.CHROMATIC,
-                strength = 1f,
-                innerShadow = true
-            ) {
-                Icon(
-                    Icons.Default.KeyboardArrowUp,
-                    strings.jumpToTop,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
     }
     }
 }
@@ -1478,7 +1459,16 @@ fun ConversationScreen(
         } else null
     }
 
-    val chatCanvasBg = if (isDarkTheme) Color(0xFF0B0B0D) else Color.White
+    val chatCanvasBg = if (isDarkTheme) Color.Black else Color.White
+    val reactionPrefs = remember { context.getSharedPreferences("payamguard_reactions", Context.MODE_PRIVATE) }
+    var heartedKeys by remember {
+        mutableStateOf(reactionPrefs.getStringSet("hearted_keys", emptySet())?.toSet() ?: emptySet())
+    }
+    fun toggleHeartReaction(key: String) {
+        val updated = if (heartedKeys.contains(key)) heartedKeys - key else heartedKeys + key
+        heartedKeys = updated
+        reactionPrefs.edit().putStringSet("hearted_keys", updated).apply()
+    }
     Scaffold(
         containerColor = chatCanvasBg,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -1670,7 +1660,7 @@ fun ConversationScreen(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
+            } else if (settings.chatBgMode != "NONE") {
                 ChatPatternBackground(
                     patternKey = settings.chatBgMode,
                     isDark = isDarkTheme,
@@ -1721,21 +1711,32 @@ fun ConversationScreen(
                         val msgKey = "${SpamFilterEngine.normalizePhone(address)}_${msg.id}_${msg.date}"
                         val isStarred = starred.any { it.messageKey == msgKey }
                         val isMsgSelected = multiSelectedMsgIds.contains(msg.id)
+                        val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        val isHearted = heartedKeys.contains(msgKey)
                         val r = settings.bubbleCornerDp.dp
                         val bubbleShape = if (isSent) {
-                            RoundedCornerShape(topStart = r, topEnd = r, bottomStart = r, bottomEnd = 5.dp)
+                            if (isRtlLayout) {
+                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = 5.dp, bottomEnd = r)
+                            } else {
+                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = r, bottomEnd = 5.dp)
+                            }
                         } else {
-                            RoundedCornerShape(topStart = r, topEnd = r, bottomStart = 5.dp, bottomEnd = r)
+                            if (isRtlLayout) {
+                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = r, bottomEnd = 5.dp)
+                            } else {
+                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = 5.dp, bottomEnd = r)
+                            }
                         }
 
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(bottom = if (isHearted) 10.dp else 0.dp)
                                 .background(
                                     if (isMsgSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                     else Color.Transparent
                                 ),
-                            contentAlignment = if (isSent) Alignment.CenterEnd else Alignment.CenterStart
+                            contentAlignment = if (isSent) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
                         ) {
                             val modernSentBg = if (settings.sentBubbleColor == "PEACH") {
                                 Color(0xFF0A84FF)
@@ -1749,13 +1750,13 @@ fun ConversationScreen(
                             } else {
                                 if (isDarkTheme) Color(0xFFF2F2F7) else Color(0xFF111111)
                             }
+                            Box(modifier = Modifier.widthIn(max = 310.dp)) {
                             Surface(
                                 color = finalBubbleBg,
                                 contentColor = finalBubbleTextColor,
                                 shape = bubbleShape,
                                 border = if (!isSent && isDarkTheme) BorderStroke(0.5.dp, Color.White.copy(alpha = 0.06f)) else null,
                                 modifier = Modifier
-                                    .widthIn(max = 310.dp)
                                     .combinedClickable(
                                         onClick = {
                                             if (multiSelectedMsgIds.isNotEmpty()) {
@@ -1763,6 +1764,7 @@ fun ConversationScreen(
                                                 else multiSelectedMsgIds.add(msg.id)
                                             }
                                         },
+                                        onDoubleClick = { toggleHeartReaction(msgKey) },
                                         onLongClick = { selectedMessageForMenu = msg }
                                     )
                             ) {
@@ -1841,6 +1843,37 @@ fun ConversationScreen(
                                     if (isStarred) {
                                         Spacer(Modifier.height(4.dp))
                                         Icon(Icons.Default.Star, null, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                                AnimatedVisibility(
+                                    visible = isHearted,
+                                    enter = scaleIn(tween(160)) + fadeIn(tween(140)),
+                                    exit = scaleOut(tween(140)) + fadeOut(tween(120)),
+                                    modifier = Modifier
+                                        .align(if (isSent) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+                                        .offset(x = if (isSent) (if (isRtlLayout) 6.dp else (-6).dp) else (if (isRtlLayout) (-6).dp else 6.dp), y = 10.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isDarkTheme) Color(0xFF141416) else Color.White,
+                                        border = BorderStroke(
+                                            1.5.dp,
+                                            if (isDarkTheme) Color.Black else Color(0xFFE5E7EB)
+                                        ),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clickable { toggleHeartReaction(msgKey) }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Favorite,
+                                                contentDescription = "Heart Reaction",
+                                                tint = Color(0xFFFF4D6D),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2249,33 +2282,38 @@ fun ConversationScreen(
                 }
             }
 
-            // دکمه پرش به آخرین پیام (فعال و با انیمیشن)
+            // دکمه مینیمال و نیمه‌شفاف پرش به آخرین پیام
             AnimatedVisibility(
                 visible = showJumpToLatest,
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut(),
+                enter = fadeIn(tween(180)) + scaleIn(tween(180)),
+                exit = fadeOut(tween(150)) + scaleOut(tween(150)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 78.dp)
             ) {
-                MetalCircleButton(
+                Surface(
                     onClick = {
                         if (displayedMessages.isNotEmpty()) {
                             scope.launch { listState.animateScrollToItem(displayedMessages.lastIndex) }
                         }
                     },
-                    size = 44.dp,
-                    preset = MetalPreset.CHROMATIC,
-                    strength = 1f,
-                    innerShadow = true,
-                    isDark = isDarkTheme
+                    shape = CircleShape,
+                    color = if (isDarkTheme) Color(0xFF1C1C1E).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        0.7.dp,
+                        if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+                    ),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        strings.jumpToLatest,
-                        tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = strings.jumpToLatest,
+                            tint = if (isDarkTheme) Color.White.copy(alpha = 0.78f) else Color(0xFF111827).copy(alpha = 0.72f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -3762,6 +3800,327 @@ private fun FontDropdownSettingRow(
                             expanded = false
                         }
                     )
+                }
+            }
+        }
+    }
+}
+
+
+private enum class SearchFilterCategory {
+    UNREAD, KNOWN, UNKNOWN, STARRED, IMAGES, VIDEOS, PLACES, LINKS
+}
+
+private data class SearchCategoryCardSpec(
+    val category: SearchFilterCategory,
+    val labelEn: String,
+    val labelFa: String,
+    val icon: ImageVector
+)
+
+@Composable
+private fun DedicatedSearchScreen(
+    conversations: List<ConversationSummary>,
+    archivedConversations: List<ConversationSummary>,
+    starredMessages: List<ir.payamguard.sms.data.StarredMessageEntity>,
+    initialQuery: String,
+    isEnglish: Boolean,
+    strings: AppStrings,
+    onClose: () -> Unit,
+    onOpenConversation: (ConversationSummary) -> Unit
+) {
+    BackHandler(enabled = true) { onClose() }
+
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val screenBg = if (isDark) Color(0xFF12100E) else Color(0xFFF6F6F8)
+    val pillBg = if (isDark) Color(0xFF1E1A16) else Color.White
+    val cardBg = if (isDark) Color(0xFF1B1714) else Color.White
+    val cardSelectedBg = if (isDark) Color(0xFF2B221B) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val iconAccent = if (isDark) Color(0xFFF2B880) else MaterialTheme.colorScheme.primary
+    val textPrimary = if (isDark) Color(0xFFF4EFEA) else Color(0xFF111827)
+    val textSecondary = if (isDark) Color(0xFFA89F96) else Color(0xFF6B7280)
+
+    var query by remember { mutableStateOf(initialQuery) }
+    var selectedCategory by remember { mutableStateOf<SearchFilterCategory?>(null) }
+
+    val allConversations = remember(conversations, archivedConversations) {
+        (conversations + archivedConversations).distinctBy { it.address }.sortedByDescending { it.lastDate }
+    }
+    val starredAddresses = remember(starredMessages) {
+        starredMessages.map { it.messageKey.substringBefore("_") }.toSet()
+    }
+
+    val categories = remember {
+        listOf(
+            SearchCategoryCardSpec(SearchFilterCategory.UNREAD, "Unread", "خوانده‌نشده", Icons.Default.MarkChatUnread),
+            SearchCategoryCardSpec(SearchFilterCategory.KNOWN, "Known", "مخاطبین", Icons.Default.AccountCircle),
+            SearchCategoryCardSpec(SearchFilterCategory.UNKNOWN, "Unknown", "ناشناس", Icons.Default.PersonOff),
+            SearchCategoryCardSpec(SearchFilterCategory.STARRED, "Starred", "ستاره‌دار", Icons.Default.StarOutline),
+            SearchCategoryCardSpec(SearchFilterCategory.IMAGES, "Images", "تصاویر", Icons.Default.Image),
+            SearchCategoryCardSpec(SearchFilterCategory.VIDEOS, "Videos", "ویدیوها", Icons.Default.Movie),
+            SearchCategoryCardSpec(SearchFilterCategory.PLACES, "Places", "مکان‌ها", Icons.Default.LocationOn),
+            SearchCategoryCardSpec(SearchFilterCategory.LINKS, "Links", "لینک‌ها", Icons.Default.Link)
+        )
+    }
+
+    fun isKnownContact(conv: ConversationSummary): Boolean {
+        val name = conv.displayName.trim()
+        if (name.isBlank() || name == conv.address.trim()) return false
+        return name.any { it.isLetter() }
+    }
+
+    val filteredResults = remember(allConversations, query, selectedCategory, starredAddresses) {
+        val q = query.trim().lowercase()
+        allConversations.filter { conv ->
+            val bodyLower = conv.lastBody.lowercase()
+            val matchesCat = when (selectedCategory) {
+                null -> true
+                SearchFilterCategory.UNREAD -> conv.unreadCount > 0
+                SearchFilterCategory.KNOWN -> isKnownContact(conv)
+                SearchFilterCategory.UNKNOWN -> !isKnownContact(conv)
+                SearchFilterCategory.STARRED -> starredAddresses.contains(SpamFilterEngine.normalizePhone(conv.address))
+                SearchFilterCategory.IMAGES -> bodyLower.contains("image") || bodyLower.contains("photo") || bodyLower.contains("jpg") || bodyLower.contains("png") || bodyLower.contains("عکس") || bodyLower.contains("تصویر")
+                SearchFilterCategory.VIDEOS -> bodyLower.contains("video") || bodyLower.contains("mp4") || bodyLower.contains("ویدیو") || bodyLower.contains("فیلم") || bodyLower.contains("کلیپ")
+                SearchFilterCategory.PLACES -> bodyLower.contains("maps.google") || bodyLower.contains("goo.gl/maps") || bodyLower.contains("neshan") || bodyLower.contains("balad") || bodyLower.contains("location") || bodyLower.contains("آدرس") || bodyLower.contains("لوکیشن") || bodyLower.contains("مکان")
+                SearchFilterCategory.LINKS -> LinkParser.extractFirstLink(conv.lastBody) != null || bodyLower.contains("http") || bodyLower.contains("www.") || bodyLower.contains(".ir") || bodyLower.contains(".com")
+            }
+            val matchesQuery = if (q.isBlank()) true else {
+                conv.displayName.lowercase().contains(q) ||
+                    conv.address.lowercase().contains(q) ||
+                    bodyLower.contains(q)
+            }
+            matchesCat && matchesQuery
+        }
+    }
+
+    val showResults = query.isNotBlank() || selectedCategory != null
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = screenBg
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            // نوار جستجوی کپسولی بالا با دکمه بازگشت
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = pillBg,
+                border = if (!isDark) BorderStroke(0.8.dp, Color.Black.copy(alpha = 0.08f)) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.cancel,
+                            tint = textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = if (isEnglish) "Search messages" else "جستجوی پیام‌ها",
+                                color = textSecondary,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = textPrimary,
+                                fontSize = 16.sp
+                            ),
+                            cursorBrush = SolidColor(iconAccent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.cancel,
+                                tint = textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // شبکه ۲ ستونه ۸ کارت فیلتر هوشمند (مطابق طرح Google Messages Search)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                categories.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { spec ->
+                            val isSelected = selectedCategory == spec.category
+                            Surface(
+                                onClick = {
+                                    selectedCategory = if (isSelected) null else spec.category
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (isSelected) cardSelectedBg else cardBg,
+                                border = if (isSelected) {
+                                    BorderStroke(1.2.dp, iconAccent.copy(alpha = 0.75f))
+                                } else if (!isDark) {
+                                    BorderStroke(0.7.dp, Color.Black.copy(alpha = 0.06f))
+                                } else null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = spec.icon,
+                                        contentDescription = null,
+                                        tint = iconAccent,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        text = if (isEnglish) spec.labelEn else spec.labelFa,
+                                        color = textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showResults) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = if (isEnglish) {
+                        "${filteredResults.size} result(s)"
+                    } else {
+                        "${filteredResults.size} نتیجه"
+                    },
+                    color = textSecondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+
+                if (filteredResults.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isEnglish) "No matching messages" else "پیامی با این مشخصات یافت نشد",
+                            color = textSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
+                    ) {
+                        items(filteredResults, key = { it.address }) { conv ->
+                            Surface(
+                                onClick = { onOpenConversation(conv) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = cardBg,
+                                border = if (!isDark) BorderStroke(0.6.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    ContactAvatarCircle(
+                                        displayName = conv.displayName,
+                                        avatarBitmap = null,
+                                        size = 42.dp
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = conv.displayName,
+                                                color = textPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (conv.unreadCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(iconAccent)
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${conv.unreadCount}",
+                                                        color = if (isDark) Color(0xFF1A1410) else Color.White,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = conv.lastBody,
+                                            color = textSecondary,
+                                            fontSize = 13.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

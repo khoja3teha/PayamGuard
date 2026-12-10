@@ -25,7 +25,7 @@ data class AppSettings(
     val calendarType: String = "JALALI",
     val jalaliDayOffset: Int = 0,
     // پس‌زمینه پترن‌دار / عکس و رنگ بالن گفتگو
-    val chatBgMode: String = "GEOMETRIC",
+    val chatBgMode: String = "NONE",
     val customChatBgUri: String = "",
     val sentBubbleColor: String = "PEACH",
     val receivedBubbleColor: String = "DARK_SURFACE",
@@ -90,7 +90,7 @@ class SettingsPrefs(context: Context) {
         unreadBadgeColor = prefs.getString("unread_badge_color", "PRIMARY") ?: "PRIMARY",
         calendarType = prefs.getString("calendar_type", "JALALI") ?: "JALALI",
         jalaliDayOffset = prefs.getInt("jalali_offset", 0),
-        chatBgMode = prefs.getString("chat_bg_mode", "GEOMETRIC") ?: "GEOMETRIC",
+        chatBgMode = prefs.getString("chat_bg_mode_v2", "NONE") ?: "NONE",
         customChatBgUri = prefs.getString("custom_chat_bg_uri", "") ?: "",
         sentBubbleColor = prefs.getString("sent_bubble_color", "PEACH") ?: "PEACH",
         receivedBubbleColor = prefs.getString("received_bubble_color", "DARK_SURFACE") ?: "DARK_SURFACE",
@@ -149,7 +149,7 @@ class SettingsPrefs(context: Context) {
             .putString("unread_badge_color", s.unreadBadgeColor)
             .putString("calendar_type", s.calendarType)
             .putInt("jalali_offset", s.jalaliDayOffset)
-            .putString("chat_bg_mode", s.chatBgMode)
+            .putString("chat_bg_mode_v2", s.chatBgMode)
             .putString("custom_chat_bg_uri", s.customChatBgUri)
             .putString("sent_bubble_color", s.sentBubbleColor)
             .putString("received_bubble_color", s.receivedBubbleColor)
