@@ -98,6 +98,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import ir.payamguard.sms.data.BankCardStore
 import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.data.FilterRuleEntity
 import ir.payamguard.sms.data.QuarantinedMessageEntity
@@ -116,7 +117,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class HomeSubView {
-    LIST, ARCHIVE, QUARANTINE, RULES, STATS, SETTINGS, ABOUT
+    LIST, ARCHIVE, QUARANTINE, RULES, STATS, CARDS, SETTINGS, ABOUT
 }
 
 private enum class SettingsCategory {
@@ -145,6 +146,8 @@ fun PayamGuardApp(
     val rules by viewModel.rules.collectAsState()
     val contactPrefs by viewModel.contactPrefs.collectAsState()
     val smsStats by viewModel.smsStats.collectAsState()
+    val appCtx = LocalContext.current
+    var savedCardsCount by remember { mutableIntStateOf(BankCardStore.loadCards(appCtx).size) }
     val learnedTokens by viewModel.learnedTokens.collectAsState()
     val starredMessages by viewModel.starredMessages.collectAsState()
 
@@ -213,6 +216,11 @@ fun PayamGuardApp(
                             activeAddress = null
                             viewModel.clearActiveConversation()
                             viewModel.refreshAll()
+                        },
+                        onOpenCardsManager = {
+                            activeAddress = null
+                            viewModel.clearActiveConversation()
+                            subView = HomeSubView.CARDS
                         },
                         onOpenContactForForward = { targetAddr, targetName, text ->
                             draftForwardText = text
@@ -315,6 +323,7 @@ fun PayamGuardApp(
                                         HomeSubView.QUARANTINE -> strings.tabQuarantine
                                         HomeSubView.RULES -> strings.tabRules
                                         HomeSubView.STATS -> strings.statsScreenTitle
+                                        HomeSubView.CARDS -> if (settings.language == "en") "My Cards" else "کارت‌های بانکی"
                                         HomeSubView.ABOUT -> strings.aboutTitle
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
@@ -329,7 +338,7 @@ fun PayamGuardApp(
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS) {
+                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS || subView == HomeSubView.CARDS) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -602,6 +611,10 @@ fun PayamGuardApp(
                                         strings = strings,
                                         onRefresh = { viewModel.refreshAll() }
                                     )
+                                    HomeSubView.CARDS -> BankCardsManagementScreen(
+                                        isEnglish = settings.language == "en",
+                                        onCardsChanged = { savedCardsCount = it }
+                                    )
                                     HomeSubView.ABOUT -> AboutAppScreen(strings = strings)
                                 }
                             }
@@ -777,6 +790,14 @@ fun PayamGuardApp(
                         subtitle = strings.slidePanelDesc,
                         badgeLabel = if (settings.language == "en") "Offline" else "آفلاین",
                         items = listOf(
+                            UserMenuActionItem(
+                                icon = Icons.Default.CreditCard,
+                                label = if (settings.language == "en") "My Cards" else "کارت‌های بانکی",
+                                badge = if (savedCardsCount > 0) "$savedCardsCount" else null
+                            ) {
+                                savedCardsCount = BankCardStore.loadCards(appCtx).size
+                                subView = HomeSubView.CARDS
+                            },
                             UserMenuActionItem(
                                 icon = Icons.Default.BarChart,
                                 label = strings.statsMenuTitle,
@@ -1421,6 +1442,7 @@ fun ConversationScreen(
     viewModel: PayamGuardViewModel,
     strings: AppStrings,
     onBack: () -> Unit,
+    onOpenCardsManager: () -> Unit = {},
     onOpenContactForForward: (String, String, String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -1438,6 +1460,7 @@ fun ConversationScreen(
     var showContactSheet by remember { mutableStateOf(false) }
     var showGroupMembersDialog by remember { mutableStateOf(false) }
     var showChatThemeDialog by remember { mutableStateOf(false) }
+    var showCardPickerDialog by remember { mutableStateOf(false) }
     var chatSearchQuery by remember { mutableStateOf("") }
     var showChatSearchBar by remember { mutableStateOf(false) }
 
@@ -2189,6 +2212,20 @@ fun ConversationScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
+                                IconButton(
+                                    onClick = {
+                                        showEmojiPicker = false
+                                        showCardPickerDialog = true
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CreditCard,
+                                        contentDescription = if (settings.language == "en") "Insert Bank Card" else "ارسال کارت بانکی",
+                                        tint = if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -2620,6 +2657,19 @@ fun ConversationScreen(
                 }) { Text(strings.save) }
             },
             dismissButton = { TextButton(onClick = { showGroupMembersDialog = false }) { Text(strings.cancel) } }
+        )
+    }
+
+    if (showCardPickerDialog) {
+        ChatCardPickerDialog(
+            isEnglish = settings.language == "en",
+            onDismiss = { showCardPickerDialog = false },
+            onOpenCardsManager = onOpenCardsManager,
+            onExtractToMessage = { extracted ->
+                val cur = inputField.text
+                val merged = if (cur.isBlank()) extracted else "$cur\n$extracted"
+                inputField = TextFieldValue(merged, TextRange(merged.length))
+            }
         )
     }
 
