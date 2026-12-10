@@ -520,7 +520,8 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch(Dispatchers.IO) {
             _isAgentThinking.value = true
-            delay(180)
+            val naturalThinkingMs = (1150L + (trimmed.length * 18L)).coerceIn(1150L, 2600L)
+            delay(naturalThinkingMs)
             val contacts = DeviceContactsHelper.loadAllContacts(context)
             val convMap = (_conversations.value + _archivedConversations.value)
                 .associateBy { SpamFilterEngine.normalizePhone(it.address) }

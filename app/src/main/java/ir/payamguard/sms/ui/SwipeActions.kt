@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +45,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -208,6 +212,7 @@ fun MailSwipeActionsRow(
             val count = latestLeading.size
             val sharePx = revealedPx / count
 
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier
                     .align(AbsoluteAlignment.CenterLeft)
@@ -262,6 +267,7 @@ fun MailSwipeActionsRow(
                     }
                 }
             }
+            }
         }
 
         // Trailing actions (physical Right edge, revealed when swiping left: currentX < 0)
@@ -271,6 +277,7 @@ fun MailSwipeActionsRow(
             val count = latestTrailing.size
             val sharePx = revealedPx / count
 
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier
                     .align(AbsoluteAlignment.CenterRight)
@@ -325,6 +332,7 @@ fun MailSwipeActionsRow(
                     }
                 }
             }
+            }
         }
 
         // Foreground Row Content (moves with physical absoluteOffset — 100% RTL-safe)
@@ -336,19 +344,39 @@ fun MailSwipeActionsRow(
                 .background(rowBg)
                 .then(
                     if (!enabled) Modifier else Modifier.pointerInput(rowKey, fullSwipe) {
+                        val slop = viewConfiguration.touchSlop.coerceAtLeast(24f)
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            var isDragging = false
+                            var lockedAxis = 0 // 0 = undecided, 1 = horizontal swipe, 2 = vertical scroll
+                            var totalDx = 0f
+                            var totalDy = 0f
                             var lastDeltaX = 0f
 
-                            horizontalDrag(down.id) { change ->
-                                val dx = change.positionChange().x
-                                if (!isDragging && abs(dx) > 1f) {
-                                    isDragging = true
-                                    latestOnOpenRowChange(rowKey)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+
+                                val delta = change.positionChange()
+                                if (lockedAxis == 0) {
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    val dist = hypot(totalDx.toDouble(), totalDy.toDouble()).toFloat()
+                                    if (dist < slop) continue
+
+                                    // Require a clearly intentional horizontal swipe so LazyColumn vertical scroll is never stolen
+                                    if (abs(totalDx) > abs(totalDy) * 1.45f) {
+                                        lockedAxis = 1
+                                        latestOnOpenRowChange(rowKey)
+                                    } else {
+                                        lockedAxis = 2
+                                        break
+                                    }
                                 }
-                                if (isDragging) {
+
+                                if (lockedAxis == 1) {
                                     change.consume()
+                                    val dx = delta.x
                                     lastDeltaX = dx
                                     val nextRaw = offsetX.value + dx
                                     val nextVal = constrain(nextRaw)
@@ -372,6 +400,7 @@ fun MailSwipeActionsRow(
                                 }
                             }
 
+                            val isDragging = lockedAxis == 1
                             if (isDragging) {
                                 val finalX = offsetX.value
                                 val dir = if (finalX > 0f) 1 else if (finalX < 0f) -1 else 0

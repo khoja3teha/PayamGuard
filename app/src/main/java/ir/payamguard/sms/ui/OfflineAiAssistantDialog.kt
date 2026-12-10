@@ -209,6 +209,26 @@ fun OfflineAiAssistantDialog(
         messages.filter { it.isUser }.map { it.text.trim() }.filter { it.isNotBlank() }.distinct().reversed()
     }
     val hasUserConversation = userHistoryPrompts.isNotEmpty()
+    val activeOrbState = remember(userHistoryPrompts, isThinking) {
+        val last = userHistoryPrompts.firstOrNull()?.lowercase().orEmpty()
+        when {
+            !isThinking -> ThinkingOrbState.BREATHING
+            last.contains("بانک") || last.contains("واریز") || last.contains("برداشت") || last.contains("آمار") || last.contains("گزارش") -> ThinkingOrbState.SOLVING
+            last.contains("رمز") || last.contains("پویا") || last.contains("جستجو") || last.contains("پیدا") || last.contains("خوانده") -> ThinkingOrbState.SEARCHING
+            last.contains("پاسخ") || last.contains("بنویس") || last.contains("متن") || last.contains("پیام") -> ThinkingOrbState.COMPOSING
+            last.contains("پاک") || last.contains("حذف") || last.contains("تنظیم") || last.contains("تم") -> ThinkingOrbState.WORKING
+            else -> ThinkingOrbState.WEAVING
+        }
+    }
+    val thinkingStatusLabel = remember(activeOrbState, isEnglish) {
+        when (activeOrbState) {
+            ThinkingOrbState.SEARCHING -> if (isEnglish) "Searching messages..." else "در حال جستجو در پیام‌ها..."
+            ThinkingOrbState.SOLVING -> if (isEnglish) "Analyzing..." else "در حال تحلیل و محاسبه..."
+            ThinkingOrbState.COMPOSING -> if (isEnglish) "Composing..." else "در حال نگارش پاسخ..."
+            ThinkingOrbState.WORKING -> if (isEnglish) "Working..." else "در حال انجام درخواست..."
+            else -> if (isEnglish) "Thinking..." else "در حال فکر کردن..."
+        }
+    }
 
     LaunchedEffect(messages.size, isThinking) {
         if (messages.isNotEmpty()) {
@@ -418,7 +438,7 @@ fun OfflineAiAssistantDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HaloGlowingOrb(size = 34.dp, animated = false)
+                ThinkingOrb(state = ThinkingOrbState.BREATHING, size = 34.dp, dark = isDark, paused = false)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Amessages AI",
@@ -521,13 +541,12 @@ fun OfflineAiAssistantDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (isThinking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .padding(end = 4.dp)
-                                        .size(17.dp),
-                                    strokeWidth = 2.dp,
-                                    color = textPrimary,
-                                    trackColor = textPrimary.copy(alpha = 0.14f)
+                                ThinkingOrb(
+                                    state = activeOrbState,
+                                    size = 20.dp,
+                                    speed = 1.15f,
+                                    dark = isDark,
+                                    modifier = Modifier.padding(end = 4.dp)
                                 )
                             }
                             Box(
@@ -576,7 +595,7 @@ fun OfflineAiAssistantDialog(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Spacer(Modifier.height(12.dp))
-                            HaloGlowingOrb(size = 164.dp, animated = true)
+                            ThinkingOrb(state = ThinkingOrbState.BREATHING, size = 152.dp, speed = 0.85f, dark = isDark)
                             Spacer(Modifier.height(26.dp))
                             Text(
                                 text = if (isEnglish) "Ask anything." else "هر چیزی بپرس.",
@@ -705,10 +724,22 @@ fun OfflineAiAssistantDialog(
 
                             if (isThinking) {
                                 item(key = "thinking_indicator") {
-                                    HaloThinkingText(
-                                        label = if (isEnglish) "Thinking" else "در حال پردازش...",
-                                        color = textSecondary
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    ) {
+                                        ThinkingOrb(
+                                            state = activeOrbState,
+                                            size = 24.dp,
+                                            speed = 1.15f,
+                                            dark = isDark
+                                        )
+                                        HaloThinkingText(
+                                            label = thinkingStatusLabel,
+                                            color = textSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
