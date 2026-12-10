@@ -77,6 +77,122 @@ object DeviceSmsHelper {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
             PackageManager.PERMISSION_GRANTED
 
+
+    /**
+     * Single-pass, ultra-fast conversation loader: queries Telephony.Sms ONCE,
+     * splits into (inbox, archived), and uses in-memory cached contact info
+     * with ZERO blocking per-thread ContentResolver IPC calls.
+     */
+    fun loadConversationsSplit(
+        context: Context,
+        blockedSenders: Set<String>,
+        contactPrefs: Map<String, ContactPreferenceEntity>
+    ): Pair<List<ConversationSummary>, List<ConversationSummary>> {
+        if (!hasReadSmsPermission(context)) return emptyList<ConversationSummary>() to emptyList()
+        val latestMap = linkedMapOf<String, SmsItem>()
+        val unreadCounts = hashMapOf<String, Int>()
+
+        try {
+            val projection = arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.THREAD_ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE,
+                Telephony.Sms.READ
+            )
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                val idIdx = c.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val threadIdx = c.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
+                val addrIdx = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+                val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+
+                var count = 0
+                while (c.moveToNext() && count < 3000) {
+                    val addr = c.getString(addrIdx) ?: "ناشناس"
+                    val norm = SpamFilterEngine.normalizePhone(addr)
+                    if (blockedSenders.any { norm.equals(it, true) || norm.startsWith(it, true) }) {
+                        continue
+                    }
+                    val type = c.getInt(typeIdx)
+                    val read = c.getInt(readIdx) == 1
+                    if (!read && type == Telephony.Sms.MESSAGE_TYPE_INBOX) {
+                        unreadCounts[norm] = (unreadCounts[norm] ?: 0) + 1
+                    }
+                    if (!latestMap.containsKey(norm)) {
+                        latestMap[norm] = SmsItem(
+                            id = c.getLong(idIdx),
+                            threadId = c.getLong(threadIdx),
+                            address = addr,
+                            body = c.getString(bodyIdx) ?: "",
+                            date = c.getLong(dateIdx),
+                            type = type,
+                            read = read
+                        )
+                    }
+                    count++
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val inbox = mutableListOf<ConversationSummary>()
+        val archived = mutableListOf<ConversationSummary>()
+        for ((norm, latest) in latestMap) {
+            val pref = contactPrefs[norm]
+            val isArch = pref?.isArchived == true
+            val cachedName = DeviceContactsHelper.getCachedName(norm) ?: latest.address
+            val cachedPhoto = DeviceContactsHelper.getCachedPhoto(norm)
+            val summary = ConversationSummary(
+                threadId = latest.threadId,
+                address = latest.address,
+                normalizedAddress = norm,
+                displayName = cachedName,
+                avatarBitmap = cachedPhoto,
+                lastMessage = latest.body,
+                timestamp = latest.date,
+                unreadCount = unreadCounts[norm] ?: 0,
+                isPinned = pref?.isPinned == true,
+                bubbleEnabled = pref?.bubbleEnabled == true,
+                isMuted = pref?.isMuted == true,
+                isArchived = isArch
+            )
+            if (isArch) archived.add(summary) else inbox.add(summary)
+        }
+
+        val comparator = compareByDescending<ConversationSummary> { it.isPinned }
+            .thenByDescending { it.timestamp }
+        inbox.sortWith(comparator)
+        archived.sortWith(comparator)
+        return inbox to archived
+    }
+
+    fun enrichConversationsWithContacts(
+        context: Context,
+        list: List<ConversationSummary>
+    ): List<ConversationSummary> {
+        if (list.isEmpty()) return list
+        return list.map { conv ->
+            val name = DeviceContactsHelper.getCachedName(conv.normalizedAddress) ?: conv.displayName
+            val photo = conv.avatarBitmap ?: DeviceContactsHelper.decodeCachedPhotoIfAvailable(context, conv.normalizedAddress)
+            if (name != conv.displayName || photo != conv.avatarBitmap) {
+                conv.copy(displayName = name, avatarBitmap = photo)
+            } else {
+                conv
+            }
+        }
+    }
+
     fun loadConversations(
         context: Context,
         blockedSenders: Set<String>,

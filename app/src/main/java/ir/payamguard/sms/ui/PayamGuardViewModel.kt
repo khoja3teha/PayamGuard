@@ -24,6 +24,7 @@ import ir.payamguard.sms.sms.NotificationHelper
 import ir.payamguard.sms.sms.SmsAnalyticsStats
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +82,11 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val _conversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
     val conversations: StateFlow<List<ConversationSummary>> = _conversations.asStateFlow()
 
+    private val _isLoadingConversations = MutableStateFlow(DeviceSmsHelper.hasReadSmsPermission(context))
+    val isLoadingConversations: StateFlow<Boolean> = _isLoadingConversations.asStateFlow()
+
+    private var refreshJob: Job? = null
+
     private val _archivedConversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
     val archivedConversations: StateFlow<List<ConversationSummary>> = _archivedConversations.asStateFlow()
 
@@ -128,6 +134,8 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     init {
+        // Start loading SMS conversations immediately on ViewModel creation
+        refreshAll()
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 processDueScheduledSms()
@@ -166,17 +174,36 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun refreshAll() {
         _isDefaultSms.value = DeviceSmsHelper.isDefaultSmsApp(context)
-        viewModelScope.launch(Dispatchers.IO) {
+        if (!DeviceSmsHelper.hasReadSmsPermission(context)) {
+            _isLoadingConversations.value = false
+            return
+        }
+        if (_conversations.value.isEmpty()) {
+            _isLoadingConversations.value = true
+        }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch(Dispatchers.IO) {
             val allRules = ruleDao.getAll()
             val blocked = allRules
                 .filter { it.type == "BLOCK_SENDER" }
                 .map { SpamFilterEngine.normalizePhone(it.pattern) }
                 .toSet()
             val prefMap = contactPrefDao.getAll().associateBy { it.normalizedAddress }
-            val inboxList = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = false)
-            val archList = DeviceSmsHelper.loadConversations(context, blocked, prefMap, archivedOnly = true)
-            _conversations.value = inboxList
-            _archivedConversations.value = archList
+
+            // Stage 1: Instant single-pass SMS load (no blocking per-thread contact IPC)
+            val (inboxFast, archFast) = DeviceSmsHelper.loadConversationsSplit(context, blocked, prefMap)
+            _conversations.value = inboxFast
+            _archivedConversations.value = archFast
+            _isLoadingConversations.value = false
+
+            // Stage 2: Fast single-query contact directory preload + thumbnail enrichment
+            DeviceContactsHelper.preloadContactDirectory(context)
+            val inboxEnriched = DeviceSmsHelper.enrichConversationsWithContacts(context, inboxFast)
+            val archEnriched = DeviceSmsHelper.enrichConversationsWithContacts(context, archFast)
+            if (inboxEnriched != inboxFast) _conversations.value = inboxEnriched
+            if (archEnriched != archFast) _archivedConversations.value = archEnriched
+
+            // Stage 3: Compute analytics stats in background without blocking inbox render
             val qList = quarantineDao.getAll()
             val thirtyDaysAgo = System.currentTimeMillis() - 30L * 86_400_000L
             val qRecent = qList.count { it.timestamp >= thirtyDaysAgo }
@@ -184,7 +211,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 context = context,
                 quarantinedCount = qList.size,
                 quarantinedLast30DaysCount = qRecent,
-                archivedCount = archList.size,
+                archivedCount = archEnriched.size,
                 blockedSendersCount = blocked.size
             )
         }

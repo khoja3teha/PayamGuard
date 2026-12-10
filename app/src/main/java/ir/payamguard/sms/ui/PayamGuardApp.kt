@@ -845,6 +845,7 @@ private fun ConversationListScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val isLoadingConversations by viewModel.isLoadingConversations.collectAsState()
     val iconSize = LocalIconSize.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -879,6 +880,57 @@ private fun ConversationListScreen(
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (filtered.isEmpty() && !(archiveRevealed && settings.archiveOnTopPull && !isArchiveFolder)) {
+            if (isLoadingConversations && !isArchiveFolder && searchQuery.isBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    repeat(6) {
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(74.dp),
+                            shape = RoundedCornerShape(22.dp),
+                            tint = MaterialTheme.colorScheme.surfaceVariant,
+                            tintAlpha = 0.28f,
+                            highlightAlpha = 0.34f,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.42f)
+                                            .height(12.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.75f)
+                                            .height(10.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                return@Surface
+            }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
@@ -891,7 +943,9 @@ private fun ConversationListScreen(
                     Text(if (isArchiveFolder) strings.archiveEmpty else strings.noMessages)
                     if (!isArchiveFolder && !DeviceSmsHelper.hasReadSmsPermission(context)) {
                         Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onRequestPermissions) { Text(strings.checkPermissions) }
+                        LiquidGlassButton(onClick = onRequestPermissions, tinted = true) {
+                            Text(strings.checkPermissions, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
             }
