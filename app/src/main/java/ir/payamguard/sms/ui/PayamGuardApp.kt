@@ -846,6 +846,7 @@ private fun ConversationListScreen(
     val isLoadingConversations by viewModel.isLoadingConversations.collectAsState()
     val iconSize = LocalIconSize.current
     val listState = rememberLazyListState()
+    var openSwipeRowKey by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     var archiveRevealed by remember { mutableStateOf(false) }
@@ -1078,12 +1079,17 @@ private fun ConversationListScreen(
                     val hasUnread = item.unreadCount > 0
                     val unreadAccent = Color(0xFF0A84FF)
 
-                    val canSwipeRight = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty()
-                    val canSwipeLeft = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty()
-
-                    fun executeSwipeAction(action: String) {
-                        when (action) {
-                            "ARCHIVE" -> {
+                    val leadingActions = listOf(
+                        SwipeRowAction(
+                            label = if (item.isArchived) {
+                                if (isEnList) "Unarchive" else "خروج آرشیو"
+                            } else {
+                                if (isEnList) "Archive" else "آرشیو"
+                            },
+                            icon = if (item.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                            tone = SwipeActionTone.ACCENT,
+                            keepRow = false,
+                            onSelect = {
                                 val nextArch = !item.isArchived
                                 viewModel.setArchived(item.address, nextArch)
                                 Toast.makeText(
@@ -1092,27 +1098,63 @@ private fun ConversationListScreen(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
-                            "PIN" -> {
-                                viewModel.togglePin(item.address)
-                                Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
-                            }
-                            "BLOCK" -> {
+                        ),
+                        if (hasUnread) {
+                            SwipeRowAction(
+                                label = if (isEnList) "Read" else "خوانده",
+                                icon = Icons.Default.MarkEmailRead,
+                                tone = SwipeActionTone.NEUTRAL,
+                                keepRow = true,
+                                onSelect = { viewModel.markThreadRead(item.threadId) }
+                            )
+                        } else {
+                            SwipeRowAction(
+                                label = if (item.isPinned) {
+                                    if (isEnList) "Unpin" else "حذف سنجاق"
+                                } else {
+                                    if (isEnList) "Pin" else "سنجاق"
+                                },
+                                icon = Icons.Default.PushPin,
+                                tone = SwipeActionTone.NEUTRAL,
+                                keepRow = true,
+                                onSelect = {
+                                    viewModel.togglePin(item.address)
+                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    )
+
+                    val trailingActions = listOf(
+                        SwipeRowAction(
+                            label = if (isEnList) "Spam" else "اسپم",
+                            icon = Icons.Default.Block,
+                            tone = SwipeActionTone.SPAM,
+                            keepRow = false,
+                            onSelect = {
                                 viewModel.blockSender(item.address)
                                 Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
                             }
-                            "MARK_READ" -> viewModel.markThreadRead(item.threadId)
-                        }
-                    }
+                        ),
+                        SwipeRowAction(
+                            label = if (isEnList) "Delete" else "حذف",
+                            icon = Icons.Default.Delete,
+                            tone = SwipeActionTone.DANGER,
+                            keepRow = false,
+                            onSelect = {
+                                viewModel.deleteThread(item.threadId)
+                            }
+                        )
+                    )
 
-                    SwipeableConversationRow(
-                        key = item.normalizedAddress,
-                        enabledRight = canSwipeRight,
-                        enabledLeft = canSwipeLeft,
-                        rightAction = settings.swipeRightAction,
-                        leftAction = settings.swipeLeftAction,
-                        strings = strings,
-                        onTriggerRight = { executeSwipeAction(settings.swipeRightAction) },
-                        onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
+                    MailSwipeActionsRow(
+                        rowKey = item.normalizedAddress,
+                        openRowKey = openSwipeRowKey,
+                        onOpenRowChange = { openSwipeRowKey = it },
+                        leading = leadingActions,
+                        trailing = trailingActions,
+                        enabled = selectedAddresses.isEmpty(),
+                        fullSwipe = true
                     ) {
                         val otpSnippet = remember(item.lastMessage) {
                             if (settings.inboxPrivacyBlurPreview) null else OtpExtractor.extractOtp(item.lastMessage)
