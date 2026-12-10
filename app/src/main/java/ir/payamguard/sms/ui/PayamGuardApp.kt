@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import android.Manifest
@@ -227,6 +228,7 @@ fun PayamGuardApp(
                         LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
                         Scaffold(
                             containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.onPreviewKeyEvent { keyEvent ->
                             if (keyEvent.type == KeyEventType.KeyDown &&
                                 keyEvent.key == Key.K &&
@@ -402,81 +404,60 @@ fun PayamGuardApp(
                                     }
                                 }
                                 else -> {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .statusBarsPadding()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        LiquidGlassSurface(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(26.dp),
-                                            tint = MaterialTheme.colorScheme.surfaceVariant,
-                                            tintAlpha = 0.48f,
-                                            highlightAlpha = 0.62f,
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                        Text(
+                                            text = appTitle,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        IconButton(
+                                            onClick = { showAiComingSoonDialog = true },
+                                            modifier = Modifier.size(40.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .clip(CircleShape)
-                                                        .border(1.5.dp, Color.White.copy(alpha = 0.65f), CircleShape)
-                                                        .background(
-                                                            Brush.linearGradient(
-                                                                listOf(
-                                                                    MaterialTheme.colorScheme.primary,
-                                                                    MaterialTheme.colorScheme.tertiary
-                                                                )
-                                                            )
-                                                        )
-                                                        .clickable { showSlideMenu = true },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = "a",
-                                                        color = Color.White,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        style = MaterialTheme.typography.titleMedium
-                                                    )
-                                                }
-                                                Spacer(Modifier.width(12.dp))
-                                                Text(
-                                                    text = appTitle,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.weight(1f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                LiquidGlassSurface(
-                                                    modifier = Modifier.clickable { showCommandPalette = true },
-                                                    shape = CircleShape,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    tintAlpha = 0.16f,
-                                                    highlightAlpha = 0.55f,
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                                                ) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(
-                                                            Icons.Default.Search,
-                                                            contentDescription = strings.searchPlaceholder,
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                        Spacer(Modifier.width(5.dp))
-                                                        Text(
-                                                            text = strings.searchPlaceholder,
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                                                            maxLines = 1
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = "AI Assistant",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { showCommandPalette = true },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = strings.searchPlaceholder,
+                                                tint = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF0F6C5C))
+                                                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                                .clickable { showSlideMenu = true },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "a",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 16.sp
+                                            )
                                         }
                                     }
                                 }
@@ -525,43 +506,26 @@ fun PayamGuardApp(
                                 enter = fadeIn() + scaleIn(),
                                 exit = fadeOut() + scaleOut()
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                LiquidGlassButton(
+                                    onClick = { showNewMessageDialog = true },
+                                    shape = RoundedCornerShape(18.dp),
+                                    tinted = true,
+                                    tint = MaterialTheme.colorScheme.primaryContainer,
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 15.dp)
                                 ) {
-                                    LiquidGlassSurface(
-                                        shape = CircleShape,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        tintAlpha = 0.24f,
-                                        highlightAlpha = 0.65f,
-                                        contentPadding = PaddingValues(4.dp)
-                                    ) {
-                                        BotAvatarCanvas(
-                                            type = settings.botAvatarType,
-                                            size = 54.dp,
-                                            onClick = { showAiComingSoonDialog = true }
-                                        )
-                                    }
-                                    LiquidGlassButton(
-                                        onClick = { showNewMessageDialog = true },
-                                        shape = CircleShape,
-                                        tinted = true,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.ChatBubbleOutline,
-                                            null,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            strings.newMessageTitle,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                                    Icon(
+                                        Icons.Default.ChatBubbleOutline,
+                                        null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        strings.newMessageTitle,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
                                 }
                             }
                         }
@@ -874,9 +838,25 @@ private fun ConversationListScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
     }
 
+    val isDarkSheet = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val sheetBg = if (isDarkSheet) Color(0xFF14110F).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
     Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color.Transparent
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .border(
+                width = 0.8.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDarkSheet) 0.16f else 0.55f),
+                        Color.Transparent
+                    )
+                ),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = sheetBg,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (filtered.isEmpty() && !(archiveRevealed && settings.archiveOnTopPull && !isArchiveFolder)) {
@@ -1043,17 +1023,10 @@ private fun ConversationListScreen(
                     ) {
                         filterOptions.forEach { (key, label) ->
                             val selected = quickFilter == key
-                            FilterChip(
+                            LiquidGlassChip(
+                                text = label,
                                 selected = selected,
-                                onClick = { quickFilter = key },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                shape = CircleShape
+                                onClick = { quickFilter = key }
                             )
                         }
                     }
@@ -1138,10 +1111,15 @@ private fun ConversationListScreen(
                     onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
                 ) {
                     val rowContent: @Composable () -> Unit = {
-                        LiquidGlassSurface(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .padding(horizontal = if (isSelected) 10.dp else 0.dp, vertical = if (isSelected) 2.dp else 0.dp)
+                                .clip(RoundedCornerShape(if (isSelected) 20.dp else 0.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else Color.Transparent
+                                )
                                 .combinedClickable(
                                     onClick = {
                                         if (selectedAddresses.isNotEmpty()) {
@@ -1154,120 +1132,92 @@ private fun ConversationListScreen(
                                     onLongClick = {
                                         if (!isSelected) selectedAddresses.add(item.address)
                                     }
-                                ),
-                            shape = RoundedCornerShape(22.dp),
-                            tint = when {
-                                isSelected -> MaterialTheme.colorScheme.primary
-                                hasUnread -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            tintAlpha = when {
-                                isSelected -> 0.34f
-                                hasUnread -> 0.20f
-                                else -> 0.38f
-                            },
-                            highlightAlpha = if (hasUnread || isSelected) 0.58f else 0.40f,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
-                        ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ContactAvatarCircle(
                                 displayName = item.displayName,
                                 avatarBitmap = item.avatarBitmap,
                                 isSelected = isSelected,
-                                size = 50.dp
+                                size = 46.dp
                             )
                             Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        if (item.isPinned) {
-                                            Icon(
-                                                Icons.Default.PushPin,
-                                                null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                        }
-                                        Text(
-                                            text = item.displayName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = if (hasUnread) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (item.isPinned) {
+                                        Icon(
+                                            Icons.Default.PushPin,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
                                         )
+                                        Spacer(Modifier.width(4.dp))
                                     }
-                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = CalibratedDateFormatter.formatListTimestamp(
-                                            item.timestamp,
-                                            settings.calendarType,
-                                            settings.jalaliDayOffset,
-                                            settings.language
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (hasUnread) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                        text = item.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (hasUnread) MaterialTheme.colorScheme.onSurface
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (hasUnread) {
-                                        Spacer(Modifier.width(8.dp))
-                                        val unreadColor = when (settings.unreadBadgeColor) {
-                                            "EMERALD" -> Color(0xFF34D399)
-                                            "OCEAN" -> Color(0xFF38BDF8)
-                                            "ROSE" -> Color(0xFFFB7185)
-                                            "AMBER" -> Color(0xFFFBBF24)
-                                            "WHITE" -> Color.White
-                                            else -> MaterialTheme.colorScheme.primary
-                                        }
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = unreadColor.copy(alpha = 0.20f),
-                                            border = BorderStroke(1.dp, unreadColor.copy(alpha = 0.55f)),
-                                            modifier = Modifier.defaultMinSize(minWidth = 26.dp, minHeight = 26.dp)
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${item.unreadCount}",
-                                                    color = unreadColor,
-                                                    fontSize = settings.unreadBadgeSizeSp.sp,
-                                                    fontWeight = FontWeight.ExtraBold
-                                                )
-                                            }
-                                        }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (hasUnread) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                    fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = CalibratedDateFormatter.formatListTimestamp(
+                                        item.timestamp,
+                                        settings.calendarType,
+                                        settings.jalaliDayOffset,
+                                        settings.language
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (hasUnread) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
+                                    maxLines = 1
+                                )
+                                if (hasUnread) {
+                                    val unreadColor = when (settings.unreadBadgeColor) {
+                                        "EMERALD" -> Color(0xFF34D399)
+                                        "OCEAN" -> Color(0xFF38BDF8)
+                                        "ROSE" -> Color(0xFFFB7185)
+                                        "AMBER" -> Color(0xFFFBBF24)
+                                        "WHITE" -> Color.White
+                                        else -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
+                                            .clip(CircleShape)
+                                            .background(unreadColor)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (item.unreadCount > 99) "99+" else "${item.unreadCount}",
+                                            color = if (unreadColor.luminance() > 0.45f) Color(0xFF1A1410) else Color.White,
+                                            fontSize = (settings.unreadBadgeSizeSp - 1).coerceIn(10, 14).sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
-                        }
                         }
                     }
 
@@ -1323,12 +1273,12 @@ fun ContactAvatarCircle(
     size: androidx.compose.ui.unit.Dp = 46.dp
 ) {
     val palette = listOf(
-        Color(0xFFEB6A5E), // Coral red
-        Color(0xFFF06292), // Vibrant pink
-        Color(0xFFB388FF), // Soft purple
-        Color(0xFF4DD0E1), // Cyan
-        Color(0xFF66BB6A), // Fresh green
-        Color(0xFFFF8A65)  // Warm orange
+        Color(0xFFFF9843), // Warm orange (Google Messages)
+        Color(0xFFFDD835), // Sunny yellow
+        Color(0xFFFF5C93), // Vibrant pink
+        Color(0xFFB366FF), // Soft violet
+        Color(0xFF4DD0E1), // Sky cyan
+        Color(0xFF66BB6A)  // Fresh green
     )
     val bgColor = if (isSelected) MaterialTheme.colorScheme.primary
     else palette[(displayName.hashCode() and 0x7FFFFFFF) % palette.size]
