@@ -225,8 +225,15 @@ fun PayamGuardApp(
                         }
                     }
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
+                    val isDarkCanvas = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (isDarkCanvas) Color(0xFF0B0B0D) else Color.White)
+                    ) {
+                        if (subView != HomeSubView.LIST && subView != HomeSubView.QUARANTINE && subView != HomeSubView.ARCHIVE) {
+                            LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
+                        }
                         Scaffold(
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
@@ -405,61 +412,113 @@ fun PayamGuardApp(
                                     }
                                 }
                                 else -> {
-                                    Row(
+                                    val isEn = settings.language == "en"
+                                    val isDarkHdr = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                                    val unreadTotal = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+                                    val headerTitle = if (inboxQuickFilter == "UNREAD") {
+                                        if (isEn) "Unread" else "خوانده‌نشده"
+                                    } else {
+                                        if (isEn) "Inbox" else "صندوق ورودی"
+                                    }
+                                    val unreadSubtitle = when {
+                                        unreadTotal > 0 -> if (isEn) "$unreadTotal unread" else "$unreadTotal خوانده‌نشده"
+                                        else -> if (isEn) "All caught up" else "همه پیام‌ها خوانده شده"
+                                    }
+                                    val chipBg = if (isDarkHdr) Color(0xFF161618) else Color(0xFFF3F4F6)
+                                    val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .statusBarsPadding()
-                                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .padding(horizontal = 18.dp)
+                                            .padding(top = 12.dp, bottom = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        Text(
-                                            text = appTitle,
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = headerTitle,
+                                                    fontSize = 28.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = unreadSubtitle,
+                                                    fontSize = 13.sp,
+                                                    color = if (isDarkHdr) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(chipBg)
+                                                        .border(0.9.dp, chipBorder, CircleShape)
+                                                        .clickable { showAiComingSoonDialog = true },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.AutoAwesome,
+                                                        contentDescription = "AI Assistant",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(CircleShape)
+                                                        .background(chipBg)
+                                                        .border(0.9.dp, chipBorder, CircleShape)
+                                                        .clickable { showNewMessageDialog = true },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = strings.newMessageTitle,
+                                                        tint = MaterialTheme.colorScheme.onBackground,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(chipBg)
+                                                        .border(0.9.dp, chipBorder, CircleShape)
+                                                        .clickable { showSlideMenu = true },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Menu,
+                                                        contentDescription = "Menu",
+                                                        tint = MaterialTheme.colorScheme.onBackground,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Full-width pill search bar matching videoframe_10110.jpg
+                                        LiquidGlassInput(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            placeholder = if (isEn) "Search messages" else "جستجو در پیام‌ها...",
+                                            leadingIcon = Icons.Default.Search,
+                                            shape = CircleShape,
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        IconButton(
-                                            onClick = { showAiComingSoonDialog = true },
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = "AI Assistant",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { showCommandPalette = true },
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Search,
-                                                contentDescription = strings.searchPlaceholder,
-                                                tint = MaterialTheme.colorScheme.onBackground,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(6.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF0F6C5C))
-                                                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                                                .clickable { showSlideMenu = true },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "a",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 16.sp
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -506,35 +565,7 @@ fun PayamGuardApp(
                                 )
                             }
                         },
-                        floatingActionButton = {
-                            AnimatedVisibility(
-                                visible = subView == HomeSubView.LIST && !isSelectionMode,
-                                enter = fadeIn() + scaleIn(),
-                                exit = fadeOut() + scaleOut()
-                            ) {
-                                LiquidGlassButton(
-                                    onClick = { showNewMessageDialog = true },
-                                    shape = RoundedCornerShape(18.dp),
-                                    tinted = true,
-                                    tint = MaterialTheme.colorScheme.primaryContainer,
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 15.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.ChatBubbleOutline,
-                                        null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        strings.newMessageTitle,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                        }
+                        floatingActionButton = {}
                     ) { padding ->
                         Column(
                             modifier = Modifier
@@ -846,23 +877,9 @@ private fun ConversationListScreen(
     }
 
     val isDarkSheet = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val sheetBg = if (isDarkSheet) Color(0xFF14110F).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
     Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .border(
-                width = 0.8.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (isDarkSheet) 0.16f else 0.55f),
-                        Color.Transparent
-                    )
-                ),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            ),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = sheetBg,
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1052,54 +1069,99 @@ private fun ConversationListScreen(
                 }
             }
 
-            items(filtered, key = { it.normalizedAddress }) { item ->
-                val isSelected = selectedAddresses.contains(item.address)
-                val hasUnread = item.unreadCount > 0
+            val isEnList = settings.language == "en"
+            val startOfTodayMs = run {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                cal.timeInMillis
+            }
+            val pinnedGroup = filtered.filter { it.isPinned }
+            val todayGroup = filtered.filter { !it.isPinned && it.timestamp >= startOfTodayMs }
+            val earlierGroup = filtered.filter { !it.isPinned && it.timestamp < startOfTodayMs }
 
-                val canSwipeRight = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty()
-                val canSwipeLeft = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty()
+            val sections = listOf(
+                Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                Triple("today", if (isEnList) "Today" else "امروز", todayGroup),
+                Triple("earlier", if (isEnList) "Earlier" else "قدیمی‌تر", earlierGroup)
+            ).filter { it.third.isNotEmpty() }
 
-                fun executeSwipeAction(action: String) {
-                    when (action) {
-                        "ARCHIVE" -> {
-                            val nextArch = !item.isArchived
-                            viewModel.setArchived(item.address, nextArch)
-                            Toast.makeText(
-                                context,
-                                if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        "PIN" -> {
-                            viewModel.togglePin(item.address)
-                            Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
-                        }
-                        "BLOCK" -> {
-                            viewModel.blockSender(item.address)
-                            Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
-                        }
-                        "MARK_READ" -> viewModel.markThreadRead(item.threadId)
+            sections.forEach { (secKey, secTitle, secItems) ->
+                item(key = "section_hdr_$secKey") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .padding(top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = secTitle,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${secItems.size}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280)
+                        )
                     }
                 }
 
-                SwipeableConversationRow(
-                    key = item.normalizedAddress,
-                    enabledRight = canSwipeRight,
-                    enabledLeft = canSwipeLeft,
-                    rightAction = settings.swipeRightAction,
-                    leftAction = settings.swipeLeftAction,
-                    strings = strings,
-                    onTriggerRight = { executeSwipeAction(settings.swipeRightAction) },
-                    onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
-                ) {
-                    val rowContent: @Composable () -> Unit = {
-                        Row(
+                items(secItems, key = { it.normalizedAddress }) { item ->
+                    val isSelected = selectedAddresses.contains(item.address)
+                    val hasUnread = item.unreadCount > 0
+                    val unreadAccent = Color(0xFF0A84FF)
+
+                    val canSwipeRight = settings.swipeRightAction != "NONE" && selectedAddresses.isEmpty()
+                    val canSwipeLeft = settings.swipeLeftAction != "NONE" && selectedAddresses.isEmpty()
+
+                    fun executeSwipeAction(action: String) {
+                        when (action) {
+                            "ARCHIVE" -> {
+                                val nextArch = !item.isArchived
+                                viewModel.setArchived(item.address, nextArch)
+                                Toast.makeText(
+                                    context,
+                                    if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            "PIN" -> {
+                                viewModel.togglePin(item.address)
+                                Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                            }
+                            "BLOCK" -> {
+                                viewModel.blockSender(item.address)
+                                Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
+                            }
+                            "MARK_READ" -> viewModel.markThreadRead(item.threadId)
+                        }
+                    }
+
+                    SwipeableConversationRow(
+                        key = item.normalizedAddress,
+                        enabledRight = canSwipeRight,
+                        enabledLeft = canSwipeLeft,
+                        rightAction = settings.swipeRightAction,
+                        leftAction = settings.swipeLeftAction,
+                        strings = strings,
+                        onTriggerRight = { executeSwipeAction(settings.swipeRightAction) },
+                        onTriggerLeft = { executeSwipeAction(settings.swipeLeftAction) }
+                    ) {
+                        val otpSnippet = remember(item.lastMessage) {
+                            if (settings.inboxPrivacyBlurPreview) null else OtpExtractor.extractOtp(item.lastMessage)
+                        }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = if (isSelected) 10.dp else 0.dp, vertical = if (isSelected) 2.dp else 0.dp)
-                                .clip(RoundedCornerShape(if (isSelected) 20.dp else 0.dp))
                                 .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    if (isSelected) unreadAccent.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
                                 .combinedClickable(
@@ -1115,105 +1177,116 @@ private fun ConversationListScreen(
                                         if (!isSelected) selectedAddresses.add(item.address)
                                     }
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ContactAvatarCircle(
-                                displayName = item.displayName,
-                                avatarBitmap = item.avatarBitmap,
-                                isSelected = isSelected,
-                                size = 46.dp
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (item.isPinned) {
-                                        Icon(
-                                            Icons.Default.PushPin,
-                                            null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                    Text(
-                                        text = item.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (hasUnread) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
-                                    fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    text = CalibratedDateFormatter.formatListTimestamp(
-                                        item.timestamp,
-                                        settings.calendarType,
-                                        settings.jalaliDayOffset,
-                                        settings.language
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (hasUnread) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
-                                    maxLines = 1
+                                // Unread blue dot (exact match to videoframe_10110.jpg)
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 17.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasUnread) unreadAccent else Color.Transparent)
                                 )
-                                if (hasUnread) {
-                                    val unreadColor = when (settings.unreadBadgeColor) {
-                                        "EMERALD" -> Color(0xFF34D399)
-                                        "OCEAN" -> Color(0xFF38BDF8)
-                                        "ROSE" -> Color(0xFFFB7185)
-                                        "AMBER" -> Color(0xFFFBBF24)
-                                        "WHITE" -> Color.White
-                                        else -> MaterialTheme.colorScheme.primary
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
-                                            .clip(CircleShape)
-                                            .background(unreadColor)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        contentAlignment = Alignment.Center
+                                Spacer(Modifier.width(7.dp))
+                                ContactAvatarCircle(
+                                    displayName = item.displayName,
+                                    avatarBitmap = item.avatarBitmap,
+                                    isSelected = isSelected,
+                                    size = 42.dp
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = if (item.unreadCount > 99) "99+" else "${item.unreadCount}",
-                                            color = if (unreadColor.luminance() > 0.45f) Color(0xFF1A1410) else Color.White,
-                                            fontSize = (settings.unreadBadgeSizeSp - 1f).coerceIn(10f, 14f).sp,
-                                            fontWeight = FontWeight.Bold
+                                            text = item.displayName,
+                                            fontSize = 16.sp,
+                                            fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        Spacer(Modifier.width(8.dp))
+                                        if (item.isPinned) {
+                                            Icon(
+                                                imageVector = Icons.Default.PushPin,
+                                                contentDescription = null,
+                                                tint = if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                        }
+                                        Text(
+                                            text = CalibratedDateFormatter.formatListTimestamp(
+                                                item.timestamp,
+                                                settings.calendarType,
+                                                settings.jalaliDayOffset,
+                                                settings.language
+                                            ),
+                                            fontSize = 12.sp,
+                                            fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (hasUnread) unreadAccent
+                                            else if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 14.sp,
+                                        lineHeight = 19.sp,
+                                        color = if (hasUnread) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+                                        else if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                    if (!otpSnippet.isNullOrBlank()) {
+                                        Spacer(Modifier.height(7.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (isDarkSheet) Color(0xFF141416) else Color(0xFFF3F4F6))
+                                                .border(
+                                                    0.8.dp,
+                                                    if (isDarkSheet) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.VpnKey,
+                                                contentDescription = null,
+                                                tint = if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = if (isEnList) "Code: $otpSnippet" else "کد تایید: $otpSnippet",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = if (isDarkSheet) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f),
+                                modifier = Modifier.padding(start = 68.dp, end = 14.dp)
+                            )
                         }
-                    }
-
-                    if (settings.showInboxCardBorder) {
-                        Surface(
-                            shape = RoundedCornerShape(settings.bubbleCornerDp.dp),
-                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.surfaceVariant),
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) { rowContent() }
-                    } else {
-                        rowContent()
                     }
                 }
             }
