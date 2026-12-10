@@ -1737,7 +1737,7 @@ fun ConversationScreen(
                                 ),
                             contentAlignment = if (isSent) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
-                            val modernSentBg = if (settings.sentBubbleColor == "PEACH" && pref?.sentBubbleColor.isNullOrBlank()) {
+                            val modernSentBg = if (settings.sentBubbleColor == "PEACH") {
                                 Color(0xFF0A84FF)
                             } else {
                                 effectiveSentColor
