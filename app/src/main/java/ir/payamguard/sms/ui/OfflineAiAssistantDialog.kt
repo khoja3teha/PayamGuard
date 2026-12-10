@@ -7,19 +7,31 @@ import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,21 +43,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.ThumbDownOffAlt
+import androidx.compose.material.icons.filled.ThumbUpOffAlt
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,20 +74,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ir.payamguard.sms.domain.OfflineSmsAgent
 
 @Composable
@@ -91,7 +115,14 @@ fun OfflineAiAssistantDialog(
     var inputText by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showQuickCommands by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var drawerSearch by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+
+    BackHandler(enabled = true) {
+        if (drawerOpen) drawerOpen = false
+        else onDismiss()
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -174,375 +205,707 @@ fun OfflineAiAssistantDialog(
         }
     }
 
+    val userHistoryPrompts = remember(messages) {
+        messages.filter { it.isUser }.map { it.text.trim() }.filter { it.isNotBlank() }.distinct().reversed()
+    }
+    val hasUserConversation = userHistoryPrompts.isNotEmpty()
+
     LaunchedEffect(messages.size, isThinking) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem((messages.size - 1).coerceAtLeast(0))
         }
     }
 
-    // Minimalist Obsidian palette matching reference design
-    val canvasBg = if (isDark) Color(0xFF0B0B0D) else Color(0xFFFFFFFF)
-    val surfaceBg = if (isDark) Color(0xFF151517) else Color(0xFFF3F4F6)
-    val surfaceElevated = if (isDark) Color(0xFF1E1E22) else Color(0xFFE5E7EB)
-    val borderSubtle = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    // Halo Obsidian Palette
+    val canvasBg = if (isDark) Color(0xFF0A0A0C) else Color(0xFFFFFFFF)
+    val drawerBg = if (isDark) Color(0xFF0F0F12) else Color(0xFFF6F7F9)
+    val surfaceBg = if (isDark) Color(0xFF151518) else Color(0xFFF3F4F6)
+    val surfaceElevated = if (isDark) Color(0xFF1E1E23) else Color(0xFFE5E7EB)
+    val borderSubtle = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
     val textPrimary = if (isDark) Color(0xFFF4F4F6) else Color(0xFF111827)
     val textSecondary = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
     val accentBlue = Color(0xFF0A84FF)
 
-    val latestUserTitle = remember(messages, isEnglish, pendingScheduledCount) {
-        messages.lastOrNull { it.isUser }?.text?.trim()?.takeIf { it.isNotBlank() }
+    val latestUserTitle = remember(userHistoryPrompts, isEnglish, pendingScheduledCount) {
+        userHistoryPrompts.firstOrNull()
             ?: if (pendingScheduledCount > 0) {
-                if (isEnglish) "AI Assistant • $pendingScheduledCount scheduled" else "دستیار هوشمند • $pendingScheduledCount زمان‌بندی"
+                if (isEnglish) "Halo • $pendingScheduledCount scheduled" else "دستیار هوشمند • $pendingScheduledCount زمان‌بندی"
             } else {
-                if (isEnglish) "AI Assistant" else "دستیار هوشمند"
+                if (isEnglish) "Amessages AI" else "دستیار هوشمند"
             }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    val drawerWidth = 282.dp
+    val mainSlideOffset by animateDpAsState(
+        targetValue = if (drawerOpen) drawerWidth else 0.dp,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+        label = "halo_drawer_slide"
+    )
+
+    // Full-screen overlay inside main Activity window (fixes bottom navigation bar & IME insets cleanly!)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(drawerBg)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = canvasBg,
-            contentColor = textPrimary
+        // 1. Halo Side Drawer (revealed behind / pushing the chat pane smoothly, matching video 00:09)
+        Column(
+            modifier = Modifier
+                .width(drawerWidth)
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Column(
+            // Search chats pill
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = surfaceBg,
+                border = BorderStroke(0.7.dp, borderSubtle),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .fillMaxWidth()
+                    .height(42.dp)
             ) {
-                // Minimalist Top Bar (Back/Close • Centered Truncated Title • Spinner + New Chat)
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .clickable { onDismiss() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (isEnglish) "Close" else "بستن",
-                            tint = textPrimary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-
-                    Text(
-                        text = latestUserTitle,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp)
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (isThinking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = textPrimary,
-                                trackColor = textPrimary.copy(alpha = 0.14f)
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (drawerSearch.isEmpty()) {
+                            Text(
+                                text = if (isEnglish) "Search commands" else "جستجوی دستورات",
+                                fontSize = 14.sp,
+                                color = textSecondary,
+                                maxLines = 1
                             )
                         }
+                        BasicTextField(
+                            value = drawerSearch,
+                            onValueChange = { drawerSearch = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = textPrimary,
+                                fontSize = 14.sp
+                            ),
+                            cursorBrush = SolidColor(accentBlue),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Primary Halo Mode Shortcuts
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                HaloDrawerNavRow(
+                    icon = Icons.Default.Edit,
+                    label = if (isEnglish) "New chat" else "گفتگوی جدید",
+                    textPrimary = textPrimary,
+                    iconTint = textPrimary
+                ) {
+                    viewModel.clearAgentChat()
+                    drawerOpen = false
+                }
+                HaloDrawerNavRow(
+                    icon = Icons.Default.AccountBalance,
+                    label = if (isEnglish) "Bank report" else "گزارش بانکی امروز",
+                    textPrimary = textPrimary,
+                    iconTint = textPrimary
+                ) {
+                    drawerOpen = false
+                    viewModel.sendAgentCommand("امروز چقدر پول واریز و برداشت شده؟")
+                }
+                HaloDrawerNavRow(
+                    icon = Icons.Default.Shield,
+                    label = if (isEnglish) "Security & OTP" else "امنیت و آخرین رمز پویا",
+                    textPrimary = textPrimary,
+                    iconTint = textPrimary
+                ) {
+                    drawerOpen = false
+                    viewModel.sendAgentCommand("آخرین رمز پویا چی بود؟")
+                }
+                HaloDrawerNavRow(
+                    icon = Icons.Default.CleaningServices,
+                    label = if (isEnglish) "Smart cleanup" else "پاک‌سازی رمزهای قدیمی",
+                    textPrimary = textPrimary,
+                    iconTint = textPrimary
+                ) {
+                    drawerOpen = false
+                    viewModel.sendAgentCommand("رمزهای پویای قدیمی رو پاک کن")
+                }
+                HaloDrawerNavRow(
+                    icon = Icons.Default.GraphicEq,
+                    label = if (isEnglish) "Voice command" else "فرمان صوتی",
+                    textPrimary = textPrimary,
+                    iconTint = textPrimary
+                ) {
+                    drawerOpen = false
+                    launchVoiceInput()
+                }
+
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(thickness = 0.6.dp, color = borderSubtle)
+                Spacer(Modifier.height(12.dp))
+
+                // Today's Prompts / Quick History
+                val filteredHistory = remember(userHistoryPrompts, drawerSearch) {
+                    val base = if (userHistoryPrompts.isNotEmpty()) userHistoryPrompts else listOf(
+                        "آخرین رمز پویا چی بود؟",
+                        "خلاصه پیام‌های خوانده‌نشده",
+                        "گزارش امنیتی",
+                        "آمار اسپم‌ها"
+                    )
+                    if (drawerSearch.isBlank()) base else base.filter { it.contains(drawerSearch, ignoreCase = true) }
+                }
+
+                Text(
+                    text = if (userHistoryPrompts.isNotEmpty()) {
+                        if (isEnglish) "Today" else "امروز"
+                    } else {
+                        if (isEnglish) "Suggested" else "پیشنهادها"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+
+                filteredHistory.forEachIndexed { idx, prompt ->
+                    val isLatest = idx == 0 && userHistoryPrompts.isNotEmpty()
+                    Surface(
+                        onClick = {
+                            drawerOpen = false
+                            viewModel.sendAgentCommand(prompt)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isLatest) surfaceElevated else Color.Transparent,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = prompt,
+                            fontSize = 14.sp,
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(thickness = 0.6.dp, color = borderSubtle)
+            Spacer(Modifier.height(10.dp))
+
+            // Drawer Footer (Mini Halo Orb + Offline status + Exit pill button)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HaloGlowingOrb(size = 34.dp, animated = false)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Amessages AI",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (isEnglish) "100% Offline" else "۱۰۰٪ آفلاین",
+                        fontSize = 11.5.sp,
+                        color = textSecondary,
+                        maxLines = 1
+                    )
+                }
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = accentBlue
+                ) {
+                    Text(
+                        text = if (isEnglish) "Inbox" else "بازگشت",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
+        // 2. Main Chat Pane (slides gently when drawer opens, with proper edge-to-edge padding!)
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(x = mainSlideOffset),
+            color = canvasBg,
+            contentColor = textPrimary,
+            shadowElevation = if (drawerOpen) 16.dp else 0.dp
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    // Minimalist Halo Top Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Two-line Halo drawer button
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    viewModel.clearAgentChat()
-                                    showQuickCommands = false
-                                },
+                                .clickable { drawerOpen = !drawerOpen },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = if (isEnglish) "New chat" else "گفتگوی جدید",
-                                tint = textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Editorial Chat Stream
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(messages, key = { it.id }) { msg ->
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn() + slideInVertically { it / 6 }
-                        ) {
-                            MinimalAgentMessageItem(
-                                msg = msg,
-                                isDark = isDark,
-                                textPrimary = textPrimary,
-                                textSecondary = textSecondary,
-                                surfaceBg = surfaceBg,
-                                borderSubtle = borderSubtle,
-                                accentBlue = accentBlue,
-                                onCopyText = { textToCopy, label ->
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText(label, textToCopy))
-                                    Toast.makeText(context, "کپی شد: $textToCopy", Toast.LENGTH_SHORT).show()
-                                },
-                                onSelectReplyDraft = { draftBody ->
-                                    val phone = msg.replyTargetPhone
-                                    if (!phone.isNullOrBlank()) {
-                                        viewModel.proposeDraftReplyToSend(
-                                            phone = phone,
-                                            displayName = msg.replyTargetName ?: phone,
-                                            body = draftBody
-                                        )
-                                    } else {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("ReplyDraft", draftBody))
-                                        Toast.makeText(context, "متن آماده کپی شد", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onFollowUpClick = { cmd -> viewModel.sendAgentCommand(cmd) },
-                                onConfirmAction = { action ->
-                                    viewModel.confirmAgentAction(msg.id, action)
-                                },
-                                onDismissAction = {
-                                    viewModel.dismissAgentAction(msg.id)
-                                },
-                                onOpenHit = { hit ->
-                                    onOpenConversation(hit.address, hit.displayName)
-                                    onDismiss()
-                                }
-                            )
-                        }
-                    }
-
-                    if (isThinking) {
-                        item(key = "thinking_indicator") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalAlignment = Alignment.Start
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 1.8.dp,
-                                    color = textSecondary
+                                Box(
+                                    modifier = Modifier
+                                        .width(18.dp)
+                                        .height(1.8.dp)
+                                        .clip(CircleShape)
+                                        .background(textPrimary)
                                 )
-                                Text(
-                                    text = if (isEnglish) "Thinking..." else "در حال پردازش...",
-                                    fontSize = 14.sp,
-                                    color = textSecondary
+                                Box(
+                                    modifier = Modifier
+                                        .width(12.dp)
+                                        .height(1.8.dp)
+                                        .clip(CircleShape)
+                                        .background(textPrimary)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = latestUserTitle,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isThinking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(end = 4.dp)
+                                        .size(17.dp),
+                                    strokeWidth = 2.dp,
+                                    color = textPrimary,
+                                    trackColor = textPrimary.copy(alpha = 0.14f)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        viewModel.clearAgentChat()
+                                        showQuickCommands = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = if (isEnglish) "New chat" else "گفتگوی جدید",
+                                    tint = textPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onDismiss() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = if (isEnglish) "Close" else "بستن",
+                                    tint = textSecondary,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
                     }
-                }
 
-                // Collapsible Quick Commands Tray (toggled via the leading '+' button)
-                AnimatedVisibility(
-                    visible = showQuickCommands,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    Column(
+                    // Body: Halo Glowing Orb Welcome Hero (when no user prompt yet) OR Chat Stream
+                    if (!hasUserConversation) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Spacer(Modifier.height(12.dp))
+                            HaloGlowingOrb(size = 164.dp, animated = true)
+                            Spacer(Modifier.height(26.dp))
+                            Text(
+                                text = if (isEnglish) "Ask anything." else "هر چیزی بپرس.",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (isEnglish) {
+                                    "100% offline SMS assistant for bank reports, OTP codes, smart cleanup & settings."
+                                } else {
+                                    "دستیار ۱۰۰٪ آفلاین برای گزارش بانکی، استخراج رمز پویا، خلاصه پیام‌ها و تنظیمات هوشمند."
+                                },
+                                fontSize = 14.sp,
+                                lineHeight = 22.sp,
+                                color = textSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(24.dp))
+                            // Sleek quick-start suggestion pills
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "آخرین رمز پویا چی بود؟",
+                                    "امروز چقدر پول واریز و برداشت شده؟",
+                                    "خلاصه پیام‌های خوانده‌نشده",
+                                    "گزارش امنیتی"
+                                ).chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEach { suggestion ->
+                                            Surface(
+                                                onClick = { viewModel.sendAgentCommand(suggestion) },
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = surfaceBg,
+                                                border = BorderStroke(0.7.dp, borderSubtle),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = suggestion,
+                                                    fontSize = 13.sp,
+                                                    color = textPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            items(messages, key = { it.id }) { msg ->
+                                AnimatedVisibility(
+                                    visible = true,
+                                    enter = fadeIn(tween(220)) + slideInVertically { it / 8 }
+                                ) {
+                                    HaloAgentMessageItem(
+                                        msg = msg,
+                                        isDark = isDark,
+                                        isEnglish = isEnglish,
+                                        textPrimary = textPrimary,
+                                        textSecondary = textSecondary,
+                                        surfaceBg = surfaceBg,
+                                        borderSubtle = borderSubtle,
+                                        accentBlue = accentBlue,
+                                        onCopyText = { textToCopy, label ->
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText(label, textToCopy))
+                                            Toast.makeText(
+                                                context,
+                                                if (isEnglish) "Copied" else "کپی شد",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onRegenerate = {
+                                            userHistoryPrompts.firstOrNull()?.let { lastPrompt ->
+                                                viewModel.sendAgentCommand(lastPrompt)
+                                            }
+                                        },
+                                        onSelectReplyDraft = { draftBody ->
+                                            val phone = msg.replyTargetPhone
+                                            if (!phone.isNullOrBlank()) {
+                                                viewModel.proposeDraftReplyToSend(
+                                                    phone = phone,
+                                                    displayName = msg.replyTargetName ?: phone,
+                                                    body = draftBody
+                                                )
+                                            } else {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("ReplyDraft", draftBody))
+                                                Toast.makeText(context, "متن آماده کپی شد", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onFollowUpClick = { cmd -> viewModel.sendAgentCommand(cmd) },
+                                        onConfirmAction = { action ->
+                                            viewModel.confirmAgentAction(msg.id, action)
+                                        },
+                                        onDismissAction = {
+                                            viewModel.dismissAgentAction(msg.id)
+                                        },
+                                        onOpenHit = { hit ->
+                                            onOpenConversation(hit.address, hit.displayName)
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (isThinking) {
+                                item(key = "thinking_indicator") {
+                                    HaloThinkingText(
+                                        label = if (isEnglish) "Thinking" else "در حال پردازش...",
+                                        color = textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Collapsible Quick Commands Tray (toggled via '+')
+                    AnimatedVisibility(
+                        visible = showQuickCommands,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .padding(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                tabLabels.forEachIndexed { idx, label ->
+                                    val selected = idx == selectedTab
+                                    Surface(
+                                        onClick = { selectedTab = idx },
+                                        shape = CircleShape,
+                                        color = if (selected) accentBlue else surfaceBg,
+                                        border = if (!selected) BorderStroke(0.7.dp, borderSubtle) else null
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) Color.White else textSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(chipsForTab) { chip ->
+                                    Surface(
+                                        onClick = {
+                                            viewModel.sendAgentCommand(chip)
+                                            showQuickCommands = false
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = surfaceBg,
+                                        border = BorderStroke(0.7.dp, borderSubtle)
+                                    ) {
+                                        Text(
+                                            text = chip,
+                                            fontSize = 13.sp,
+                                            color = textPrimary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Floating Pill Input Bar (always cleanly above navigation bar & keyboard)
+                    Surface(
+                        shape = RoundedCornerShape(30.dp),
+                        color = if (isDark) Color(0xFF121215) else Color(0xFFF3F4F6),
+                        border = BorderStroke(0.9.dp, borderSubtle),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp)
-                            .padding(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(top = 6.dp, bottom = 12.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            tabLabels.forEachIndexed { idx, label ->
-                                val selected = idx == selectedTab
-                                Surface(
-                                    onClick = { selectedTab = idx },
-                                    shape = CircleShape,
-                                    color = if (selected) accentBlue else surfaceBg,
-                                    border = if (!selected) BorderStroke(0.7.dp, borderSubtle) else null
-                                ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(surfaceElevated)
+                                    .clickable { showQuickCommands = !showQuickCommands },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (showQuickCommands) Icons.Default.Close else Icons.Default.Add,
+                                    contentDescription = if (isEnglish) "Quick commands" else "دستورات سریع",
+                                    tint = textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (inputText.isEmpty()) {
                                     Text(
-                                        text = label,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) Color.White else textSecondary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        text = if (isEnglish) "Type or hold to talk" else "بنویس یا با صدا بگو...",
+                                        fontSize = 15.5.sp,
+                                        color = textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                        }
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(chipsForTab) { chip ->
-                                Surface(
-                                    onClick = {
-                                        viewModel.sendAgentCommand(chip)
-                                        showQuickCommands = false
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = surfaceBg,
-                                    border = BorderStroke(0.7.dp, borderSubtle)
-                                ) {
-                                    Text(
-                                        text = chip,
-                                        fontSize = 13.sp,
+                                BasicTextField(
+                                    value = inputText,
+                                    onValueChange = { inputText = it },
+                                    maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
                                         color = textPrimary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
+                                        fontSize = 15.5.sp
+                                    ),
+                                    cursorBrush = SolidColor(accentBlue),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(
+                                        onSend = {
+                                            if (inputText.isNotBlank()) {
+                                                viewModel.sendAgentCommand(inputText)
+                                                inputText = ""
+                                                showQuickCommands = false
+                                            }
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            // Trailing Halo Blue Circle (Waveform Voice / Up Arrow Send / Stop Square)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(accentBlue)
+                                    .clickable {
+                                        when {
+                                            isThinking -> { /* busy */ }
+                                            inputText.isNotBlank() -> {
+                                                viewModel.sendAgentCommand(inputText)
+                                                inputText = ""
+                                                showQuickCommands = false
+                                            }
+                                            else -> launchVoiceInput()
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    isThinking -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color.White)
+                                        )
+                                    }
+                                    inputText.isNotBlank() -> {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowUpward,
+                                            contentDescription = if (isEnglish) "Send" else "ارسال",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = if (isEnglish) "Voice" else "فرمان صوتی",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Bottom Floating Pill Input Bar (exact match to reference)
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = if (isDark) Color(0xFF111113) else Color(0xFFF3F4F6),
-                    border = BorderStroke(0.9.dp, borderSubtle),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Row(
+                // Scrim over main chat pane when drawer is open (tap to close drawer)
+                if (drawerOpen) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Leading '+' button toggles quick command suggestions
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(surfaceElevated)
-                                .clickable { showQuickCommands = !showQuickCommands },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (showQuickCommands) Icons.Default.Close else Icons.Default.Add,
-                                contentDescription = if (isEnglish) "Quick commands" else "دستورات سریع",
-                                tint = textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Clean borderless input field
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 4.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (inputText.isEmpty()) {
-                                Text(
-                                    text = if (isEnglish) "Type or tap mic to talk" else "بنویس یا با میکروفون بگو...",
-                                    fontSize = 15.5.sp,
-                                    color = textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            BasicTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                maxLines = 4,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = textPrimary,
-                                    fontSize = 15.5.sp
-                                ),
-                                cursorBrush = SolidColor(accentBlue),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(
-                                    onSend = {
-                                        if (inputText.isNotBlank()) {
-                                            viewModel.sendAgentCommand(inputText)
-                                            inputText = ""
-                                            showQuickCommands = false
-                                        }
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // Trailing vibrant blue circle button (Send when text, Voice when empty, Stop square when thinking)
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(accentBlue)
-                                .clickable {
-                                    when {
-                                        isThinking -> { /* busy */ }
-                                        inputText.isNotBlank() -> {
-                                            viewModel.sendAgentCommand(inputText)
-                                            inputText = ""
-                                            showQuickCommands = false
-                                        }
-                                        else -> launchVoiceInput()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                isThinking -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(Color.White)
-                                    )
-                                }
-                                inputText.isNotBlank() -> {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowUpward,
-                                        contentDescription = if (isEnglish) "Send" else "ارسال",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                else -> {
-                                    Icon(
-                                        imageVector = Icons.Default.Mic,
-                                        contentDescription = if (isEnglish) "Voice command" else "فرمان صوتی",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { drawerOpen = false }
+                    )
                 }
             }
         }
@@ -550,15 +913,163 @@ fun OfflineAiAssistantDialog(
 }
 
 @Composable
-private fun MinimalAgentMessageItem(
+private fun HaloGlowingOrb(
+    size: Dp,
+    animated: Boolean
+) {
+    val angle = if (animated) {
+        val infinite = rememberInfiniteTransition(label = "halo_orb")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "halo_orb_angle"
+        ).value
+    } else 25f
+
+    Box(
+        modifier = Modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = this.size.minDimension / 2f
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+
+            // Outer ambient blue halo glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF0A84FF).copy(alpha = 0.34f),
+                        Color(0xFF0A84FF).copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = r * 1.18f
+                ),
+                radius = r * 1.18f,
+                center = center
+            )
+
+            // Deep sapphire sphere base
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF2563EB),
+                        Color(0xFF0D2E6E),
+                        Color(0xFF071330)
+                    ),
+                    center = Offset(center.x - r * 0.22f, center.y - r * 0.25f),
+                    radius = r * 1.15f
+                ),
+                radius = r * 0.90f,
+                center = center
+            )
+
+            // Rotating luminous atmospheric wave band (matching Halo orb in video 00:00)
+            rotate(degrees = angle, pivot = center) {
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF38BDF8).copy(alpha = 0.85f),
+                            Color(0xFFE0F2FE).copy(alpha = 0.95f),
+                            Color(0xFF1D4ED8).copy(alpha = 0.45f),
+                            Color.Transparent
+                        ),
+                        start = Offset(center.x - r * 0.85f, center.y - r * 0.65f),
+                        end = Offset(center.x + r * 0.85f, center.y + r * 0.55f)
+                    ),
+                    radius = r * 0.88f,
+                    center = center
+                )
+            }
+
+            // Crisp specular top highlight
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = Offset(center.x - r * 0.28f, center.y - r * 0.32f),
+                    radius = r * 0.58f
+                ),
+                radius = r * 0.88f,
+                center = center
+            )
+        }
+    }
+}
+
+@Composable
+private fun HaloThinkingText(label: String, color: Color) {
+    val infinite = rememberInfiniteTransition(label = "halo_thinking")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "halo_thinking_alpha"
+    )
+    Text(
+        text = label,
+        fontSize = 15.sp,
+        color = color,
+        modifier = Modifier.alpha(pulse)
+    )
+}
+
+@Composable
+private fun HaloDrawerNavRow(
+    icon: ImageVector,
+    label: String,
+    textPrimary: Color,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HaloAgentMessageItem(
     msg: AgentChatMessage,
     isDark: Boolean,
+    isEnglish: Boolean,
     textPrimary: Color,
     textSecondary: Color,
     surfaceBg: Color,
     borderSubtle: Color,
     accentBlue: Color,
     onCopyText: (String, String) -> Unit,
+    onRegenerate: () -> Unit,
     onSelectReplyDraft: (String) -> Unit,
     onFollowUpClick: (String) -> Unit,
     onConfirmAction: (OfflineSmsAgent.AgentActionRequest) -> Unit,
@@ -566,7 +1077,6 @@ private fun MinimalAgentMessageItem(
     onOpenHit: (OfflineSmsAgent.AgentSearchHit) -> Unit
 ) {
     if (msg.isUser) {
-        // User message: soft dark/light pill aligned to physical Right (matching reference)
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = AbsoluteAlignment.CenterRight
@@ -589,91 +1099,117 @@ private fun MinimalAgentMessageItem(
         return
     }
 
-    // AI Assistant reply: clean, full-width editorial prose directly on canvas + sleek cards
+    var feedbackVote by remember(msg.id) { mutableIntStateOf(0) } // 1 = up, -1 = down
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = msg.text,
             fontSize = 15.5.sp,
-            lineHeight = 24.sp,
-            color = textPrimary.copy(alpha = 0.92f)
+            lineHeight = 24.5.sp,
+            color = textPrimary.copy(alpha = 0.93f)
         )
 
-        // Visual Bank Financial Summary Card
+        // Visual Bank Financial Summary Card (with Halo Ready header bar)
         msg.bankSummary?.let { bank ->
             BankFinancialVisualCard(
                 summary = bank,
+                isEnglish = isEnglish,
                 surfaceBg = surfaceBg,
                 borderSubtle = borderSubtle,
-                textPrimary = textPrimary
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                onCopySummary = {
+                    onCopyText(msg.text, "BankSummary")
+                }
             )
         }
 
         // One-Tap OTP Vault Cards
         if (msg.otpHits.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                msg.otpHits.forEach { otp ->
-                    Surface(
-                        onClick = { onCopyText(otp.code, "OTP") },
-                        shape = RoundedCornerShape(16.dp),
-                        color = surfaceBg,
-                        border = BorderStroke(0.7.dp, borderSubtle),
-                        modifier = Modifier.fillMaxWidth()
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (isDark) Color(0xFF111114) else surfaceBg,
+                border = BorderStroke(0.7.dp, borderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(Icons.Default.Key, null, tint = textSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isEnglish) "OTP Vault" else "خزانه رمز پویا",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(
+                            Icon(Icons.Default.Check, null, tint = Color(0xFF34D399), modifier = Modifier.size(13.dp))
+                            Text(
+                                text = if (isEnglish) "Ready" else "آماده",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF34D399),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.6.dp, color = borderSubtle)
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        msg.otpHits.forEach { otp ->
+                            Row(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(accentBlue.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(surfaceBg)
+                                    .clickable { onCopyText(otp.code, "OTP") }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.Key,
-                                    contentDescription = null,
-                                    tint = accentBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = otp.code,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = accentBlue
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = otp.relativeTime,
+                                            fontSize = 11.5.sp,
+                                            color = textSecondary
+                                        )
+                                    }
                                     Text(
-                                        text = otp.code,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = accentBlue
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = otp.relativeTime,
-                                        fontSize = 11.5.sp,
+                                        text = "${otp.senderName} • ${otp.preview}",
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         color = textSecondary
                                     )
                                 }
-                                Text(
-                                    text = "${otp.senderName} • ${otp.preview}",
-                                    fontSize = 12.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = textSecondary
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "کپی",
+                                    tint = accentBlue,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                Icons.Default.ContentCopy,
-                                contentDescription = "کپی",
-                                tint = accentBlue,
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }
@@ -848,6 +1384,46 @@ private fun MinimalAgentMessageItem(
             }
         }
 
+        // Halo Action Toolbar under AI reply (Copy • Regenerate • Thumbs Up • Thumbs Down)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(top = 2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ContentCopy,
+                contentDescription = if (isEnglish) "Copy" else "کپی",
+                tint = textSecondary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clickable { onCopyText(msg.text, "AIResponse") }
+            )
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = if (isEnglish) "Retry" else "تلاش مجدد",
+                tint = textSecondary,
+                modifier = Modifier
+                    .size(17.dp)
+                    .clickable { onRegenerate() }
+            )
+            Icon(
+                imageVector = Icons.Default.ThumbUpOffAlt,
+                contentDescription = "Like",
+                tint = if (feedbackVote == 1) accentBlue else textSecondary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clickable { feedbackVote = if (feedbackVote == 1) 0 else 1 }
+            )
+            Icon(
+                imageVector = Icons.Default.ThumbDownOffAlt,
+                contentDescription = "Dislike",
+                tint = if (feedbackVote == -1) Color(0xFFFF453A) else textSecondary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clickable { feedbackVote = if (feedbackVote == -1) 0 else -1 }
+            )
+        }
+
         // Dynamic Contextual Follow-Up Chips
         if (msg.suggestedFollowUps.isNotEmpty()) {
             Row(
@@ -880,9 +1456,12 @@ private fun MinimalAgentMessageItem(
 @Composable
 private fun BankFinancialVisualCard(
     summary: OfflineSmsAgent.BankSummary,
+    isEnglish: Boolean,
     surfaceBg: Color,
     borderSubtle: Color,
-    textPrimary: Color
+    textPrimary: Color,
+    textSecondary: Color,
+    onCopySummary: () -> Unit
 ) {
     val depositColor = Color(0xFF34D399)
     val withdrawColor = Color(0xFFF87171)
@@ -891,154 +1470,192 @@ private fun BankFinancialVisualCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = surfaceBg,
         border = BorderStroke(0.7.dp, borderSubtle)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Deposit vs Withdraw Tiles
+        Column {
+            // Halo-style structured card header with green "Ready" badge + Copy icon
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    color = depositColor.copy(alpha = 0.12f)
-                ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.ArrowDownward, null, tint = depositColor, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "واریزی (${summary.depositCount})",
-                                fontSize = 11.5.sp,
-                                color = depositColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            OfflineSmsAgent.formatToman(summary.totalDepositToman),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    color = withdrawColor.copy(alpha = 0.12f)
-                ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.ArrowUpward, null, tint = withdrawColor, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "برداشت (${summary.withdrawCount})",
-                                fontSize = 11.5.sp,
-                                color = withdrawColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            OfflineSmsAgent.formatToman(summary.totalWithdrawToman),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Visual Cashflow Ratio Bar
-            if (summary.totalDepositToman > 0 || summary.totalWithdrawToman > 0) {
+                Icon(Icons.Default.AccountBalance, null, tint = textSecondary, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isEnglish) "Bank Summary" else "گزارش مالی بانکی",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(depositRatio)
-                            .fillMaxHeight()
-                            .background(depositColor)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f - depositRatio)
-                            .fillMaxHeight()
-                            .background(withdrawColor)
+                    Icon(Icons.Default.Check, null, tint = depositColor, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = if (isEnglish) "Ready" else "آماده",
+                        fontSize = 11.5.sp,
+                        color = depositColor,
+                        fontWeight = FontWeight.Medium
                     )
                 }
+                Spacer(Modifier.width(10.dp))
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy",
+                    tint = textSecondary,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .clickable(onClick = onCopySummary)
+                )
             }
+            HorizontalDivider(thickness = 0.6.dp, color = borderSubtle)
 
-            // Last Balance
-            summary.lastBalanceToman?.let { bal ->
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Default.AccountBalance,
-                        null,
-                        tint = Color(0xFF0A84FF),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "آخرین مانده: ${OfflineSmsAgent.formatToman(bal)}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textPrimary
-                    )
-                }
-            }
-
-            // Per-bank breakdown
-            if (summary.bankBreakdown.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    summary.bankBreakdown.forEach { b ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color.White.copy(alpha = 0.04f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = depositColor.copy(alpha = 0.12f)
+                    ) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ArrowDownward, null, tint = depositColor, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    b.bankName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = textPrimary,
-                                    modifier = Modifier.weight(1f)
+                                    "واریزی (${summary.depositCount})",
+                                    fontSize = 11.5.sp,
+                                    color = depositColor,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                if (b.depositToman > 0) {
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                OfflineSmsAgent.formatToman(summary.totalDepositToman),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = withdrawColor.copy(alpha = 0.12f)
+                    ) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ArrowUpward, null, tint = withdrawColor, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "برداشت (${summary.withdrawCount})",
+                                    fontSize = 11.5.sp,
+                                    color = withdrawColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                OfflineSmsAgent.formatToman(summary.totalWithdrawToman),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (summary.totalDepositToman > 0 || summary.totalWithdrawToman > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(depositRatio)
+                                .fillMaxHeight()
+                                .background(depositColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f - depositRatio)
+                                .fillMaxHeight()
+                                .background(withdrawColor)
+                        )
+                    }
+                }
+
+                summary.lastBalanceToman?.let { bal ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.AccountBalance,
+                            null,
+                            tint = Color(0xFF0A84FF),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "آخرین مانده: ${OfflineSmsAgent.formatToman(bal)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary
+                        )
+                    }
+                }
+
+                if (summary.bankBreakdown.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        summary.bankBreakdown.forEach { b ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.04f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        "+${OfflineSmsAgent.formatToman(b.depositToman)}",
-                                        fontSize = 12.sp,
-                                        color = depositColor
+                                        b.bankName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textPrimary,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                if (b.withdrawToman > 0) {
-                                    Text(
-                                        "-${OfflineSmsAgent.formatToman(b.withdrawToman)}",
-                                        fontSize = 12.sp,
-                                        color = withdrawColor
-                                    )
+                                    if (b.depositToman > 0) {
+                                        Text(
+                                            "+${OfflineSmsAgent.formatToman(b.depositToman)}",
+                                            fontSize = 12.sp,
+                                            color = depositColor
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    if (b.withdrawToman > 0) {
+                                        Text(
+                                            "-${OfflineSmsAgent.formatToman(b.withdrawToman)}",
+                                            fontSize = 12.sp,
+                                            color = withdrawColor
+                                        )
+                                    }
                                 }
                             }
                         }

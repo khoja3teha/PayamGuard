@@ -695,7 +695,11 @@ fun PayamGuardApp(
                         )
                     }
 
-                    if (showAiComingSoonDialog) {
+                    AnimatedVisibility(
+                        visible = showAiComingSoonDialog,
+                        enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 14 },
+                        exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 14 }
+                    ) {
                         OfflineAiAssistantDialog(
                             viewModel = viewModel,
                             botAvatarType = settings.botAvatarType,
