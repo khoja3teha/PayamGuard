@@ -1191,7 +1191,8 @@ fun BeuiNativeTabBar(
     items: List<GlisseTabItem>,
     selectedId: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barOpacity: Float = 0.72f
 ) {
     if (items.isEmpty()) return
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1213,9 +1214,24 @@ fun BeuiNativeTabBar(
         label = "beui_pill_slow"
     )
 
-    val outerBg = if (isDark) Color(0xFF141414) else Color(0xFFF3F4F6)
-    val outerBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-    val activePillBg = if (isDark) Color(0xFFF5F5F7) else Color(0xFF141414)
+    val clampedOpacity = barOpacity.coerceIn(0.22f, 0.98f)
+    val outerBg = if (isDark) Color(0xFF161618).copy(alpha = clampedOpacity) else Color(0xFFF3F4F6).copy(alpha = clampedOpacity)
+    val outerSheen = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = if (isDark) 0.14f else 0.45f),
+            Color.White.copy(alpha = 0.02f),
+            Color.Transparent
+        )
+    )
+    val outerBorderBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = if (isDark) 0.28f else 0.65f),
+            Color.White.copy(alpha = if (isDark) 0.08f else 0.18f),
+            Color.White.copy(alpha = if (isDark) 0.18f else 0.40f)
+        )
+    )
+    val activePillBg = if (isDark) Color(0xFFF5F5F7).copy(alpha = (clampedOpacity + 0.22f).coerceAtMost(0.98f))
+    else Color(0xFF141414).copy(alpha = (clampedOpacity + 0.20f).coerceAtMost(0.98f))
     val activeContentColor = if (isDark) Color(0xFF111111) else Color.White
     val inactiveContentColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
 
@@ -1237,7 +1253,8 @@ fun BeuiNativeTabBar(
                 )
                 .clip(CircleShape)
                 .background(outerBg)
-                .border(1.dp, outerBorder, CircleShape)
+                .background(outerSheen)
+                .border(1.dp, outerBorderBrush, CircleShape)
                 .padding(5.dp)
         ) {
             val innerWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }

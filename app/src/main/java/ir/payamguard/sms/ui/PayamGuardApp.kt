@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -48,6 +49,8 @@ import android.speech.RecognizerIntent
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
@@ -465,6 +468,22 @@ fun PayamGuardApp(
                                                         .clip(CircleShape)
                                                         .background(chipBg)
                                                         .border(0.9.dp, chipBorder, CircleShape)
+                                                        .clickable { searchActive = true },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Search,
+                                                        contentDescription = strings.searchPlaceholder,
+                                                        tint = MaterialTheme.colorScheme.onBackground,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(chipBg)
+                                                        .border(0.9.dp, chipBorder, CircleShape)
                                                         .clickable { showAiComingSoonDialog = true },
                                                     contentAlignment = Alignment.Center
                                                 ) {
@@ -477,7 +496,7 @@ fun PayamGuardApp(
                                                 }
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(40.dp)
+                                                        .size(38.dp)
                                                         .clip(CircleShape)
                                                         .background(chipBg)
                                                         .border(0.9.dp, chipBorder, CircleShape)
@@ -509,62 +528,11 @@ fun PayamGuardApp(
                                                 }
                                             }
                                         }
-
-                                        // Full-width pill search bar matching videoframe_10110.jpg
-                                        LiquidGlassInput(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            placeholder = if (isEn) "Search messages" else "جستجو در پیام‌ها...",
-                                            leadingIcon = Icons.Default.Search,
-                                            shape = CircleShape,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
                                     }
                                 }
                             }
                         },
-                        bottomBar = {
-                            val showMainTabs = !isSelectionMode && !searchActive &&
-                                (subView == HomeSubView.LIST || subView == HomeSubView.QUARANTINE || subView == HomeSubView.ARCHIVE)
-                            AnimatedVisibility(
-                                visible = showMainTabs,
-                                enter = fadeIn() + slideInVertically { it / 2 },
-                                exit = fadeOut() + slideOutVertically { it / 2 }
-                            ) {
-                                val isEn = settings.language == "en"
-                                val unreadThreadsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
-                                val currentTabId = when {
-                                    subView == HomeSubView.QUARANTINE -> "SPAM"
-                                    subView == HomeSubView.ARCHIVE -> "ARCHIVE"
-                                    inboxQuickFilter == "UNREAD" -> "UNREAD"
-                                    else -> "ALL"
-                                }
-                                BeuiNativeTabBar(
-                                    modifier = Modifier.navigationBarsPadding(),
-                                    selectedId = currentTabId,
-                                    items = listOf(
-                                        GlisseTabItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
-                                        GlisseTabItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread, unreadThreadsCount),
-                                        GlisseTabItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block, quarantined.size),
-                                        GlisseTabItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive, archivedConversations.size)
-                                    ),
-                                    onSelect = { id ->
-                                        when (id) {
-                                            "ALL" -> {
-                                                inboxQuickFilter = "ALL"
-                                                subView = HomeSubView.LIST
-                                            }
-                                            "UNREAD" -> {
-                                                inboxQuickFilter = "UNREAD"
-                                                subView = HomeSubView.LIST
-                                            }
-                                            "SPAM" -> subView = HomeSubView.QUARANTINE
-                                            "ARCHIVE" -> subView = HomeSubView.ARCHIVE
-                                        }
-                                    }
-                                )
-                            }
-                        },
+                        bottomBar = {},
                         floatingActionButton = {}
                     ) { padding ->
                         Column(
@@ -681,6 +649,50 @@ fun PayamGuardApp(
                         }
                     }
 
+                        // Truly floating translucent tab bar overlay — messages scroll visibly behind it!
+                        val showMainTabs = !isSelectionMode && !searchActive &&
+                            (subView == HomeSubView.LIST || subView == HomeSubView.QUARANTINE || subView == HomeSubView.ARCHIVE)
+                        AnimatedVisibility(
+                            visible = showMainTabs,
+                            enter = fadeIn() + slideInVertically { it / 2 },
+                            exit = fadeOut() + slideOutVertically { it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                        ) {
+                            val isEn = settings.language == "en"
+                            val unreadThreadsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+                            val currentTabId = when {
+                                subView == HomeSubView.QUARANTINE -> "SPAM"
+                                subView == HomeSubView.ARCHIVE -> "ARCHIVE"
+                                inboxQuickFilter == "UNREAD" -> "UNREAD"
+                                else -> "ALL"
+                            }
+                            BeuiNativeTabBar(
+                                selectedId = currentTabId,
+                                barOpacity = settings.tabBarOpacity,
+                                items = listOf(
+                                    GlisseTabItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
+                                    GlisseTabItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread, unreadThreadsCount),
+                                    GlisseTabItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block, quarantined.size),
+                                    GlisseTabItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive, archivedConversations.size)
+                                ),
+                                onSelect = { id ->
+                                    when (id) {
+                                        "ALL" -> {
+                                            inboxQuickFilter = "ALL"
+                                            subView = HomeSubView.LIST
+                                        }
+                                        "UNREAD" -> {
+                                            inboxQuickFilter = "UNREAD"
+                                            subView = HomeSubView.LIST
+                                        }
+                                        "SPAM" -> subView = HomeSubView.QUARANTINE
+                                        "ARCHIVE" -> subView = HomeSubView.ARCHIVE
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     if (showNewMessageDialog) {
@@ -958,7 +970,7 @@ private fun ConversationListScreen(
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull) {
@@ -1032,42 +1044,7 @@ private fun ConversationListScreen(
 
 
 
-            if (!isArchiveFolder && settings.archiveOnTopPull && (archiveRevealed || archivedCount > 0)) {
-                item(key = "archive_top_row") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenArchiveFolder() }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.Archive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(strings.archiveFolderTitle, fontWeight = FontWeight.Bold)
-                            Text("$archivedCount", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                }
-            }
+
 
             val isEnList = settings.language == "en"
             val startOfTodayMs = run {
@@ -1239,16 +1216,48 @@ private fun ConversationListScreen(
                                         )
                                     }
                                     Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 14.sp,
-                                        lineHeight = 19.sp,
-                                        color = if (hasUnread) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
-                                        else if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                        fontWeight = FontWeight.Normal
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (settings.inboxPrivacyBlurPreview) strings.hiddenMessagePreview else item.lastMessage,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 14.sp,
+                                            lineHeight = 19.sp,
+                                            color = if (hasUnread) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+                                            else if (isDarkSheet) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (hasUnread) {
+                                            Spacer(Modifier.width(8.dp))
+                                            val unreadColor = when (settings.unreadBadgeColor) {
+                                                "EMERALD" -> Color(0xFF34D399)
+                                                "OCEAN" -> Color(0xFF0A84FF)
+                                                "ROSE" -> Color(0xFFFB7185)
+                                                "AMBER" -> Color(0xFFFBBF24)
+                                                "WHITE" -> Color.White
+                                                else -> unreadAccent
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(unreadColor)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (item.unreadCount > 99) "99+" else "${item.unreadCount}",
+                                                    color = if (unreadColor.luminance() > 0.55f) Color(0xFF111111) else Color.White,
+                                                    fontSize = (settings.unreadBadgeSizeSp - 2f).coerceIn(10f, 14f).sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
                                     if (!otpSnippet.isNullOrBlank()) {
                                         Spacer(Modifier.height(7.dp))
                                         Row(
@@ -1469,7 +1478,10 @@ fun ConversationScreen(
         } else null
     }
 
+    val chatCanvasBg = if (isDarkTheme) Color(0xFF0B0B0D) else Color.White
     Scaffold(
+        containerColor = chatCanvasBg,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             if (showChatSearchBar) {
                 TopAppBar(
@@ -1493,62 +1505,76 @@ fun ConversationScreen(
                     }
                 )
             } else {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(chatCanvasBg)
                         .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
-                        tint = MaterialTheme.colorScheme.surfaceVariant,
-                        tintAlpha = 0.54f,
-                        highlightAlpha = 0.64f,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                null,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { showContactSheet = true }
                         ) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                            ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 38.dp)
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = displayName,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (pref?.groupMembers?.isNotBlank() == true) "+ ${pref.groupMembers}" else address,
+                                    fontSize = 12.sp,
+                                    color = if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { showContactSheet = true }
-                            ) {
-                                ContactAvatarCircle(displayName = displayName, avatarBitmap = null, size = 38.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                                    if (pref?.groupMembers?.isNotBlank() == true) {
-                                        Text(
-                                            "+ ${pref.groupMembers}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                        }
+                        IconButton(onClick = {
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } catch (_: Exception) {}
+                        }) {
+                            Icon(
+                                Icons.Default.Call,
+                                strings.callAction,
+                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { topMenuExpanded = true }) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
-                            LiquidGlassButtonGroup {
-                                IconButton(onClick = {
-                                    try {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:$address"))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    } catch (_: Exception) {}
-                                }) {
-                                    Icon(Icons.Default.Call, strings.callAction, modifier = Modifier.size(iconSize))
-                                }
-                                Box {
-                                    IconButton(onClick = { topMenuExpanded = true }) {
-                                        Icon(Icons.Default.MoreVert, null, modifier = Modifier.size(iconSize))
-                                    }
                                     DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
                             DropdownMenuItem(
                                 text = { Text(strings.addPeopleAction) },
@@ -1588,18 +1614,20 @@ fun ConversationScreen(
                                     onBack()
                                 }
                             )
-                                    }
-                                }
                             }
                         }
                     }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+                    )
                 }
             }
         }
     ) { padding ->
         var showZoomBadge by remember { mutableStateOf(false) }
-        val latestFontScale by rememberUpdatedState(settings.fontScale)
-        LaunchedEffect(showZoomBadge, settings.fontScale) {
+        val latestChatFontScale by rememberUpdatedState(settings.chatFontScale)
+        LaunchedEffect(showZoomBadge, settings.chatFontScale) {
             if (showZoomBadge) {
                 delay(1200)
                 showZoomBadge = false
@@ -1623,8 +1651,8 @@ fun ConversationScreen(
                                 if (zoom != 1f) {
                                     zoomAccum *= zoom
                                     if (kotlin.math.abs(zoomAccum - 1f) > 0.03f) {
-                                        val nextScale = (latestFontScale * zoomAccum).coerceIn(0.80f, 1.50f)
-                                        viewModel.updateSettings { it.copy(fontScale = nextScale) }
+                                        val nextScale = (latestChatFontScale * zoomAccum).coerceIn(0.75f, 1.90f)
+                                        viewModel.updateSettings { it.copy(chatFontScale = nextScale) }
                                         showZoomBadge = true
                                         zoomAccum = 1f
                                     }
@@ -1709,11 +1737,23 @@ fun ConversationScreen(
                                 ),
                             contentAlignment = if (isSent) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
+                            val modernSentBg = if (settings.sentBubbleColor == "PEACH" && pref?.sentBubbleColor.isNullOrBlank()) {
+                                Color(0xFF0A84FF)
+                            } else {
+                                effectiveSentColor
+                            }
+                            val modernRecvBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFF1F5F9)
+                            val finalBubbleBg = if (isSent) modernSentBg else modernRecvBg
+                            val finalBubbleTextColor = if (isSent) {
+                                if (finalBubbleBg.luminance() > 0.55f) Color(0xFF111111) else Color.White
+                            } else {
+                                if (isDarkTheme) Color(0xFFF2F2F7) else Color(0xFF111111)
+                            }
                             Surface(
-                                color = if (isSent) effectiveSentColor else effectiveReceivedColor,
-                                contentColor = if (isSent) Color(0xFF1C1410) else MaterialTheme.colorScheme.onSurface,
+                                color = finalBubbleBg,
+                                contentColor = finalBubbleTextColor,
                                 shape = bubbleShape,
-                                tonalElevation = 1.dp,
+                                border = if (!isSent && isDarkTheme) BorderStroke(0.5.dp, Color.White.copy(alpha = 0.06f)) else null,
                                 modifier = Modifier
                                     .widthIn(max = 310.dp)
                                     .combinedClickable(
@@ -1726,8 +1766,13 @@ fun ConversationScreen(
                                         onLongClick = { selectedMessageForMenu = msg }
                                     )
                             ) {
-                                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                    Text(msg.body)
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                    Text(
+                                        text = msg.body,
+                                        fontSize = (15.5f * settings.chatFontScale).sp,
+                                        lineHeight = (21.5f * settings.chatFontScale).sp,
+                                        color = finalBubbleTextColor
+                                    )
 
                                     if (linkPreview != null) {
                                         Spacer(Modifier.height(8.dp))
@@ -2017,78 +2062,113 @@ fun ConversationScreen(
                     colorVariant = settings.voiceBeamVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .background(chatCanvasBg)
                     ) {
-                        BorderBeamBox(
-                            cornerRadius = 26.dp,
-                            colorVariant = settings.borderBeamVariant,
-                            borderStyle = settings.borderBeamStyle,
-                            innerGlowEnabled = settings.innerGlowEnabled,
-                            innerGlowStyle = settings.innerGlowStyle,
-                            active = settings.borderBeamEnabled,
-                            modifier = Modifier.weight(1f)
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
-                                value = inputField,
-                                onValueChange = { inputField = it },
-                                placeholder = { Text(strings.messageInputHint) },
-                                leadingIcon = {
-                                    IconButton(onClick = {
+                            val pillBg = if (isDarkTheme) Color(0xFF141416) else Color(0xFFF3F4F6)
+                            val pillBorder = if (isDarkTheme) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.09f)
+                            val hasText = inputField.text.isNotBlank()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(26.dp))
+                                    .background(pillBg)
+                                    .border(1.dp, pillBorder, RoundedCornerShape(26.dp))
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
                                         showEmojiPicker = !showEmojiPicker
                                         if (showEmojiPicker) keyboardController?.hide()
-                                    }) {
-                                        Icon(
-                                            if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
-                                            contentDescription = "Emoji",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                },
-                                trailingIcon = {
-                                    IconButton(onClick = { toggleVoiceTyping() }) {
-                                        Icon(
-                                            if (isVoiceActive) Icons.Default.StopCircle else Icons.Default.Mic,
-                                            contentDescription = "Voice Typing",
-                                            tint = if (isVoiceActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                },
-                                shape = RoundedCornerShape(26.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = 4
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-
-                        MetalCircleButton(
-                            onClick = {
-                                val txt = inputField.text.trim()
-                                if (txt.isNotEmpty()) {
-                                    viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
-                                        if (ok) {
-                                            inputField = TextFieldValue("", TextRange(0))
-                                            onConsumeDraft()
-                                        }
-                                    }
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
+                                        contentDescription = "Emoji",
+                                        tint = if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            },
-                            size = 46.dp,
-                            preset = MetalPreset.CHROMATIC,
-                            strength = 1f,
-                            innerShadow = true,
-                            isDark = isDarkTheme
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                strings.send,
-                                tint = if (isDarkTheme) Color.White else Color(0xFF0F172A),
-                                modifier = Modifier.size(20.dp)
-                            )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (inputField.text.isEmpty()) {
+                                        Text(
+                                            text = strings.messageInputHint,
+                                            fontSize = 15.sp,
+                                            color = if (isDarkTheme) Color(0xFF71717A) else Color(0xFF9CA3AF),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = inputField,
+                                        onValueChange = { inputField = it },
+                                        maxLines = 4,
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            fontSize = 15.sp
+                                        ),
+                                        cursorBrush = SolidColor(Color(0xFF0A84FF)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { toggleVoiceTyping() },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        if (isVoiceActive) Icons.Default.StopCircle else Icons.Default.Mic,
+                                        contentDescription = "Voice Typing",
+                                        tint = if (isVoiceActive) MaterialTheme.colorScheme.error
+                                        else if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasText) Color(0xFF0A84FF) else Color.Transparent)
+                                        .clickable(enabled = hasText) {
+                                            val txt = inputField.text.trim()
+                                            if (txt.isNotEmpty()) {
+                                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                                    if (ok) {
+                                                        inputField = TextFieldValue("", TextRange(0))
+                                                        onConsumeDraft()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = strings.send,
+                                        tint = if (hasText) Color.White
+                                        else if (isDarkTheme) Color(0xFF71717A) else Color(0xFF9CA3AF),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2161,7 +2241,7 @@ fun ConversationScreen(
                     ) {
                         Icon(Icons.Default.TextFields, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "${(settings.fontScale * 100).roundToInt()}%",
+                            text = "${(settings.chatFontScale * 100).roundToInt()}%",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -2680,6 +2760,14 @@ private fun CategorizedSettingsScreen(
 
                     SliderSettingRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
                         viewModel.updateSettings { it.copy(fontScale = v) }
+                    }
+                    SliderSettingRow(
+                        if (settings.language == "en") "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
+                        else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
+                        settings.tabBarOpacity,
+                        0.25f..1.0f
+                    ) { v ->
+                        viewModel.updateSettings { it.copy(tabBarOpacity = v) }
                     }
                     SliderSettingRow("${strings.iconSizeTitle}: ${settings.iconSizeDp.roundToInt()}dp", settings.iconSizeDp, 20f..30f) { v ->
                         viewModel.updateSettings { it.copy(iconSizeDp = v) }
