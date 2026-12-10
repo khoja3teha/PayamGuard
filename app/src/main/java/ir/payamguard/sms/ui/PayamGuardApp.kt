@@ -87,7 +87,10 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -104,7 +107,9 @@ import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.NotificationHelper
 import ir.payamguard.sms.sms.SmsItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class HomeSubView {
@@ -491,40 +496,7 @@ fun PayamGuardApp(
                                     bottom = padding.calculateBottomPadding()
                                 )
                         ) {
-                            if (!isDefaultSms && subView == HomeSubView.LIST) {
-                                LiquidGlassSurface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(22.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    tintAlpha = 0.24f,
-                                    highlightAlpha = 0.60f
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                strings.notDefaultTitle,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Text(
-                                                strings.notDefaultSubtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        Button(
-                                            onClick = onRequestDefaultSms,
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) { Text(strings.setNow) }
-                                    }
-                                }
-                            }
+
 
                             AnimatedContent(
                                 targetState = subView,
@@ -738,6 +710,7 @@ fun PayamGuardApp(
                             conversations = conversations,
                             archivedConversations = archivedConversations,
                             starredMessages = starredMessages,
+                            settings = settings,
                             initialQuery = searchQuery,
                             isEnglish = settings.language == "en",
                             strings = strings,
@@ -751,6 +724,13 @@ fun PayamGuardApp(
                                 activeAddress = conv.address
                                 activeDisplayName = conv.displayName
                                 viewModel.loadConversation(conv.address, conv.threadId)
+                            },
+                            onOpenContact = { phone, name ->
+                                searchActive = false
+                                searchQuery = ""
+                                activeAddress = phone
+                                activeDisplayName = name.ifBlank { phone }
+                                viewModel.loadConversation(phone)
                             }
                         )
                     }
@@ -810,6 +790,18 @@ fun PayamGuardApp(
                             borderBeamVariant = settings.borderBeamVariant,
                             borderBeamStyle = settings.borderBeamStyle,
                             onDismiss = { showAppTour = false }
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !isDefaultSms,
+                        enter = fadeIn(tween(220)),
+                        exit = fadeOut(tween(220))
+                    ) {
+                        DefaultSmsOnboardingScreen(
+                            appTitle = appTitle,
+                            isEnglish = settings.language == "en",
+                            onRequestDefaultSms = onRequestDefaultSms
                         )
                     }
                 }
@@ -3830,19 +3822,101 @@ private data class SearchCategoryCardSpec(
     val icon: ImageVector
 )
 
+private data class SearchConversationMatch(
+    val conversation: ConversationSummary,
+    val snippet: String,
+    val timestamp: Long,
+    val isFromYou: Boolean
+)
+
+private fun groupedCardShape(index: Int, total: Int): RoundedCornerShape {
+    val outer = 20.dp
+    val inner = 4.dp
+    return when {
+        total <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == total - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
+}
+
+@Composable
+private fun HighlightedMatchText(
+    text: String,
+    query: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight = FontWeight.Normal,
+    maxLines: Int = 1,
+    modifier: Modifier = Modifier
+) {
+    val q = query.trim()
+    if (q.isEmpty()) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
+        return
+    }
+    val annotated = remember(text, q) {
+        buildAnnotatedString {
+            val lowerText = text.lowercase()
+            val lowerQ = q.lowercase()
+            var startIndex = 0
+            while (startIndex < text.length) {
+                val matchIdx = lowerText.indexOf(lowerQ, startIndex)
+                if (matchIdx < 0) {
+                    append(text.substring(startIndex))
+                    break
+                }
+                if (matchIdx > startIndex) {
+                    append(text.substring(startIndex, matchIdx))
+                }
+                withStyle(
+                    SpanStyle(
+                        background = Color(0xFFFACC15),
+                        color = Color(0xFF111111),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                ) {
+                    append(text.substring(matchIdx, matchIdx + q.length))
+                }
+                startIndex = matchIdx + q.length
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
+}
+
 @Composable
 private fun DedicatedSearchScreen(
     conversations: List<ConversationSummary>,
     archivedConversations: List<ConversationSummary>,
     starredMessages: List<ir.payamguard.sms.data.StarredMessageEntity>,
+    settings: ir.payamguard.sms.data.AppSettings,
     initialQuery: String,
     isEnglish: Boolean,
     strings: AppStrings,
     onClose: () -> Unit,
-    onOpenConversation: (ConversationSummary) -> Unit
+    onOpenConversation: (ConversationSummary) -> Unit,
+    onOpenContact: (phone: String, displayName: String) -> Unit
 ) {
     BackHandler(enabled = true) { onClose() }
 
+    val context = LocalContext.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val screenBg = if (isDark) Color(0xFF12100E) else Color(0xFFF6F6F8)
     val pillBg = if (isDark) Color(0xFF1E1A16) else Color.White
@@ -3854,12 +3928,77 @@ private fun DedicatedSearchScreen(
 
     var query by remember { mutableStateOf(initialQuery) }
     var selectedCategory by remember { mutableStateOf<SearchFilterCategory?>(null) }
+    var expandAllConversations by remember { mutableStateOf(false) }
+    var expandAllContacts by remember { mutableStateOf(false) }
+
+    // Load all device contacts asynchronously so contacts never messaged before also appear
+    var deviceContacts by remember { mutableStateOf<List<DeviceContact>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        deviceContacts = withContext(Dispatchers.IO) {
+            try {
+                DeviceContactsHelper.loadAllContacts(context)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
 
     val allConversations = remember(conversations, archivedConversations) {
-        (conversations + archivedConversations).distinctBy { it.address }.sortedByDescending { it.timestamp }
+        (conversations + archivedConversations).distinctBy { it.normalizedAddress }.sortedByDescending { it.timestamp }
+    }
+    val convByNorm = remember(allConversations) {
+        allConversations.associateBy { it.normalizedAddress }
     }
     val starredAddresses = remember(starredMessages) {
         starredMessages.map { it.messageKey.substringBefore("_") }.toSet()
+    }
+
+    // Deep SMS body search across ALL messages on device (not just lastMessage)
+    var bodyMatchMap by remember { mutableStateOf<Map<String, Triple<String, Long, Boolean>>>(emptyMap()) }
+    LaunchedEffect(query) {
+        expandAllConversations = false
+        expandAllContacts = false
+        val q = query.trim()
+        if (q.isEmpty()) {
+            bodyMatchMap = emptyMap()
+            return@LaunchedEffect
+        }
+        delay(120)
+        bodyMatchMap = withContext(Dispatchers.IO) {
+            val found = LinkedHashMap<String, Triple<String, Long, Boolean>>()
+            try {
+                val projection = arrayOf(
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY,
+                    Telephony.Sms.DATE,
+                    Telephony.Sms.TYPE
+                )
+                context.contentResolver.query(
+                    Telephony.Sms.CONTENT_URI,
+                    projection,
+                    "${Telephony.Sms.BODY} LIKE ?",
+                    arrayOf("%$q%"),
+                    "${Telephony.Sms.DATE} DESC"
+                )?.use { cursor ->
+                    val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                    val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
+                    val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
+                    val typeIdx = cursor.getColumnIndex(Telephony.Sms.TYPE)
+                    while (cursor.moveToNext() && found.size < 60) {
+                        val addr = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
+                        if (addr.isBlank()) continue
+                        val norm = SpamFilterEngine.normalizePhone(addr)
+                        if (!found.containsKey(norm)) {
+                            val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
+                            val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                            val isSent = if (typeIdx >= 0) cursor.getInt(typeIdx) == Telephony.Sms.MESSAGE_TYPE_SENT else false
+                            found[norm] = Triple(body, date, isSent)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            found
+        }
     }
 
     val categories = remember {
@@ -3881,31 +4020,61 @@ private fun DedicatedSearchScreen(
         return name.any { it.isLetter() }
     }
 
-    val filteredResults = remember(allConversations, query, selectedCategory, starredAddresses) {
+    // Matching conversations (name, phone, lastMessage, OR deep body search across all SMS)
+    val conversationMatches = remember(allConversations, convByNorm, query, selectedCategory, starredAddresses, bodyMatchMap) {
         val q = query.trim().lowercase()
-        allConversations.filter { conv ->
+        val results = mutableListOf<SearchConversationMatch>()
+        allConversations.forEach { conv ->
             val bodyLower = conv.lastMessage.lowercase()
             val matchesCat = when (selectedCategory) {
                 null -> true
                 SearchFilterCategory.UNREAD -> conv.unreadCount > 0
                 SearchFilterCategory.KNOWN -> isKnownContact(conv)
                 SearchFilterCategory.UNKNOWN -> !isKnownContact(conv)
-                SearchFilterCategory.STARRED -> starredAddresses.contains(SpamFilterEngine.normalizePhone(conv.address))
+                SearchFilterCategory.STARRED -> starredAddresses.contains(conv.normalizedAddress)
                 SearchFilterCategory.IMAGES -> bodyLower.contains("image") || bodyLower.contains("photo") || bodyLower.contains("jpg") || bodyLower.contains("png") || bodyLower.contains("عکس") || bodyLower.contains("تصویر")
                 SearchFilterCategory.VIDEOS -> bodyLower.contains("video") || bodyLower.contains("mp4") || bodyLower.contains("ویدیو") || bodyLower.contains("فیلم") || bodyLower.contains("کلیپ")
                 SearchFilterCategory.PLACES -> bodyLower.contains("maps.google") || bodyLower.contains("goo.gl/maps") || bodyLower.contains("neshan") || bodyLower.contains("balad") || bodyLower.contains("location") || bodyLower.contains("آدرس") || bodyLower.contains("لوکیشن") || bodyLower.contains("مکان")
                 SearchFilterCategory.LINKS -> LinkParser.extractFirstLink(conv.lastMessage) != null || bodyLower.contains("http") || bodyLower.contains("www.") || bodyLower.contains(".ir") || bodyLower.contains(".com")
             }
-            val matchesQuery = if (q.isBlank()) true else {
-                conv.displayName.lowercase().contains(q) ||
-                    conv.address.lowercase().contains(q) ||
-                    bodyLower.contains(q)
+            if (!matchesCat) return@forEach
+
+            if (q.isBlank()) {
+                results.add(SearchConversationMatch(conv, conv.lastMessage, conv.timestamp, false))
+            } else {
+                val deepHit = bodyMatchMap[conv.normalizedAddress]
+                val nameOrAddrHit = conv.displayName.lowercase().contains(q) || conv.address.lowercase().contains(q)
+                val lastBodyHit = bodyLower.contains(q)
+                when {
+                    deepHit != null && !nameOrAddrHit -> {
+                        results.add(SearchConversationMatch(conv, deepHit.first, deepHit.second.takeIf { it > 0L } ?: conv.timestamp, deepHit.third))
+                    }
+                    nameOrAddrHit || lastBodyHit || deepHit != null -> {
+                        val snippet = if (deepHit != null && !lastBodyHit) deepHit.first else conv.lastMessage
+                        val ts = if (deepHit != null && !lastBodyHit && deepHit.second > 0L) deepHit.second else conv.timestamp
+                        val fromYou = if (deepHit != null && !lastBodyHit) deepHit.third else false
+                        results.add(SearchConversationMatch(conv, snippet, ts, fromYou))
+                    }
+                }
             }
-            matchesCat && matchesQuery
+        }
+        results
+    }
+
+    // Matching phone contacts (includes contacts never messaged before!)
+    val contactMatches = remember(deviceContacts, query) {
+        val q = query.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() || it == '+' }
+        if (q.isEmpty()) emptyList()
+        else deviceContacts.filter { c ->
+            c.name.lowercase().contains(q) ||
+                c.phone.lowercase().contains(q) ||
+                (qDigits.isNotEmpty() && c.phone.filter { it.isDigit() || it == '+' }.contains(qDigits))
         }
     }
 
-    val showResults = query.isNotBlank() || selectedCategory != null
+    val isTypingSearch = query.isNotBlank()
+    val showCategoryResults = !isTypingSearch && selectedCategory != null
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -3916,9 +4085,10 @@ private fun DedicatedSearchScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // نوار جستجوی کپسولی بالا با دکمه بازگشت
+            // Top Pill Search Bar with Back arrow & Clear X
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = pillBg,
@@ -3949,7 +4119,7 @@ private fun DedicatedSearchScreen(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = if (isEnglish) "Search messages" else "جستجوی پیام‌ها",
+                                text = if (isEnglish) "Search messages & contacts" else "جستجو در پیام‌ها و مخاطبین",
                                 color = textSecondary,
                                 fontSize = 16.sp,
                                 maxLines = 1,
@@ -3973,8 +4143,8 @@ private fun DedicatedSearchScreen(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = strings.cancel,
-                                tint = textSecondary,
-                                modifier = Modifier.size(20.dp)
+                                tint = textPrimary,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -3983,73 +4153,9 @@ private fun DedicatedSearchScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // شبکه ۲ ستونه ۸ کارت فیلتر هوشمند (مطابق طرح Google Messages Search)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                categories.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        pair.forEach { spec ->
-                            val isSelected = selectedCategory == spec.category
-                            Surface(
-                                onClick = {
-                                    selectedCategory = if (isSelected) null else spec.category
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (isSelected) cardSelectedBg else cardBg,
-                                border = if (isSelected) {
-                                    BorderStroke(1.2.dp, iconAccent.copy(alpha = 0.75f))
-                                } else if (!isDark) {
-                                    BorderStroke(0.7.dp, Color.Black.copy(alpha = 0.06f))
-                                } else null,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(58.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = spec.icon,
-                                        contentDescription = null,
-                                        tint = iconAccent,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                    Text(
-                                        text = if (isEnglish) spec.labelEn else spec.labelFa,
-                                        color = textPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (showResults) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = if (isEnglish) {
-                        "${filteredResults.size} result(s)"
-                    } else {
-                        "${filteredResults.size} نتیجه"
-                    },
-                    color = textSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                )
-
-                if (filteredResults.isEmpty()) {
+            // Mode 1: Typing live search -> Grouped "Conversations" + "Contacts" (matching reference screenshot)
+            if (isTypingSearch) {
+                if (conversationMatches.isEmpty() && contactMatches.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4057,75 +4163,261 @@ private fun DedicatedSearchScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isEnglish) "No matching messages" else "پیامی با این مشخصات یافت نشد",
+                            text = if (isEnglish) "No matching messages or contacts" else "پیام یا مخاطبی یافت نشد",
                             color = textSecondary,
-                            fontSize = 14.sp
+                            fontSize = 14.5.sp
                         )
                     }
                 } else {
+                    val shownConvs = if (expandAllConversations) conversationMatches else conversationMatches.take(3)
+                    val shownContacts = if (expandAllContacts) contactMatches else contactMatches.take(3)
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        items(filteredResults, key = { it.address }) { conv ->
-                            Surface(
-                                onClick = { onOpenConversation(conv) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = cardBg,
-                                border = if (!isDark) BorderStroke(0.6.dp, Color.Black.copy(alpha = 0.06f)) else null,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                        // Section 1: Conversations
+                        if (conversationMatches.isNotEmpty()) {
+                            item(key = "hdr_conversations") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ContactAvatarCircle(
-                                        displayName = conv.displayName,
-                                        avatarBitmap = conv.avatarBitmap,
-                                        size = 42.dp
+                                    Text(
+                                        text = if (isEnglish) "Conversations" else "گفتگوها",
+                                        color = textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = conv.displayName,
-                                                color = textPrimary,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (conv.unreadCount > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(iconAccent)
-                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "${conv.unreadCount}",
-                                                        color = if (isDark) Color(0xFF1A1410) else Color.White,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Spacer(Modifier.height(2.dp))
+                                    if (conversationMatches.size > 3) {
                                         Text(
-                                            text = conv.lastMessage,
+                                            text = if (expandAllConversations) {
+                                                if (isEnglish) "Show less" else "کمتر"
+                                            } else {
+                                                if (isEnglish) "See all" else "مشاهده همه"
+                                            },
+                                            color = iconAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { expandAllConversations = !expandAllConversations }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            items(shownConvs.size, key = { idx -> "conv_${shownConvs[idx].conversation.normalizedAddress}" }) { idx ->
+                                val match = shownConvs[idx]
+                                val conv = match.conversation
+                                val cardShape = groupedCardShape(idx, shownConvs.size)
+                                val dateStr = CalibratedDateFormatter.formatListTimestamp(
+                                    match.timestamp,
+                                    settings.calendarType,
+                                    settings.jalaliDayOffset,
+                                    settings.language
+                                )
+                                val snippetDisplay = if (match.isFromYou) {
+                                    (if (isEnglish) "You: " else "شما: ") + match.snippet
+                                } else {
+                                    match.snippet
+                                }
+
+                                Surface(
+                                    onClick = { onOpenConversation(conv) },
+                                    shape = cardShape,
+                                    color = cardBg,
+                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        ContactAvatarCircle(
+                                            displayName = conv.displayName,
+                                            avatarBitmap = conv.avatarBitmap,
+                                            size = 44.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                HighlightedMatchText(
+                                                    text = conv.displayName,
+                                                    query = query,
+                                                    color = textPrimary,
+                                                    fontSize = 15.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = dateStr,
+                                                    color = textSecondary,
+                                                    fontSize = 12.5.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                            HighlightedMatchText(
+                                                text = snippetDisplay,
+                                                query = query,
+                                                color = textSecondary,
+                                                fontSize = 13.5.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Section 2: Contacts (including people never messaged before)
+                        if (contactMatches.isNotEmpty()) {
+                            item(key = "hdr_contacts") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp)
+                                        .padding(top = if (conversationMatches.isNotEmpty()) 18.dp else 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isEnglish) "Contacts" else "مخاطبین",
+                                        color = textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (contactMatches.size > 3) {
+                                        Text(
+                                            text = if (expandAllContacts) {
+                                                if (isEnglish) "Show less" else "کمتر"
+                                            } else {
+                                                if (isEnglish) "See all" else "مشاهده همه"
+                                            },
+                                            color = iconAccent,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { expandAllContacts = !expandAllContacts }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            items(shownContacts.size, key = { idx -> "contact_${shownContacts[idx].phone}_$idx" }) { idx ->
+                                val contact = shownContacts[idx]
+                                val cardShape = groupedCardShape(idx, shownContacts.size)
+
+                                Surface(
+                                    onClick = { onOpenContact(contact.phone, contact.name) },
+                                    shape = cardShape,
+                                    color = cardBg,
+                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        ContactAvatarCircle(
+                                            displayName = contact.name,
+                                            avatarBitmap = null,
+                                            size = 44.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            HighlightedMatchText(
+                                                text = contact.name,
+                                                query = query,
+                                                color = textPrimary,
+                                                fontSize = 15.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            HighlightedMatchText(
+                                                text = contact.phone,
+                                                query = query,
+                                                color = textSecondary,
+                                                fontSize = 13.5.sp
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isEnglish) "Mobile" else "موبایل",
                                             color = textSecondary,
-                                            fontSize = 13.sp,
-                                            maxLines = 2,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Mode 2: Empty query -> 8-card Category Filter Grid
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    categories.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { spec ->
+                                val isSelected = selectedCategory == spec.category
+                                Surface(
+                                    onClick = {
+                                        selectedCategory = if (isSelected) null else spec.category
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (isSelected) cardSelectedBg else cardBg,
+                                    border = if (isSelected) {
+                                        BorderStroke(1.2.dp, iconAccent.copy(alpha = 0.75f))
+                                    } else if (!isDark) {
+                                        BorderStroke(0.7.dp, Color.Black.copy(alpha = 0.06f))
+                                    } else null,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(58.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = spec.icon,
+                                            contentDescription = null,
+                                            tint = iconAccent,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                        Text(
+                                            text = if (isEnglish) spec.labelEn else spec.labelFa,
+                                            color = textPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -4134,6 +4426,169 @@ private fun DedicatedSearchScreen(
                         }
                     }
                 }
+
+                if (showCategoryResults) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = if (isEnglish) "${conversationMatches.size} result(s)" else "${conversationMatches.size} نتیجه",
+                        color = textSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                    if (conversationMatches.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isEnglish) "No matching messages" else "پیامی با این مشخصات یافت نشد",
+                                color = textSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
+                        ) {
+                            items(conversationMatches.size, key = { idx -> "cat_${conversationMatches[idx].conversation.normalizedAddress}" }) { idx ->
+                                val match = conversationMatches[idx]
+                                val conv = match.conversation
+                                Surface(
+                                    onClick = { onOpenConversation(conv) },
+                                    shape = groupedCardShape(idx, conversationMatches.size),
+                                    color = cardBg,
+                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        ContactAvatarCircle(
+                                            displayName = conv.displayName,
+                                            avatarBitmap = conv.avatarBitmap,
+                                            size = 42.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = conv.displayName,
+                                                color = textPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = match.snippet,
+                                                color = textSecondary,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun DefaultSmsOnboardingScreen(
+    appTitle: String,
+    isEnglish: Boolean,
+    onRequestDefaultSms: () -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bgColor = if (isDark) Color(0xFF141210) else Color(0xFFFAFAFC)
+    val headerBg = if (isDark) Color(0xFF1E1B18) else Color(0xFFF3F4F6)
+    val titleColor = if (isDark) Color(0xFFF4F4F6) else Color(0xFF111827)
+    val promptColor = if (isDark) Color(0xFFD6D3D1) else Color(0xFF374151)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {},
+        color = bgColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+        ) {
+            // Top bar matching the clean Messages default-app onboarding header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerBg)
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = appTitle,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Centered interactive Bencho Particles hero + prompt + Bencho SlideToConfirm
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                ParticlesHero(
+                    size = 276.dp,
+                    reach = 82f,
+                    force = 62f
+                )
+
+                Spacer(Modifier.height(28.dp))
+
+                Text(
+                    text = if (isEnglish) {
+                        "To use $appTitle, make it your default SMS app"
+                    } else {
+                        "برای استفاده از $appTitle، آن را به عنوان پیام‌رسان پیش‌فرض تنظیم کنید"
+                    },
+                    fontSize = 15.5.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = promptColor,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(Modifier.height(28.dp))
+
+                BenchoSlideToConfirm(
+                    label = if (isEnglish) "Slide to set default SMS" else "برای پیش‌فرض شدن بکشید",
+                    confirmedLabel = if (isEnglish) "Opening system prompt..." else "در حال تنظیم...",
+                    onConfirm = onRequestDefaultSms,
+                    width = 296.dp,
+                    height = 56.dp
+                )
             }
         }
     }
