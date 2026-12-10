@@ -480,22 +480,6 @@ fun PayamGuardApp(
                                                             modifier = Modifier.size(19.dp)
                                                         )
                                                     }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(38.dp)
-                                                            .clip(CircleShape)
-                                                            .background(chipBg)
-                                                            .border(0.9.dp, chipBorder, CircleShape)
-                                                            .clickable { showNewMessageDialog = true },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Edit,
-                                                            contentDescription = strings.newMessageTitle,
-                                                            tint = MaterialTheme.colorScheme.onBackground,
-                                                            modifier = Modifier.size(19.dp)
-                                                        )
-                                                    }
                                                 }
                                             }
                                         }
@@ -670,6 +654,25 @@ fun PayamGuardApp(
                                         "ARCHIVE" -> subView = HomeSubView.ARCHIVE
                                     }
                                 }
+                            )
+                        }
+                    }
+
+                    // دکمه شناور و قابل درگ پیام جدید (پورت بومی DraggingBall)
+                    if (subView == HomeSubView.LIST && !isSelectionMode && !searchActive) {
+                        DraggingBallFab(
+                            defaultOnRight = settings.language != "en",
+                            onClick = { showNewMessageDialog = true },
+                            stretch = 36,
+                            give = 50,
+                            size = 56.dp,
+                            grip = 50
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = strings.newMessageTitle,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
