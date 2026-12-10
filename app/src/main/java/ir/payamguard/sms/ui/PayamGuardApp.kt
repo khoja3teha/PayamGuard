@@ -469,7 +469,7 @@ fun PayamGuardApp(
                                 enter = fadeIn() + slideInVertically { it / 2 },
                                 exit = fadeOut() + slideOutVertically { it / 2 }
                             ) {
-                                GlisseFloatingTabBar(
+                                BeuiNativeTabBar(
                                     modifier = Modifier.navigationBarsPadding(),
                                     selectedId = when (subView) {
                                         HomeSubView.ARCHIVE -> HomeSubView.LIST.name

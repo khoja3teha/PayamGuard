@@ -13,6 +13,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -1164,6 +1168,204 @@ fun GlisseFloatingTabBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * Native Floating Tab Bar inspired by @beui-pro/native-tab-bar & iOS 26 Liquid Glass:
+ * - Floating frosted glass dock with crisp specular rim & soft elevation shadow
+ * - Active tab smoothly expands with spring physics into a luminous labeled pill
+ * - Inactive tabs remain clean, spacious icons (zero truncated labels)
+ * - Supports both tap and native horizontal drag-to-scrub switching (RTL & LTR aware)
+ */
+@Composable
+fun BeuiNativeTabBar(
+    items: List<GlisseTabItem>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .shadow(
+                    elevation = if (isDark) 18.dp else 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.45f)
+                )
+        ) {
+            val totalWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+
+            fun selectAtX(xPx: Float) {
+                val frac = (xPx / totalWidthPx).coerceIn(0f, 0.999f)
+                val logicalFrac = if (isRtl) 1f - frac else frac
+                val targetIdx = (logicalFrac * items.size).toInt().coerceIn(0, items.lastIndex)
+                val target = items[targetIdx]
+                if (target.id != selectedId) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(target.id)
+                }
+            }
+
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(items, selectedId, isRtl, totalWidthPx) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            selectAtX(change.position.x)
+                        }
+                    },
+                shape = CircleShape,
+                tint = if (isDark) Color(0xFF1F1B18) else Color.White,
+                tintAlpha = if (isDark) 0.78f else 0.86f,
+                borderWidth = 1.dp,
+                highlightAlpha = if (isDark) 0.52f else 0.72f,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    items.forEach { item ->
+                        val selected = item.id == selectedId
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val pressed by interactionSource.collectIsPressedAsState()
+
+                        val pillScale by animateFloatAsState(
+                            targetValue = if (pressed) 0.94f else 1f,
+                            animationSpec = spring(dampingRatio = 0.60f, stiffness = 500f),
+                            label = "beui_tab_press"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            },
+                            animationSpec = tween(180),
+                            label = "beui_tab_tint"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .scale(pillScale)
+                                .fillMaxHeight()
+                                .animateContentSize(
+                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 420f)
+                                )
+                                .clip(CircleShape)
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.10f)
+                                                    )
+                                                )
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                brush = Brush.linearGradient(
+                                                    listOf(
+                                                        Color.White.copy(alpha = if (isDark) 0.55f else 0.85f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                                        Color.White.copy(alpha = 0.18f)
+                                                    )
+                                                ),
+                                                shape = CircleShape
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null
+                                ) {
+                                    if (!selected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(item.id)
+                                }
+                                .padding(horizontal = if (selected) 15.dp else 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.label,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (item.badgeCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 7.dp, y = (-4).dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.error)
+                                                .border(0.8.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (item.badgeCount > 99) "99+" else "${item.badgeCount}",
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = expandHorizontally(
+                                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f)
+                                    ) + fadeIn(tween(160)),
+                                    exit = shrinkHorizontally(tween(140)) + fadeOut(tween(100))
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(Modifier.width(7.dp))
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
