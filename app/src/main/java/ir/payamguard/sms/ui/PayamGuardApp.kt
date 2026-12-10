@@ -38,6 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -2959,7 +2961,51 @@ private fun CategorizedSettingsScreen(
                 }
 
                 SettingsCategory.APPEARANCE -> {
-                    BeuiSettingsSectionHeader(if (isEn) "Language & Theme" else "زبان و تم")
+                    // Subtitle matching "Make it yours. Changes apply right away." in video 2.mp4
+                    Text(
+                        text = if (isEn) "Make it yours. Changes apply right away."
+                        else "برنامه را به سلیقه خود بسازید. تغییرات همان لحظه اعمال می‌شوند.",
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 14.dp)
+                    )
+
+                    // Live interactive preview card with animated accent bars
+                    BeuiAppearancePreviewCard(
+                        appTitle = appDisplayName,
+                        accentKey = settings.accentColor,
+                        isEnglish = isEn,
+                        bubbleCornerDp = settings.bubbleCornerDp,
+                        smartFilterEnabled = settings.smartFilterEnabled,
+                        onToggleSmartFilter = { v -> viewModel.updateSettings { it.copy(smartFilterEnabled = v) } }
+                    )
+
+                    // THEME segmented bar
+                    BeuiSettingsSectionHeader(if (isEn) "Theme" else "تم برنامه")
+                    BeuiThemeSegmentedBar(
+                        selectedTheme = settings.themeMode,
+                        accentKey = settings.accentColor,
+                        isEnglish = isEn,
+                        onSelect = { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
+                    )
+
+                    // ACCENT circular swatches
+                    BeuiSettingsSectionHeader(if (isEn) "Accent" else "رنگ اصلی")
+                    BeuiAccentSwatchRow(
+                        selectedAccent = settings.accentColor,
+                        onSelect = { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
+                    )
+
+                    // ASSISTANT AVATAR rounded-square tiles (matching APP ICON grid in video 2.mp4)
+                    BeuiSettingsSectionHeader(strings.botAvatarTypeTitle)
+                    BeuiAvatarTileGrid(
+                        selectedAvatar = settings.botAvatarType,
+                        accentKey = settings.accentColor,
+                        onSelect = { v -> viewModel.updateSettings { it.copy(botAvatarType = v) } }
+                    )
+
+                    // Language & Fonts
+                    BeuiSettingsSectionHeader(if (isEn) "Language & Fonts" else "زبان و فونت‌ها")
                     BeuiSettingsGroup {
                         BeuiChipRow(
                             strings.languageTitle,
@@ -2967,33 +3013,6 @@ private fun CategorizedSettingsScreen(
                             settings.language
                         ) { v -> viewModel.updateSettings { it.copy(language = v) } }
                         BeuiRowDivider(indented = false)
-                        BeuiChipRow(
-                            strings.themeTitle,
-                            listOf(
-                                "DARK" to if (isEn) "Dark" else "تاریک",
-                                "AMOLED" to "AMOLED",
-                                "LIGHT" to if (isEn) "Light" else "روشن",
-                                "SYSTEM" to if (isEn) "System" else "سیستم"
-                            ),
-                            settings.themeMode
-                        ) { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiChipRow(
-                            strings.accentTitle,
-                            listOf(
-                                "PEACH" to if (isEn) "Peach" else "هلویی",
-                                "EMERALD" to if (isEn) "Emerald" else "زمردی",
-                                "OCEAN" to if (isEn) "Ocean" else "اقیانوسی",
-                                "VIOLET" to if (isEn) "Violet" else "بنفش",
-                                "AMBER" to if (isEn) "Amber" else "کهربایی",
-                                "ROSE" to if (isEn) "Rose" else "یاقوتی"
-                            ),
-                            settings.accentColor
-                        ) { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
-                    }
-
-                    BeuiSettingsSectionHeader(if (isEn) "Typography & Layout" else "فونت و چیدمان")
-                    BeuiSettingsGroup {
                         Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             FontDropdownSettingRow(
                                 title = strings.fontFamilyTitle,
@@ -3006,7 +3025,11 @@ private fun CategorizedSettingsScreen(
                         BeuiSliderRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
                             viewModel.updateSettings { it.copy(fontScale = v) }
                         }
-                        BeuiRowDivider(indented = false)
+                    }
+
+                    // Layout & Unread Badge
+                    BeuiSettingsSectionHeader(if (isEn) "Layout & Badges" else "چیدمان و نشان خوانده‌نشده")
+                    BeuiSettingsGroup {
                         BeuiSliderRow(
                             if (isEn) "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
                             else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
@@ -3028,10 +3051,7 @@ private fun CategorizedSettingsScreen(
                             checked = settings.showInboxCardBorder,
                             onCheckedChange = { v -> viewModel.updateSettings { it.copy(showInboxCardBorder = v) } }
                         )
-                    }
-
-                    BeuiSettingsSectionHeader(if (isEn) "Badges & Assistant Avatar" else "نشان خوانده‌نشده و آواتار")
-                    BeuiSettingsGroup {
+                        BeuiRowDivider(indented = false)
                         BeuiSliderRow("${strings.unreadSizeTitle}: ${settings.unreadBadgeSizeSp.roundToInt()}sp", settings.unreadBadgeSizeSp, 11f..22f) { v ->
                             viewModel.updateSettings { it.copy(unreadBadgeSizeSp = v) }
                         }
@@ -3048,17 +3068,6 @@ private fun CategorizedSettingsScreen(
                             ),
                             settings.unreadBadgeColor
                         ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiChipRow(
-                            strings.botAvatarTypeTitle,
-                            listOf(
-                                "CLOVER" to "Clover",
-                                "CAT" to "Cat",
-                                "STAR" to "Star",
-                                "DROID" to "Droid"
-                            ),
-                            settings.botAvatarType
-                        ) { v -> viewModel.updateSettings { it.copy(botAvatarType = v) } }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
@@ -3268,90 +3277,162 @@ private fun CategorizedSettingsScreen(
                     val hasOverlayPerm = remember(settings.popupOnIncomingSms) {
                         NotificationHelper.canDrawOverlays(context)
                     }
-                    BeuiSettingsSectionHeader(if (isEn) "Notification Bar & Quick Reply" else "نوار اعلان و پاسخ سریع")
-                    BeuiSettingsGroup {
-                        BeuiToggleRow(title = strings.notifEnabledTitle, checked = settings.notificationsEnabled) { v ->
-                            viewModel.updateSettings { it.copy(notificationsEnabled = v) }
-                        }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(
-                            title = if (isEn) "Direct Reply in Notification" else "پاسخ مستقیم در نوار اعلان",
-                            subtitle = if (isEn) "Type and send replies directly from the notification bar" else "تایپ و ارسال پاسخ پیامک بدون باز کردن برنامه از داخل نوار اعلان",
-                            checked = settings.notificationDirectReplyEnabled
-                        ) { v -> viewModel.updateSettings { it.copy(notificationDirectReplyEnabled = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(title = strings.notifOtpTitle, checked = settings.notificationShowOtpAction) { v ->
-                            viewModel.updateSettings { it.copy(notificationShowOtpAction = v) }
-                        }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(title = strings.notifHideBodyTitle, checked = settings.notificationPrivacyHideBody) { v ->
-                            viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) }
-                        }
+                    val activeKindsCount = listOf(
+                        settings.notificationDirectReplyEnabled,
+                        settings.notificationShowOtpAction,
+                        settings.notificationSound,
+                        settings.notificationVibrate,
+                        settings.popupOnIncomingSms
+                    ).count { it }
+
+                    val filterDisplay = when (settings.notifFilterMode) {
+                        "BANK_ONLY" -> if (isEn) "Banks & OTP" else "بانک‌ها و رمز پویا"
+                        "SELECTED_CONTACTS" -> if (isEn) "Selected" else "مخاطبین انتخابی"
+                        "NONE" -> if (isEn) "Muted" else "خاموش"
+                        else -> if (isEn) "All" else "همه"
                     }
 
-                    BeuiSettingsSectionHeader(if (isEn) "New Message Popup (Outside App)" else "پاپ‌آپ پیام جدید (خارج از برنامه)")
+                    // Dynamic live subtitle matching "4 kinds on..." / "Everything's paused for now." in video 3.mp4
+                    Text(
+                        text = if (!settings.notificationsEnabled) {
+                            if (isEn) "Everything's paused for now." else "همه اعلان‌ها فعلاً متوقف شده‌اند."
+                        } else {
+                            if (isEn) "$activeKindsCount active · Filter: $filterDisplay"
+                            else "$activeKindsCount قابلیت فعال · فیلتر: $filterDisplay"
+                        },
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 14.dp)
+                    )
+
+                    // Live stacked notification preview card
+                    BeuiNotificationPreviewCard(
+                        enabled = settings.notificationsEnabled,
+                        hideBody = settings.notificationPrivacyHideBody,
+                        otpAction = settings.notificationShowOtpAction,
+                        directReply = settings.notificationDirectReplyEnabled,
+                        popupEnabled = settings.popupOnIncomingSms,
+                        sound = settings.notificationSound,
+                        vibrate = settings.notificationVibrate,
+                        filterLabel = filterDisplay,
+                        isEnglish = isEn
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // Standalone master switch card ("Allow notifications")
                     BeuiSettingsGroup {
                         BeuiToggleRow(
-                            title = if (isEn) "Show Popup for New SMS" else "نمایش پاپ‌آپ برای پیامک‌های جدید",
-                            subtitle = if (isEn) "Float a quick-reply popup when outside Amessages" else "نمایش پنجره شناور پاسخ سریع هنگام دریافت پیامک وقتی در برنامه نیستید",
-                            checked = settings.popupOnIncomingSms
-                        ) { v -> viewModel.updateSettings { it.copy(popupOnIncomingSms = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(
-                            title = if (isEn) "Show Popup on Lock Screen" else "نمایش پاپ‌آپ روی صفحه قفل",
-                            subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید حتی زمانی که صفحه گوشی قفل است",
-                            checked = settings.popupShowOnLockScreen
-                        ) { v -> viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) } }
-                        if (settings.popupOnIncomingSms) {
+                            title = if (isEn) "Allow notifications" else "اجازه نمایش اعلان‌ها",
+                            checked = settings.notificationsEnabled,
+                            onCheckedChange = { v -> viewModel.updateSettings { it.copy(notificationsEnabled = v) } }
+                        )
+                    }
+
+                    // Dim all lower groups smoothly when notifications are paused (matching video 3.mp4)
+                    val controlsAlpha by animateFloatAsState(
+                        targetValue = if (settings.notificationsEnabled) 1f else 0.42f,
+                        animationSpec = tween(220),
+                        label = "notif_controls_alpha"
+                    )
+
+                    Column(modifier = Modifier.alpha(controlsAlpha)) {
+                        BeuiSettingsSectionHeader(if (isEn) "What you hear about" else "نوار اعلان و محتوا")
+                        BeuiSettingsGroup {
+                            BeuiToggleRow(
+                                icon = Icons.AutoMirrored.Filled.Reply,
+                                title = if (isEn) "Direct Reply" else "پاسخ مستقیم در نوار اعلان",
+                                subtitle = if (isEn) "Reply directly from the notification bar" else "ارسال پاسخ بدون باز کردن برنامه",
+                                checked = settings.notificationDirectReplyEnabled
+                            ) { v -> viewModel.updateSettings { it.copy(notificationDirectReplyEnabled = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Key,
+                                title = strings.notifOtpTitle,
+                                subtitle = if (isEn) "One-tap copy for verification codes" else "دکمه کپی فوری رمزهای پویا و تایید",
+                                checked = settings.notificationShowOtpAction
+                            ) { v -> viewModel.updateSettings { it.copy(notificationShowOtpAction = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.VisibilityOff,
+                                title = strings.notifHideBodyTitle,
+                                subtitle = if (isEn) "Keep message text private on screen" else "مخفی کردن متن پیام در اعلان‌ها",
+                                checked = settings.notificationPrivacyHideBody
+                            ) { v -> viewModel.updateSettings { it.copy(notificationPrivacyHideBody = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                                title = strings.notifSoundTitle,
+                                subtitle = if (isEn) "Play alert tone on incoming SMS" else "پخش صدای هشدار هنگام دریافت پیامک",
+                                checked = settings.notificationSound
+                            ) { v -> viewModel.updateSettings { it.copy(notificationSound = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Vibration,
+                                title = strings.notifVibrateTitle,
+                                subtitle = if (isEn) "Vibrate device on new messages" else "لرزش گوشی هنگام دریافت پیامک جدید",
+                                checked = settings.notificationVibrate
+                            ) { v -> viewModel.updateSettings { it.copy(notificationVibrate = v) } }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Popup outside app" else "پاپ‌آپ پیام جدید")
+                        BeuiSettingsGroup {
+                            BeuiToggleRow(
+                                icon = Icons.Default.OpenInNew,
+                                title = if (isEn) "Floating SMS Popup" else "نمایش پاپ‌آپ برای پیامک‌های جدید",
+                                subtitle = if (isEn) "Float a quick-reply card outside Amessages" else "نمایش پنجره شناور پاسخ سریع خارج از برنامه",
+                                checked = settings.popupOnIncomingSms
+                            ) { v -> viewModel.updateSettings { it.copy(popupOnIncomingSms = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Lock,
+                                title = if (isEn) "Show on Lock Screen" else "نمایش پاپ‌آپ روی صفحه قفل",
+                                subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید روی صفحه قفل",
+                                checked = settings.popupShowOnLockScreen
+                            ) { v -> viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) } }
+                            if (settings.popupOnIncomingSms) {
+                                BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
+                                    title = if (hasOverlayPerm) {
+                                        if (isEn) "Display Over Apps: Granted" else "مجوز نمایش روی برنامه‌ها: فعال"
+                                    } else {
+                                        if (isEn) "Grant Display Over Apps" else "فعال‌سازی مجوز نمایش روی برنامه‌ها"
+                                    },
+                                    onClick = { NotificationHelper.openOverlayPermissionSettings(context) }
+                                )
+                            }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Deliver by" else "فیلتر و نحوه تحویل")
+                        BeuiSettingsGroup {
+                            BeuiChipRow(
+                                strings.notifFilterModeTitle,
+                                listOf(
+                                    "ALL" to if (isEn) "All" else "همه",
+                                    "BANK_ONLY" to if (isEn) "Banks & OTP Only" else "فقط بانک‌ها و رمز پویا",
+                                    "SELECTED_CONTACTS" to if (isEn) "Selected Only" else "مخاطبین انتخابی",
+                                    "NONE" to if (isEn) "Off" else "خاموش"
+                                ),
+                                settings.notifFilterMode
+                            ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
+                            BeuiRowDivider(indented = false)
+                            BeuiChipRow(
+                                strings.bubblesModeTitle,
+                                listOf(
+                                    "SELECTED" to if (isEn) "Selected Contacts" else "مخاطبین انتخابی",
+                                    "ALL" to if (isEn) "All" else "همه",
+                                    "NONE" to if (isEn) "Off" else "خاموش"
+                                ),
+                                settings.bubblesMode
+                            ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
                             BeuiRowDivider(indented = false)
                             BeuiNavRow(
-                                icon = if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
-                                title = if (hasOverlayPerm) {
-                                    if (isEn) "Display Over Apps: Granted" else "مجوز نمایش روی برنامه‌ها: فعال"
-                                } else {
-                                    if (isEn) "Grant Display Over Apps" else "فعال‌سازی مجوز نمایش روی برنامه‌ها"
-                                },
-                                onClick = { NotificationHelper.openOverlayPermissionSettings(context) }
+                                icon = Icons.Default.Notifications,
+                                title = strings.openSystemNotifBtn,
+                                onClick = { NotificationHelper.openSystemNotificationSettings(context) }
                             )
                         }
-                    }
-
-                    BeuiSettingsSectionHeader(if (isEn) "Filter, Sound & Bubbles" else "فیلتر، صدا و حباب‌ها")
-                    BeuiSettingsGroup {
-                        BeuiChipRow(
-                            strings.notifFilterModeTitle,
-                            listOf(
-                                "ALL" to if (isEn) "All" else "همه",
-                                "BANK_ONLY" to if (isEn) "Banks & OTP Only" else "فقط بانک‌ها و رمز پویا",
-                                "SELECTED_CONTACTS" to if (isEn) "Selected Only" else "مخاطبین انتخابی",
-                                "NONE" to if (isEn) "Off" else "خاموش"
-                            ),
-                            settings.notifFilterMode
-                        ) { v -> viewModel.updateSettings { it.copy(notifFilterMode = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(title = strings.notifSoundTitle, checked = settings.notificationSound) { v ->
-                            viewModel.updateSettings { it.copy(notificationSound = v) }
-                        }
-                        BeuiRowDivider(indented = false)
-                        BeuiToggleRow(title = strings.notifVibrateTitle, checked = settings.notificationVibrate) { v ->
-                            viewModel.updateSettings { it.copy(notificationVibrate = v) }
-                        }
-                        BeuiRowDivider(indented = false)
-                        BeuiChipRow(
-                            strings.bubblesModeTitle,
-                            listOf(
-                                "SELECTED" to if (isEn) "Selected Contacts" else "مخاطبین انتخابی",
-                                "ALL" to if (isEn) "All" else "همه",
-                                "NONE" to if (isEn) "Off" else "خاموش"
-                            ),
-                            settings.bubblesMode
-                        ) { v -> viewModel.updateSettings { it.copy(bubblesMode = v) } }
-                        BeuiRowDivider(indented = false)
-                        BeuiNavRow(
-                            icon = Icons.Default.Notifications,
-                            title = strings.openSystemNotifBtn,
-                            onClick = { NotificationHelper.openSystemNotificationSettings(context) }
-                        )
                     }
                     Spacer(Modifier.height(24.dp))
                 }
