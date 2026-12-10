@@ -1846,7 +1846,7 @@ fun ConversationScreen(
                                     }
                                 }
                             }
-                                AnimatedVisibility(
+                                androidx.compose.animation.AnimatedVisibility(
                                     visible = isHearted,
                                     enter = scaleIn(tween(160)) + fadeIn(tween(140)),
                                     exit = scaleOut(tween(140)) + fadeOut(tween(120)),
@@ -3844,7 +3844,7 @@ private fun DedicatedSearchScreen(
     var selectedCategory by remember { mutableStateOf<SearchFilterCategory?>(null) }
 
     val allConversations = remember(conversations, archivedConversations) {
-        (conversations + archivedConversations).distinctBy { it.address }.sortedByDescending { it.lastDate }
+        (conversations + archivedConversations).distinctBy { it.address }.sortedByDescending { it.timestamp }
     }
     val starredAddresses = remember(starredMessages) {
         starredMessages.map { it.messageKey.substringBefore("_") }.toSet()
@@ -3872,7 +3872,7 @@ private fun DedicatedSearchScreen(
     val filteredResults = remember(allConversations, query, selectedCategory, starredAddresses) {
         val q = query.trim().lowercase()
         allConversations.filter { conv ->
-            val bodyLower = conv.lastBody.lowercase()
+            val bodyLower = conv.lastMessage.lowercase()
             val matchesCat = when (selectedCategory) {
                 null -> true
                 SearchFilterCategory.UNREAD -> conv.unreadCount > 0
@@ -3882,7 +3882,7 @@ private fun DedicatedSearchScreen(
                 SearchFilterCategory.IMAGES -> bodyLower.contains("image") || bodyLower.contains("photo") || bodyLower.contains("jpg") || bodyLower.contains("png") || bodyLower.contains("عکس") || bodyLower.contains("تصویر")
                 SearchFilterCategory.VIDEOS -> bodyLower.contains("video") || bodyLower.contains("mp4") || bodyLower.contains("ویدیو") || bodyLower.contains("فیلم") || bodyLower.contains("کلیپ")
                 SearchFilterCategory.PLACES -> bodyLower.contains("maps.google") || bodyLower.contains("goo.gl/maps") || bodyLower.contains("neshan") || bodyLower.contains("balad") || bodyLower.contains("location") || bodyLower.contains("آدرس") || bodyLower.contains("لوکیشن") || bodyLower.contains("مکان")
-                SearchFilterCategory.LINKS -> LinkParser.extractFirstLink(conv.lastBody) != null || bodyLower.contains("http") || bodyLower.contains("www.") || bodyLower.contains(".ir") || bodyLower.contains(".com")
+                SearchFilterCategory.LINKS -> LinkParser.extractFirstLink(conv.lastMessage) != null || bodyLower.contains("http") || bodyLower.contains("www.") || bodyLower.contains(".ir") || bodyLower.contains(".com")
             }
             val matchesQuery = if (q.isBlank()) true else {
                 conv.displayName.lowercase().contains(q) ||
@@ -4075,7 +4075,7 @@ private fun DedicatedSearchScreen(
                                 ) {
                                     ContactAvatarCircle(
                                         displayName = conv.displayName,
-                                        avatarBitmap = null,
+                                        avatarBitmap = conv.avatarBitmap,
                                         size = 42.dp
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -4110,7 +4110,7 @@ private fun DedicatedSearchScreen(
                                         }
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = conv.lastBody,
+                                            text = conv.lastMessage,
                                             color = textSecondary,
                                             fontSize = 13.sp,
                                             maxLines = 2,
