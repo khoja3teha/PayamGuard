@@ -4080,7 +4080,7 @@ private fun CategorizedSettingsScreen(
                             ) {
                                 Text(
                                     text = if (isEn)
-                                        "Used if you tap "Forgot passcode?" on the lock screen."
+                                        "Used if you tap 'Forgot passcode?' on the lock screen."
                                     else
                                         "در صورت فراموشی رمز، برای بازیابی کاملاً آفلاین استفاده می‌شود.",
                                     color = BeuiSettingsTokens.secondaryInk(),
