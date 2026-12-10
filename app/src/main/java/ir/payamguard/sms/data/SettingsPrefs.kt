@@ -71,7 +71,21 @@ data class AppSettings(
     val defaultSpamAction: String = "QUARANTINE", // "QUARANTINE", "ARCHIVE", "DELETE"
     val ruleBlockUnknownLinks: Boolean = true,
     val ruleBlockAlphaSenders: Boolean = false,
-    val selfLearningEnabled: Boolean = true
+    val selfLearningEnabled: Boolean = true,
+    // افکت‌های صوتی رابط کاربری (آفلاین)
+    val soundEffectsEnabled: Boolean = true,
+    val soundEffectsVolume: Float = 0.7f,
+    val soundSendReceiveEnabled: Boolean = true,
+    val soundUiClicksEnabled: Boolean = true,
+    val soundRespectSilentMode: Boolean = true,
+    // قفل برنامه و رمز عبور (آفلاین با هش SHA-256)
+    val appLockEnabled: Boolean = false,
+    val appLockPasscodeHash: String = "",
+    val appLockSalt: String = "",
+    val appLockBiometricEnabled: Boolean = false,
+    val appLockTimeoutSeconds: Int = 0, // 0=Immediately, 30, 60, 300, -1=Restart only
+    val appLockRecoveryQuestion: String = "",
+    val appLockRecoveryAnswerHash: String = ""
 )
 
 class SettingsPrefs(context: Context) {
@@ -137,7 +151,19 @@ class SettingsPrefs(context: Context) {
         defaultSpamAction = prefs.getString("default_spam_action", "QUARANTINE") ?: "QUARANTINE",
         ruleBlockUnknownLinks = prefs.getBoolean("rule_block_unknown_links", true),
         ruleBlockAlphaSenders = prefs.getBoolean("rule_block_alpha_senders", false),
-        selfLearningEnabled = prefs.getBoolean("self_learning_enabled", true)
+        selfLearningEnabled = prefs.getBoolean("self_learning_enabled", true),
+        soundEffectsEnabled = prefs.getBoolean("sound_fx_enabled", true),
+        soundEffectsVolume = prefs.getFloat("sound_fx_volume", 0.7f),
+        soundSendReceiveEnabled = prefs.getBoolean("sound_fx_send_recv", true),
+        soundUiClicksEnabled = prefs.getBoolean("sound_fx_ui_clicks", true),
+        soundRespectSilentMode = prefs.getBoolean("sound_fx_respect_silent", true),
+        appLockEnabled = prefs.getBoolean("app_lock_enabled", false),
+        appLockPasscodeHash = prefs.getString("app_lock_hash", "") ?: "",
+        appLockSalt = prefs.getString("app_lock_salt", "") ?: "",
+        appLockBiometricEnabled = prefs.getBoolean("app_lock_biometric", false),
+        appLockTimeoutSeconds = prefs.getInt("app_lock_timeout_sec", 0),
+        appLockRecoveryQuestion = prefs.getString("app_lock_rec_q", "") ?: "",
+        appLockRecoveryAnswerHash = prefs.getString("app_lock_rec_a_hash", "") ?: ""
         )
     }
 
@@ -199,6 +225,18 @@ class SettingsPrefs(context: Context) {
             .putBoolean("rule_block_unknown_links", s.ruleBlockUnknownLinks)
             .putBoolean("rule_block_alpha_senders", s.ruleBlockAlphaSenders)
             .putBoolean("self_learning_enabled", s.selfLearningEnabled)
+            .putBoolean("sound_fx_enabled", s.soundEffectsEnabled)
+            .putFloat("sound_fx_volume", s.soundEffectsVolume)
+            .putBoolean("sound_fx_send_recv", s.soundSendReceiveEnabled)
+            .putBoolean("sound_fx_ui_clicks", s.soundUiClicksEnabled)
+            .putBoolean("sound_fx_respect_silent", s.soundRespectSilentMode)
+            .putBoolean("app_lock_enabled", s.appLockEnabled)
+            .putString("app_lock_hash", s.appLockPasscodeHash)
+            .putString("app_lock_salt", s.appLockSalt)
+            .putBoolean("app_lock_biometric", s.appLockBiometricEnabled)
+            .putInt("app_lock_timeout_sec", s.appLockTimeoutSeconds)
+            .putString("app_lock_rec_q", s.appLockRecoveryQuestion)
+            .putString("app_lock_rec_a_hash", s.appLockRecoveryAnswerHash)
             .apply()
     }
 }

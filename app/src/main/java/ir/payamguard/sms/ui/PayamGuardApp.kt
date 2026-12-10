@@ -90,7 +90,13 @@ import ir.payamguard.sms.sms.DeviceContact
 import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.FloatingSmsOverlayService
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.SpanStyle
@@ -124,7 +130,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY
+    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,8 +178,45 @@ fun PayamGuardApp(
     var showCommandPalette by remember { mutableStateOf(false) }
     var showSlideMenu by remember { mutableStateOf(false) }
     var showAppTour by remember { mutableStateOf(false) }
+    val tourAnchors = remember { mutableStateMapOf<String, Rect>() }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
+
+    // Sync offline sound engine config whenever settings update
+    LaunchedEffect(settings) {
+        SoundEffectsManager.updateConfig(settings)
+    }
+
+    // App Lock runtime state & background auto-lock lifecycle observer
+    var isAppLocked by remember {
+        mutableStateOf(settings.appLockEnabled && settings.appLockPasscodeHash.isNotBlank())
+    }
+    var passcodeFlowMode by remember { mutableStateOf<PasscodeScreenMode?>(null) }
+    var passcodeFlowAction by remember { mutableStateOf("") } // "ENABLE", "CHANGE", "DISABLE"
+    var lastBackgroundedAt by remember { mutableLongStateOf(0L) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, settings.appLockEnabled, settings.appLockTimeoutSeconds, settings.appLockPasscodeHash) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (!settings.appLockEnabled || settings.appLockPasscodeHash.isBlank()) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    lastBackgroundedAt = System.currentTimeMillis()
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (lastBackgroundedAt > 0L && settings.appLockTimeoutSeconds >= 0) {
+                        val elapsedSec = (System.currentTimeMillis() - lastBackgroundedAt) / 1000L
+                        if (elapsedSec >= settings.appLockTimeoutSeconds) {
+                            isAppLocked = true
+                        }
+                    }
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(initialAddress, initialName, initialDraftBody, initialOpenToken) {
         if (!initialAddress.isNullOrBlank()) {
@@ -192,6 +235,7 @@ fun PayamGuardApp(
         PayamGuardTheme(settings = settings) {
             val iconSize = LocalIconSize.current
 
+            Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = activeAddress,
                 transitionSpec = {
@@ -253,6 +297,7 @@ fun PayamGuardApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(if (isDarkCanvas) Color(0xFF0B0B0D) else Color.White)
+                            .then(if (showAppTour) Modifier.blur(12.dp) else Modifier)
                     ) {
                         if (subView != HomeSubView.LIST && subView != HomeSubView.QUARANTINE && subView != HomeSubView.ARCHIVE) {
                             LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
@@ -339,10 +384,12 @@ fun PayamGuardApp(
                                             SettingsCategory.ANTISPAM -> strings.sectionFilter
                                             SettingsCategory.GESTURES -> strings.sectionGestures
                                             SettingsCategory.IDENTITY -> strings.sectionIdentity
+                                            SettingsCategory.SOUNDS -> if (settings.language == "en") "Sound Effects" else "افکت‌های صوتی"
+                                            SettingsCategory.APP_LOCK -> if (settings.language == "en") "App Lock & Passcode" else "قفل برنامه و رمز عبور"
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS || subView == HomeSubView.CARDS) {
+                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS || subView == HomeSubView.CARDS || subView == HomeSubView.RULES || subView == HomeSubView.ABOUT) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -466,6 +513,7 @@ fun PayamGuardApp(
                                                 Box(
                                                     modifier = Modifier
                                                         .size(46.dp)
+                                                        .onGloballyPositioned { tourAnchors["profile_avatar"] = it.boundsInRoot() }
                                                         .clip(CircleShape)
                                                         .background(
                                                             if (ownerInitial != null) {
@@ -477,7 +525,10 @@ fun PayamGuardApp(
                                                             }
                                                         )
                                                         .border(1.dp, chipBorder, CircleShape)
-                                                        .clickable { showSlideMenu = true },
+                                                        .clickable {
+                                                            SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                                            showSlideMenu = true
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     if (ownerInitial != null) {
@@ -512,10 +563,14 @@ fun PayamGuardApp(
                                                     Box(
                                                         modifier = Modifier
                                                             .size(38.dp)
+                                                            .onGloballyPositioned { tourAnchors["search_btn"] = it.boundsInRoot() }
                                                             .clip(CircleShape)
                                                             .background(chipBg)
                                                             .border(0.9.dp, chipBorder, CircleShape)
-                                                            .clickable { searchActive = true },
+                                                            .clickable {
+                                                                SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                                                searchActive = true
+                                                            },
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(
@@ -525,10 +580,17 @@ fun PayamGuardApp(
                                                             modifier = Modifier.size(19.dp)
                                                         )
                                                     }
-                                                    EyeTrackerIcon(
-                                                        size = 38.dp,
-                                                        onClick = { showAiComingSoonDialog = true }
-                                                    )
+                                                    Box(
+                                                        modifier = Modifier.onGloballyPositioned { tourAnchors["eye_tracker"] = it.boundsInRoot() }
+                                                    ) {
+                                                        EyeTrackerIcon(
+                                                            size = 38.dp,
+                                                            onClick = {
+                                                                SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                                                showAiComingSoonDialog = true
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -629,7 +691,24 @@ fun PayamGuardApp(
                                         onOpenAbout = { subView = HomeSubView.ABOUT },
                                         viewModel = viewModel,
                                         strings = strings,
-                                        onRequestDefaultSms = onRequestDefaultSms
+                                        onRequestDefaultSms = onRequestDefaultSms,
+                                        onStartPasscodeSetup = {
+                                            passcodeFlowAction = "ENABLE"
+                                            passcodeFlowMode = PasscodeScreenMode.SETUP_NEW
+                                        },
+                                        onStartPasscodeChange = {
+                                            passcodeFlowAction = "CHANGE"
+                                            passcodeFlowMode = PasscodeScreenMode.VERIFY_CURRENT
+                                        },
+                                        onStartPasscodeDisable = {
+                                            passcodeFlowAction = "DISABLE"
+                                            passcodeFlowMode = PasscodeScreenMode.VERIFY_CURRENT
+                                        },
+                                        onLockNow = {
+                                            if (settings.appLockEnabled && settings.appLockPasscodeHash.isNotBlank()) {
+                                                isAppLocked = true
+                                            }
+                                        }
                                     )
                                     HomeSubView.STATS -> SmsStatsDashboardScreen(
                                         stats = smsStats,
@@ -665,6 +744,9 @@ fun PayamGuardApp(
                                 inboxQuickFilter == "UNREAD" -> "UNREAD"
                                 else -> "ALL"
                             }
+                            Box(
+                                modifier = Modifier.onGloballyPositioned { tourAnchors["dock_bar"] = it.boundsInRoot() }
+                            ) {
                             MagnifyingDock(
                                 activeKey = currentTabId,
                                 barOpacity = settings.tabBarOpacity,
@@ -676,6 +758,7 @@ fun PayamGuardApp(
                                     MagnifyingDockItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive)
                                 ),
                                 onSelect = { id ->
+                                    SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
                                     when (id) {
                                         "ALL" -> {
                                             inboxQuickFilter = "ALL"
@@ -691,6 +774,7 @@ fun PayamGuardApp(
                                     }
                                 }
                             )
+                            }
                         }
                     }
 
@@ -698,7 +782,10 @@ fun PayamGuardApp(
                     if (subView == HomeSubView.LIST && !isSelectionMode && !searchActive) {
                         DraggingBallFab(
                             defaultOnRight = settings.language != "en",
-                            onClick = { showNewMessageDialog = true },
+                            onClick = {
+                                SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                showNewMessageDialog = true
+                            },
                             stretch = 36,
                             give = 50,
                             size = 56.dp,
@@ -708,7 +795,9 @@ fun PayamGuardApp(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = strings.newMessageTitle,
                                 tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .onGloballyPositioned { tourAnchors["fab_compose"] = it.boundsInRoot() }
                             )
                         }
                     }
@@ -844,6 +933,7 @@ fun PayamGuardApp(
                                 icon = Icons.Default.AutoStories,
                                 label = strings.appGuideMenuTitle
                             ) {
+                                subView = HomeSubView.LIST
                                 showAppTour = true
                             },
                             UserMenuActionItem(
@@ -870,11 +960,11 @@ fun PayamGuardApp(
                     )
 
                     if (showAppTour) {
-                        AppTourDialog(
-                            language = settings.language,
-                            borderBeamVariant = settings.borderBeamVariant,
-                            borderBeamStyle = settings.borderBeamStyle,
-                            onDismiss = { showAppTour = false }
+                        BackHandler(enabled = true) { showAppTour = false }
+                        InteractiveSpotlightTourOverlay(
+                            isEnglish = settings.language == "en",
+                            anchors = tourAnchors,
+                            onFinish = { showAppTour = false }
                         )
                     }
 
@@ -890,6 +980,105 @@ fun PayamGuardApp(
                         )
                     }
                 }
+            }
+
+            // Full-screen pass.mp4-inspired App Lock & Passcode Setup Overlay
+            if (passcodeFlowMode != null) {
+                BackHandler(enabled = true) {
+                    passcodeFlowMode = null
+                    passcodeFlowAction = ""
+                }
+                AppLockPasscodeScreen(
+                    mode = passcodeFlowMode!!,
+                    isEnglish = settings.language == "en",
+                    storedHash = settings.appLockPasscodeHash,
+                    storedSalt = settings.appLockSalt,
+                    biometricEnabled = false,
+                    recoveryQuestion = settings.appLockRecoveryQuestion,
+                    recoveryAnswerHash = settings.appLockRecoveryAnswerHash,
+                    onPasscodeCreated = { newCode ->
+                        val salt = settings.appLockSalt.ifBlank { PasscodeCrypto.generateSalt() }
+                        val hash = PasscodeCrypto.hashSecret(newCode, salt)
+                        viewModel.updateSettings {
+                            it.copy(
+                                appLockEnabled = true,
+                                appLockSalt = salt,
+                                appLockPasscodeHash = hash
+                            )
+                        }
+                        passcodeFlowMode = null
+                        passcodeFlowAction = ""
+                        Toast.makeText(
+                            appCtx,
+                            if (settings.language == "en") "Passcode saved" else "رمز عبور با موفقیت ثبت شد",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onVerifiedCurrent = {
+                        when (passcodeFlowAction) {
+                            "CHANGE" -> {
+                                passcodeFlowMode = PasscodeScreenMode.SETUP_NEW
+                            }
+                            "DISABLE" -> {
+                                viewModel.updateSettings {
+                                    it.copy(
+                                        appLockEnabled = false,
+                                        appLockPasscodeHash = "",
+                                        appLockBiometricEnabled = false
+                                    )
+                                }
+                                isAppLocked = false
+                                passcodeFlowMode = null
+                                passcodeFlowAction = ""
+                                Toast.makeText(
+                                    appCtx,
+                                    if (settings.language == "en") "App Lock disabled" else "قفل برنامه غیرفعال شد",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            else -> {
+                                passcodeFlowMode = null
+                                passcodeFlowAction = ""
+                            }
+                        }
+                    },
+                    onCancel = {
+                        passcodeFlowMode = null
+                        passcodeFlowAction = ""
+                    }
+                )
+            } else if (isAppLocked && settings.appLockEnabled && settings.appLockPasscodeHash.isNotBlank()) {
+                BackHandler(enabled = true) { /* Prevent back bypass while locked */ }
+                AppLockPasscodeScreen(
+                    mode = PasscodeScreenMode.UNLOCK,
+                    isEnglish = settings.language == "en",
+                    storedHash = settings.appLockPasscodeHash,
+                    storedSalt = settings.appLockSalt,
+                    biometricEnabled = settings.appLockBiometricEnabled,
+                    recoveryQuestion = settings.appLockRecoveryQuestion,
+                    recoveryAnswerHash = settings.appLockRecoveryAnswerHash,
+                    onUnlocked = {
+                        isAppLocked = false
+                        lastBackgroundedAt = 0L
+                    },
+                    onRecoveryReset = {
+                        viewModel.updateSettings {
+                            it.copy(
+                                appLockEnabled = false,
+                                appLockPasscodeHash = "",
+                                appLockBiometricEnabled = false
+                            )
+                        }
+                        isAppLocked = false
+                        lastBackgroundedAt = 0L
+                        Toast.makeText(
+                            appCtx,
+                            if (settings.language == "en") "Passcode lock has been reset" else "قفل برنامه حذف شد",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            }
             }
         }
     }
@@ -2230,7 +2419,8 @@ fun ConversationScreen(
                         onSend = {
                             val txt = inputField.text.trim()
                             if (txt.isNotEmpty()) {
-                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                SoundEffectsManager.play(context, AmessagesSound.MESSAGE_SENT)
+                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
                                     if (ok) {
                                         inputField = TextFieldValue("", TextRange(0))
                                         onConsumeDraft()
@@ -2358,6 +2548,7 @@ fun ConversationScreen(
                 copyToClipboard(context, targetMsg.body)
             },
             onToggleStar = {
+                SoundEffectsManager.play(context, AmessagesSound.STAR_POP)
                 viewModel.toggleStarMessage(address, targetMsg)
                 Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
                 selectedMessageForMenu = null
@@ -2419,6 +2610,7 @@ fun ConversationScreen(
         onSend = {
             val txt = inputField.text.trim()
             if (txt.isNotEmpty()) {
+                SoundEffectsManager.play(context, AmessagesSound.MESSAGE_SENT)
                 viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
                     if (ok) {
                         inputField = TextFieldValue("", TextRange(0))
@@ -2676,7 +2868,11 @@ private fun CategorizedSettingsScreen(
     onOpenAbout: () -> Unit,
     viewModel: PayamGuardViewModel,
     strings: AppStrings,
-    onRequestDefaultSms: () -> Unit
+    onRequestDefaultSms: () -> Unit,
+    onStartPasscodeSetup: () -> Unit = {},
+    onStartPasscodeChange: () -> Unit = {},
+    onStartPasscodeDisable: () -> Unit = {},
+    onLockNow: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
@@ -2821,16 +3017,30 @@ private fun CategorizedSettingsScreen(
                     }
 
                     // SECTION 2: PRIVACY & SECURITY
+                    val showAppLock = matches("lock", "passcode", "password", "pin", "biometric", "fingerprint", "قفل", "رمز", "پسورد", "اثر انگشت")
                     val showPrivate = matches("private", "privacy", "blur", "lock", "حریم خصوصی", "مخفی", strings.privateModeLabel)
                     val showSmartFilter = matches("spam", "filter", "smart", "ضداسپم", "فیلتر", "هوشمند", strings.autoSyncFilterLabel)
                     val showAntiSpamNav = matches("anti-spam", "shield", "otp", "bank", "ضداسپم", "محافظت", "امنیت", strings.sectionFilter)
                     val showNotifNav = matches("popup", "bubbles", "sound", "vibrate", "پاپ‌آپ", "اعلان", "صدا", "حباب", strings.sectionNotifications)
 
-                    if (showPrivate || showSmartFilter || showAntiSpamNav || showNotifNav) {
+                    if (showAppLock || showPrivate || showSmartFilter || showAntiSpamNav || showNotifNav) {
                         BeuiSettingsSectionHeader(if (isEn) "Privacy & Security" else "حریم خصوصی و امنیت")
                         BeuiSettingsGroup {
                             var first = true
+                            if (showAppLock) {
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Pin,
+                                    title = if (isEn) "App Lock & Passcode" else "قفل برنامه و رمز عبور",
+                                    valueText = if (settings.appLockEnabled) (if (isEn) "On" else "فعال") else (if (isEn) "Off" else "خاموش"),
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.APP_LOCK)
+                                    }
+                                )
+                            }
                             if (showPrivate) {
+                                if (!first) BeuiRowDivider()
                                 first = false
                                 BeuiToggleRow(
                                     icon = Icons.Default.Lock,
@@ -2882,10 +3092,11 @@ private fun CategorizedSettingsScreen(
 
                     // SECTION 3: EXPERIENCE
                     val showDarkToggle = matches("dark", "mode", "تاریک", "حالت شب", strings.darkModeLabel)
+                    val showSounds = matches("sound", "audio", "effect", "click", "volume", "صدا", "صوتی", "افکت", "کلیک")
                     val showVoice = matches("voice", "mic", "glow", "beam", "orb", "صوتی", "میکروفون", "نور", strings.sectionVoiceTyping)
                     val showGestures = matches("gesture", "swipe", "archive", "ژست", "سوایپ", "آرشیو", strings.sectionGestures)
 
-                    if (showDarkToggle || showVoice || showGestures) {
+                    if (showDarkToggle || showSounds || showVoice || showGestures) {
                         BeuiSettingsSectionHeader(if (isEn) "Experience" else "امکانات و تجربه")
                         BeuiSettingsGroup {
                             var first = true
@@ -2897,6 +3108,19 @@ private fun CategorizedSettingsScreen(
                                     checked = isDark,
                                     onCheckedChange = { dark ->
                                         viewModel.updateSettings { it.copy(themeMode = if (dark) "DARK" else "LIGHT") }
+                                    }
+                                )
+                            }
+                            if (showSounds) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                                    title = if (isEn) "Sound Effects" else "افکت‌های صوتی",
+                                    valueText = if (settings.soundEffectsEnabled) "${(settings.soundEffectsVolume * 100).roundToInt()}%" else (if (isEn) "Off" else "خاموش"),
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.SOUNDS)
                                     }
                                 )
                             }
@@ -2978,7 +3202,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.5.9" else "نسخه ۱.۵.۹",
+                        text = if (isEn) "Version 1.8.0" else "نسخه ۱.۸.۰",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3633,6 +3857,289 @@ private fun CategorizedSettingsScreen(
                             lineHeight = 19.sp,
                             modifier = Modifier.padding(14.dp)
                         )
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.SOUNDS -> {
+                    BeuiSettingsSectionHeader(if (isEn) "Audio Feedback" else "بازخورد صوتی رابط کاربری")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            title = if (isEn) "Enable Sound Effects" else "فعال‌سازی افکت‌های صوتی",
+                            subtitle = if (isEn) "Subtle offline tactile sounds across the app" else "صداهای نرم و آفلاین هنگام کار با برنامه",
+                            checked = settings.soundEffectsEnabled
+                        ) { enabled ->
+                            viewModel.updateSettings { it.copy(soundEffectsEnabled = enabled) }
+                            if (enabled) SoundEffectsManager.play(context, AmessagesSound.TOGGLE_ON, forcePreview = true)
+                        }
+                        BeuiRowDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isEn) "Sound Volume" else "میزان بلندی افکت‌ها",
+                                    color = BeuiSettingsTokens.primaryInk(),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${(settings.soundEffectsVolume * 100).roundToInt()}%",
+                                    color = BeuiSettingsTokens.secondaryInk(),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = settings.soundEffectsVolume,
+                                onValueChange = { vol ->
+                                    viewModel.updateSettings { it.copy(soundEffectsVolume = vol) }
+                                },
+                                onValueChangeFinished = {
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT, forcePreview = true)
+                                },
+                                valueRange = 0.1f..1.0f,
+                                enabled = settings.soundEffectsEnabled
+                            )
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            title = if (isEn) "Send & Receive Sounds" else "صدای ارسال و دریافت پیامک",
+                            checked = settings.soundSendReceiveEnabled
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(soundSendReceiveEnabled = v) }
+                            SoundEffectsManager.play(context, if (v) AmessagesSound.MESSAGE_SENT else AmessagesSound.TOGGLE_OFF)
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.TouchApp,
+                            title = if (isEn) "Navigation & Keypad Clicks" else "صدای لمس دکمه‌ها و صفحه‌کلید رمز",
+                            checked = settings.soundUiClicksEnabled
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(soundUiClicksEnabled = v) }
+                            SoundEffectsManager.play(context, if (v) AmessagesSound.KEYPAD_TAP else AmessagesSound.TOGGLE_OFF)
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.DoNotDisturbOn,
+                            title = if (isEn) "Mute in Silent / Vibrate Mode" else "سکوت خودکار در حالت بی‌صدا / ویبره",
+                            checked = settings.soundRespectSilentMode
+                        ) { v ->
+                            viewModel.updateSettings { it.copy(soundRespectSilentMode = v) }
+                        }
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Preview Sounds" else "پیش‌نمایش افکت‌ها")
+                    BeuiSettingsGroup {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple(AmessagesSound.MESSAGE_SENT, if (isEn) "Send" else "ارسال", Color(0xFF6366F1)),
+                                Triple(AmessagesSound.MESSAGE_RECEIVED, if (isEn) "Receive" else "دریافت", Color(0xFF10B981)),
+                                Triple(AmessagesSound.STAR_POP, if (isEn) "Star" else "ستاره", Color(0xFFF59E0B)),
+                                Triple(AmessagesSound.UNLOCK_SUCCESS, if (isEn) "Unlock" else "بازگشایی", Color(0xFF38BDF8))
+                            ).forEach { (snd, label, tint) ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = tint.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            SoundEffectsManager.play(context, snd, forcePreview = true)
+                                        }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = tint,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.APP_LOCK -> {
+                    val hasBiometricHw = remember { PasscodeCrypto.isBiometricHardwareAvailable(context) }
+                    var recQuestionInput by remember(settings.appLockRecoveryQuestion) {
+                        mutableStateOf(settings.appLockRecoveryQuestion)
+                    }
+                    var recAnswerInput by remember { mutableStateOf("") }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Passcode Protection" else "محافظت با رمز عبور")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.Lock,
+                            title = if (isEn) "Enable App Lock" else "فعال‌سازی قفل ورود به برنامه",
+                            subtitle = if (isEn) "Require a 4-digit passcode to open Amessages" else "درخواست رمز ۴ رقمی هنگام باز کردن برنامه",
+                            checked = settings.appLockEnabled
+                        ) { wantEnable ->
+                            if (wantEnable) {
+                                onStartPasscodeSetup()
+                            } else {
+                                onStartPasscodeDisable()
+                            }
+                        }
+                        if (settings.appLockEnabled) {
+                            BeuiRowDivider()
+                            BeuiNavRow(
+                                icon = Icons.Default.Key,
+                                title = if (isEn) "Change Passcode" else "تغییر رمز عبور",
+                                valueText = "••••",
+                                onClick = onStartPasscodeChange
+                            )
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Fingerprint,
+                                title = if (isEn) "Unlock with Biometrics" else "بازگشایی با اثر انگشت / چهره",
+                                subtitle = if (hasBiometricHw) {
+                                    if (isEn) "Use device fingerprint or face unlock" else "استفاده از سنسور بیومتریک گوشی"
+                                } else {
+                                    if (isEn) "Not supported on this device" else "در این دستگاه پشتیبانی نمی‌شود"
+                                },
+                                checked = settings.appLockBiometricEnabled && hasBiometricHw
+                            ) { bio ->
+                                if (hasBiometricHw) {
+                                    viewModel.updateSettings { it.copy(appLockBiometricEnabled = bio) }
+                                    SoundEffectsManager.play(context, if (bio) AmessagesSound.TOGGLE_ON else AmessagesSound.TOGGLE_OFF)
+                                }
+                            }
+                        }
+                    }
+
+                    if (settings.appLockEnabled) {
+                        BeuiSettingsSectionHeader(if (isEn) "Auto-Lock Timer" else "زمان قفل خودکار")
+                        BeuiSettingsGroup {
+                            val timeoutOptions = listOf(
+                                0 to (if (isEn) "Immediately" else "فوراً"),
+                                30 to (if (isEn) "30 sec" else "۳۰ ثانیه"),
+                                60 to (if (isEn) "1 min" else "۱ دقیقه"),
+                                300 to (if (isEn) "5 min" else "۵ دقیقه"),
+                                -1 to (if (isEn) "On restart" else "فقط با اجرای مجدد")
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                timeoutOptions.forEach { (sec, label) ->
+                                    val selected = settings.appLockTimeoutSeconds == sec
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) BeuiSettingsTokens.activeBlue else BeuiSettingsTokens.canvasBg(),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) BeuiSettingsTokens.activeBlue else BeuiSettingsTokens.secondaryInk().copy(alpha = 0.25f)
+                                        ),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                                viewModel.updateSettings { it.copy(appLockTimeoutSeconds = sec) }
+                                            }
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) Color.White else BeuiSettingsTokens.primaryInk(),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Offline Recovery Question" else "سوال امنیتی بازیابی آفلاین")
+                        BeuiSettingsGroup {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (isEn)
+                                        "Used if you tap "Forgot passcode?" on the lock screen."
+                                    else
+                                        "در صورت فراموشی رمز، برای بازیابی کاملاً آفلاین استفاده می‌شود.",
+                                    color = BeuiSettingsTokens.secondaryInk(),
+                                    fontSize = 12.5.sp
+                                )
+                                OutlinedTextField(
+                                    value = recQuestionInput,
+                                    onValueChange = { recQuestionInput = it },
+                                    label = { Text(if (isEn) "Security Question" else "سوال امنیتی (مثلاً نام اولین مدرسه)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = recAnswerInput,
+                                    onValueChange = { recAnswerInput = it },
+                                    label = { Text(if (isEn) "Recovery Answer" else "پاسخ امنیتی") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(onClick = onLockNow) {
+                                        Icon(Icons.Default.Lock, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isEn) "Test Lock Screen" else "تست صفحه قفل")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (recQuestionInput.isNotBlank() && recAnswerInput.isNotBlank()) {
+                                                val salt = settings.appLockSalt.ifBlank { PasscodeCrypto.generateSalt() }
+                                                val ansHash = PasscodeCrypto.hashSecret(recAnswerInput, salt)
+                                                viewModel.updateSettings {
+                                                    it.copy(
+                                                        appLockSalt = salt,
+                                                        appLockRecoveryQuestion = recQuestionInput.trim(),
+                                                        appLockRecoveryAnswerHash = ansHash
+                                                    )
+                                                }
+                                                recAnswerInput = ""
+                                                SoundEffectsManager.play(context, AmessagesSound.UNLOCK_SUCCESS)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (isEn) "Recovery question saved" else "سوال امنیتی ذخیره شد",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(if (isEn) "Save Recovery" else "ذخیره بازیابی")
+                                    }
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
