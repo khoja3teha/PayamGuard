@@ -55,6 +55,9 @@ import androidx.compose.material.icons.outlined.EmojiFoodBeverage
 import androidx.compose.material.icons.outlined.EmojiNature
 import androidx.compose.material.icons.outlined.EmojiPeople
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.LocationCity
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Share
@@ -144,8 +147,7 @@ fun ExpressiveChatComposer(
     onToggleVoice: () -> Unit,
     onSend: () -> Unit
 ) {
-    val barBg = if (isDarkTheme) Color(0xFF1C1612) else Color(0xFFF3F4F6)
-    val pillBg = if (isDarkTheme) Color(0xFF28211C) else Color(0xFFFFFFFF)
+    val pillBg = if (isDarkTheme) Color(0xFF241E1A) else Color(0xFFF3F4F6)
     val iconTint = if (isDarkTheme) Color(0xFFD6CCC4) else Color(0xFF4B5563)
     val hintColor = if (isDarkTheme) Color(0xFFA69B92) else Color(0xFF9CA3AF)
     val textColor = if (isDarkTheme) Color(0xFFF5EFEA) else Color(0xFF111827)
@@ -167,23 +169,23 @@ fun ExpressiveChatComposer(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(barBg)
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(28.dp))
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(30.dp))
                 .background(pillBg)
                 .border(
-                    width = if (isDarkTheme) 0.5.dp else 1.dp,
-                    color = if (isDarkTheme) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.07f),
-                    shape = RoundedCornerShape(28.dp)
+                    width = 0.8.dp,
+                    color = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(30.dp)
                 )
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
@@ -285,7 +287,7 @@ fun ExpressiveChatComposer(
         // Separate circular Voice / Send button matching 1.jpg & 6.jpg
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(actionCircleBg)
                 .clickable {
@@ -326,6 +328,8 @@ fun BlurredMessageActionOverlay(
     bubbleShape: RoundedCornerShape,
     isStarred: Boolean,
     isDarkTheme: Boolean,
+    isEnglish: Boolean,
+    currentBubbleColorKey: String,
     fontScale: Float,
     strings: AppStrings,
     onForward: () -> Unit,
@@ -334,6 +338,7 @@ fun BlurredMessageActionOverlay(
     onDelete: () -> Unit,
     onSelectMore: () -> Unit,
     onShare: () -> Unit,
+    onChangeGlobalBubbleColor: (String) -> Unit,
     onInfo: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -448,6 +453,61 @@ fun BlurredMessageActionOverlay(
                                 textColor = menuText,
                                 onClick = onShare
                             )
+                            var showColorRow by remember { mutableStateOf(false) }
+                            BlurMenuRow(
+                                icon = Icons.Outlined.Palette,
+                                label = if (isEnglish) "Bubble color" else "رنگ حباب گفتگو",
+                                iconTint = menuIconTint,
+                                textColor = menuText,
+                                onClick = { showColorRow = !showColorRow }
+                            )
+                            AnimatedVisibility(visible = showColorRow) {
+                                val paletteOptions = remember {
+                                    listOf(
+                                        "PEACH" to Color(0xFFF6B889),
+                                        "OCEAN" to Color(0xFF38BDF8),
+                                        "EMERALD" to Color(0xFF34D399),
+                                        "VIOLET" to Color(0xFFC084FC),
+                                        "ROSE" to Color(0xFFFB7185),
+                                        "PRIMARY" to Color(0xFF0A84FF)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    paletteOptions.forEach { (key, swatch) ->
+                                        val selected = currentBubbleColorKey == key
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(
+                                                    width = if (selected) 2.5.dp else 1.dp,
+                                                    color = if (selected) Color.White else Color.Black.copy(alpha = 0.2f),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable {
+                                                    onChangeGlobalBubbleColor(key)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.Black,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             BlurMenuRow(
                                 icon = Icons.Outlined.Info,
                                 label = strings.infoAction,

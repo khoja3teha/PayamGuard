@@ -425,15 +425,12 @@ fun PayamGuardApp(
                                 else -> {
                                     val isEn = settings.language == "en"
                                     val isDarkHdr = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                    val unreadTotal = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+                                    val ownerProfileTop = remember { DeviceOwnerProfileLoader.load(appCtx) }
+                                    val ownerInitial = ownerProfileTop.displayName?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
                                     val headerTitle = if (inboxQuickFilter == "UNREAD") {
                                         if (isEn) "Unread" else "خوانده‌نشده"
                                     } else {
-                                        if (isEn) "Inbox" else "صندوق ورودی"
-                                    }
-                                    val unreadSubtitle = when {
-                                        unreadTotal > 0 -> if (isEn) "$unreadTotal unread" else "$unreadTotal خوانده‌نشده"
-                                        else -> if (isEn) "All caught up" else "همه پیام‌ها خوانده شده"
+                                        if (isEn) "Messages" else "پیام‌ها"
                                     }
                                     val chipBg = if (isDarkHdr) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)
                                     val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
@@ -463,39 +460,49 @@ fun PayamGuardApp(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                // آیکون پروفایل در ابتدای نوار (در فارسی سمت راست، در انگلیسی سمت چپ) هماهنگ با جهت باز شدن منوی کشویی
+                                                // آیکون پروفایل بزرگ‌تر با خواندن آفلاین نام کاربر از سیستم
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(40.dp)
+                                                        .size(46.dp)
                                                         .clip(CircleShape)
-                                                        .background(chipBg)
-                                                        .border(0.9.dp, chipBorder, CircleShape)
+                                                        .background(
+                                                            if (ownerInitial != null) {
+                                                                Brush.linearGradient(
+                                                                    listOf(Color(0xFF6366F1), Color(0xFF34D399))
+                                                                )
+                                                            } else {
+                                                                SolidColor(chipBg)
+                                                            }
+                                                        )
+                                                        .border(1.dp, chipBorder, CircleShape)
                                                         .clickable { showSlideMenu = true },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Person,
-                                                        contentDescription = "Profile Menu",
-                                                        tint = MaterialTheme.colorScheme.onBackground,
-                                                        modifier = Modifier.size(21.dp)
-                                                    )
+                                                    if (ownerInitial != null) {
+                                                        Text(
+                                                            text = ownerInitial,
+                                                            color = Color.White,
+                                                            fontSize = 19.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Person,
+                                                            contentDescription = "Profile Menu",
+                                                            tint = MaterialTheme.colorScheme.onBackground,
+                                                            modifier = Modifier.size(25.dp)
+                                                        )
+                                                    }
                                                 }
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = headerTitle,
-                                                        fontSize = 25.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onBackground,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = unreadSubtitle,
-                                                        fontSize = 12.5.sp,
-                                                        color = if (isDarkHdr) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                                        maxLines = 1
-                                                    )
-                                                }
+                                                Text(
+                                                    text = headerTitle,
+                                                    fontSize = 26.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
@@ -786,20 +793,13 @@ fun PayamGuardApp(
                         )
                     }
 
+                    val ownerProfileMenu = remember { DeviceOwnerProfileLoader.load(appCtx) }
                     UserMenuPanel(
                         visible = showSlideMenu,
-                        title = appTitle,
-                        subtitle = strings.slidePanelDesc,
+                        title = ownerProfileMenu.displayName ?: appTitle,
+                        subtitle = ownerProfileMenu.email ?: strings.slidePanelDesc,
                         badgeLabel = if (settings.language == "en") "Offline" else "آفلاین",
                         items = listOf(
-                            UserMenuActionItem(
-                                icon = Icons.Default.CreditCard,
-                                label = if (settings.language == "en") "My Cards" else "کارت‌های بانکی",
-                                badge = if (savedCardsCount > 0) "$savedCardsCount" else null
-                            ) {
-                                savedCardsCount = BankCardStore.loadCards(appCtx).size
-                                subView = HomeSubView.CARDS
-                            },
                             UserMenuActionItem(
                                 icon = Icons.Default.BarChart,
                                 label = strings.statsMenuTitle,
@@ -827,6 +827,14 @@ fun PayamGuardApp(
                                 label = strings.appGuideMenuTitle
                             ) {
                                 showAppTour = true
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.CreditCard,
+                                label = if (settings.language == "en") "My Cards" else "کارت‌های بانکی",
+                                badge = if (savedCardsCount > 0) "$savedCardsCount" else null
+                            ) {
+                                savedCardsCount = BankCardStore.loadCards(appCtx).size
+                                subView = HomeSubView.CARDS
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.Info,
@@ -1494,10 +1502,9 @@ fun ConversationScreen(
         }
     }
 
-    val showJumpToLatest by remember {
+    val showJumpToLatest by remember(displayedMessages.size) {
         derivedStateOf {
-            displayedMessages.isNotEmpty() &&
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index != displayedMessages.lastIndex
+            displayedMessages.isNotEmpty() && listState.canScrollForward
         }
     }
 
@@ -1524,8 +1531,8 @@ fun ConversationScreen(
         } else null
     }
 
-    val chatHeaderBg = if (isDarkTheme) Color(0xFF1C1612) else Color(0xFFF3F4F6)
-    val chatBodyBg = if (isDarkTheme) Color(0xFF110D0A) else Color.White
+    val chatHeaderBg = if (isDarkTheme) Color(0xFF110D0A) else Color.White
+    val chatBodyBg = chatHeaderBg
     val chatCanvasBg = chatHeaderBg
     val reactionPrefs = remember { context.getSharedPreferences("payamguard_reactions", Context.MODE_PRIVATE) }
     var heartedKeys by remember {
@@ -1536,6 +1543,137 @@ fun ConversationScreen(
         heartedKeys = updated
         reactionPrefs.edit().putStringSet("hearted_keys", updated).apply()
     }
+
+    var showVoiceOverlay by remember { mutableStateOf(false) }
+    var isVoiceActive by remember { mutableStateOf(false) }
+    var voiceRms by remember { mutableFloatStateOf(0f) }
+    var voiceInterim by remember { mutableStateOf("") }
+    var voiceAutoCorrect by remember { mutableStateOf(true) }
+
+    fun insertAtCursor(addition: String, autoSpace: Boolean = false) {
+        val cur = inputField
+        val text = cur.text
+        val start = cur.selection.start.coerceIn(0, text.length)
+        val end = cur.selection.end.coerceIn(0, text.length)
+        val lo = minOf(start, end)
+        val hi = maxOf(start, end)
+        val needSpace = autoSpace && lo > 0 && !text[lo - 1].isWhitespace()
+        val ins = if (needSpace) " $addition" else addition
+        val newText = text.substring(0, lo) + ins + text.substring(hi)
+        val newCursor = lo + ins.length
+        inputField = TextFieldValue(newText, TextRange(newCursor))
+    }
+
+    val voiceDialogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spokenRaw = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spokenRaw.isNullOrBlank()) {
+                val cleaned = if (voiceAutoCorrect) {
+                    VoiceTextCorrector.correct(spokenRaw, settings.voiceTypingLanguage)
+                } else {
+                    spokenRaw
+                }
+                if (cleaned.isNotBlank()) {
+                    insertAtCursor(cleaned, autoSpace = settings.voiceTypingAutoSpace)
+                }
+            }
+        }
+        isVoiceActive = false
+        voiceInterim = ""
+        voiceRms = 0f
+    }
+
+    fun launchSystemVoiceDialog(langTag: String) {
+        try {
+            val fallbackIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, strings.messageInputHint)
+            }
+            voiceDialogLauncher.launch(fallbackIntent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "سرویس گفتار به متن روی این گوشی نصب نیست", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val voiceHelper = remember(context, settings.voiceTypingAutoSpace) {
+        VoiceTypingHelper(
+            context = context,
+            onPartial = { p -> voiceInterim = p },
+            onFinal = { finalTxt ->
+                if (finalTxt.isNotBlank()) {
+                    insertAtCursor(finalTxt, autoSpace = settings.voiceTypingAutoSpace)
+                }
+                voiceInterim = ""
+            },
+            onRms = { r -> voiceRms = r },
+            onError = { err ->
+                Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+            },
+            onFallbackToDialog = { langTag ->
+                launchSystemVoiceDialog(langTag)
+            },
+            onStateChanged = { listening ->
+                isVoiceActive = listening
+                if (!listening) {
+                    voiceInterim = ""
+                    voiceRms = 0f
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(voiceAutoCorrect) {
+        voiceHelper.autoCorrectEnabled = voiceAutoCorrect
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showVoiceOverlay = true
+            voiceHelper.startListening(settings.voiceTypingLanguage)
+        } else {
+            Toast.makeText(context, "برای تایپ صوتی مجوز میکروفون لازم است", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startOrOpenVoiceMode() {
+        val hasMic = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
+            showVoiceOverlay = true
+            voiceHelper.startListening(settings.voiceTypingLanguage)
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun toggleVoicePauseResume() {
+        if (isVoiceActive) {
+            voiceHelper.stopListening()
+        } else {
+            voiceHelper.startListening(settings.voiceTypingLanguage)
+        }
+    }
+
+    fun closeVoiceMode() {
+        voiceHelper.stopListening()
+        showVoiceOverlay = false
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { voiceHelper.release() }
+    }
+
     BackHandler(enabled = selectedMessageForMenu != null) {
         selectedMessageForMenu = null
     }
@@ -1543,7 +1681,7 @@ fun ConversationScreen(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .blur(radius = if (selectedMessageForMenu != null) 16.dp else 0.dp),
+            .blur(radius = if (selectedMessageForMenu != null || showVoiceOverlay) 16.dp else 0.dp),
         containerColor = chatHeaderBg,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -1743,7 +1881,6 @@ fun ConversationScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(
                             if (customBgBitmap != null || settings.chatBgMode != "NONE") Color.Transparent
                             else chatBodyBg
@@ -2020,210 +2157,6 @@ fun ConversationScreen(
 
                 val keyboardController = LocalSoftwareKeyboardController.current
                 var showEmojiPicker by remember { mutableStateOf(false) }
-                var isVoiceActive by remember { mutableStateOf(false) }
-                var voiceRms by remember { mutableFloatStateOf(0f) }
-                var voiceInterim by remember { mutableStateOf("") }
-
-                fun insertAtCursor(addition: String, autoSpace: Boolean = false) {
-                    val cur = inputField
-                    val text = cur.text
-                    val start = cur.selection.start.coerceIn(0, text.length)
-                    val end = cur.selection.end.coerceIn(0, text.length)
-                    val lo = minOf(start, end)
-                    val hi = maxOf(start, end)
-                    val needSpace = autoSpace && lo > 0 && !text[lo - 1].isWhitespace()
-                    val ins = if (needSpace) " $addition" else addition
-                    val newText = text.substring(0, lo) + ins + text.substring(hi)
-                    val newCursor = lo + ins.length
-                    inputField = TextFieldValue(newText, TextRange(newCursor))
-                }
-
-                // System Speech Dialog launcher (works offline/online via Google/System process without needing INTERNET in Amessages)
-                val voiceDialogLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.StartActivityForResult()
-                ) { res ->
-                    if (res.resultCode == Activity.RESULT_OK) {
-                        val spoken = res.data
-                            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                            ?.firstOrNull()
-                            ?.trim()
-                        if (!spoken.isNullOrBlank()) {
-                            insertAtCursor(spoken, autoSpace = settings.voiceTypingAutoSpace)
-                        }
-                    }
-                    isVoiceActive = false
-                    voiceInterim = ""
-                    voiceRms = 0f
-                }
-
-                fun launchSystemVoiceDialog(langTag: String) {
-                    try {
-                        val fallbackIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, strings.messageInputHint)
-                        }
-                        voiceDialogLauncher.launch(fallbackIntent)
-                    } catch (_: Exception) {
-                        Toast.makeText(context, "سرویس گفتار به متن روی این گوشی نصب نیست", Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                val voiceHelper = remember(context, settings.voiceTypingAutoSpace) {
-                    VoiceTypingHelper(
-                        context = context,
-                        onPartial = { p -> voiceInterim = p },
-                        onFinal = { finalTxt ->
-                            if (finalTxt.isNotBlank()) {
-                                insertAtCursor(finalTxt, autoSpace = settings.voiceTypingAutoSpace)
-                            }
-                            voiceInterim = ""
-                        },
-                        onRms = { r -> voiceRms = r },
-                        onError = { err ->
-                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                        },
-                        onFallbackToDialog = { langTag ->
-                            launchSystemVoiceDialog(langTag)
-                        },
-                        onStateChanged = { listening ->
-                            isVoiceActive = listening
-                            if (!listening) {
-                                voiceInterim = ""
-                                voiceRms = 0f
-                            }
-                        }
-                    )
-                }
-
-                val micPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (granted) {
-                        voiceHelper.startListening(settings.voiceTypingLanguage)
-                    } else {
-                        Toast.makeText(context, "برای تایپ صوتی مجوز میکروفون لازم است", Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                fun toggleVoiceTyping() {
-                    if (isVoiceActive) {
-                        voiceHelper.stopListening()
-                    } else {
-                        val hasMic = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic) {
-                            voiceHelper.startListening(settings.voiceTypingLanguage)
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                }
-
-                DisposableEffect(Unit) {
-                    onDispose { voiceHelper.release() }
-                }
-
-                // پنل تایپ صوتی زنده (Interim Transcription + Stop + Clear + دکمه گفتار سیستم)
-                AnimatedVisibility(
-                    visible = isVoiceActive,
-                    enter = fadeIn() + scaleIn(),
-                    exit = fadeOut() + scaleOut()
-                ) {
-                    BorderBeamBox(
-                        cornerRadius = 22.dp,
-                        colorVariant = settings.borderBeamVariant,
-                        borderStyle = settings.borderBeamStyle,
-                        innerGlowEnabled = settings.innerGlowEnabled,
-                        innerGlowStyle = settings.innerGlowStyle,
-                        active = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                VoiceRingView(
-                                    styleKey = settings.voiceRingStyle,
-                                    rmsLevel = voiceRms,
-                                    isLocked = false,
-                                    size = 44.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (voiceInterim.isNotBlank()) voiceInterim
-                                        else if (settings.language == "en") "Listening... Speak now" else "در حال شنیدن... صحبت کنید",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (voiceInterim.isNotBlank()) MaterialTheme.colorScheme.onSurface
-                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = settings.voiceTypingLanguage,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                FilledTonalButton(
-                                    onClick = { voiceHelper.stopListening() },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.Stop, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (settings.language == "en") "Stop" else "توقف", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = {
-                                        voiceHelper.stopListening()
-                                        launchSystemVoiceDialog(settings.voiceTypingLanguage)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(Icons.Default.RecordVoiceOver, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        if (settings.language == "en") "Google Voice" else "میکروفون گوگل",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                                if (inputField.text.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = { inputField = TextFieldValue("", TextRange(0)) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            if (settings.language == "en") "Clear" else "پاک کردن",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
                 fun deleteBeforeCursor() {
                     val cur = inputField
@@ -2275,7 +2208,7 @@ fun ConversationScreen(
                             showEmojiPicker = false
                             showChatThemeDialog = true
                         },
-                        onToggleVoice = { toggleVoiceTyping() },
+                        onToggleVoice = { startOrOpenVoiceMode() },
                         onSend = {
                             val txt = inputField.text.trim()
                             if (txt.isNotEmpty()) {
@@ -2394,6 +2327,8 @@ fun ConversationScreen(
             bubbleShape = RoundedCornerShape(settings.bubbleCornerDp.dp.coerceIn(16.dp, 24.dp)),
             isStarred = targetStarred,
             isDarkTheme = isDarkTheme,
+            isEnglish = settings.language == "en",
+            currentBubbleColorKey = settings.sentBubbleColor,
             fontScale = settings.chatFontScale,
             strings = strings,
             onForward = {
@@ -2430,6 +2365,13 @@ fun ConversationScreen(
                     )
                 } catch (_: Exception) {}
             },
+            onChangeGlobalBubbleColor = { newColorKey ->
+                viewModel.updateSettings { it.copy(sentBubbleColor = newColorKey) }
+                if (pref?.chatBubbleColor != null && pref.chatBubbleColor != "DEFAULT") {
+                    viewModel.updateContactBubbleColor(address, "DEFAULT")
+                }
+                selectedMessageForMenu = null
+            },
             onInfo = {
                 selectedMessageForMenu = null
                 detailMessage = targetMsg
@@ -2437,6 +2379,38 @@ fun ConversationScreen(
             onDismiss = { selectedMessageForMenu = null }
         )
     }
+
+    VoiceTypingModeOverlay(
+        visible = showVoiceOverlay,
+        isListening = isVoiceActive,
+        rmsLevel = voiceRms,
+        interimText = voiceInterim,
+        languageTag = settings.voiceTypingLanguage,
+        isDarkTheme = isDarkTheme,
+        isEnglish = settings.language == "en",
+        autoCorrectEnabled = voiceAutoCorrect,
+        inputField = inputField,
+        inputHint = strings.messageInputHint,
+        onInputChange = { inputField = it },
+        onToggleAutoCorrect = { voiceAutoCorrect = !voiceAutoCorrect },
+        onTogglePauseResume = { toggleVoicePauseResume() },
+        onLaunchSystemVoice = {
+            voiceHelper.stopListening()
+            launchSystemVoiceDialog(settings.voiceTypingLanguage)
+        },
+        onSend = {
+            val txt = inputField.text.trim()
+            if (txt.isNotEmpty()) {
+                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                    if (ok) {
+                        inputField = TextFieldValue("", TextRange(0))
+                        onConsumeDraft()
+                    }
+                }
+            }
+        },
+        onClose = { closeVoiceMode() }
+    )
     }
 
     detailMessage?.let { infoMsg ->
