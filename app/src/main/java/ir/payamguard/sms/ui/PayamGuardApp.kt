@@ -1212,7 +1212,7 @@ private fun ConversationListScreen(
                                         Text(
                                             text = if (item.unreadCount > 99) "99+" else "${item.unreadCount}",
                                             color = if (unreadColor.luminance() > 0.45f) Color(0xFF1A1410) else Color.White,
-                                            fontSize = (settings.unreadBadgeSizeSp - 1).coerceIn(10, 14).sp,
+                                            fontSize = (settings.unreadBadgeSizeSp - 1f).coerceIn(10f, 14f).sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
