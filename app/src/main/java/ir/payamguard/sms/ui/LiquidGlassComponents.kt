@@ -1178,11 +1178,13 @@ fun GlisseFloatingTabBar(
 
 
 /**
- * Native Floating Tab Bar inspired by @beui-pro/native-tab-bar & iOS 26 Liquid Glass:
- * - Floating frosted glass dock with crisp specular rim & soft elevation shadow
- * - Active tab smoothly expands with spring physics into a luminous labeled pill
- * - Inactive tabs remain clean, spacious icons (zero truncated labels)
- * - Supports both tap and native horizontal drag-to-scrub switching (RTL & LTR aware)
+ * Native Floating Tab Bar matching @beui-pro/native-tab-bar (videoframe_3265.png):
+ * - Sleek dark obsidian pill shell with razor-thin hairline border
+ * - High-contrast solid white (dark in light mode) sliding capsule with elastic liquid stretch
+ *   as it glides between tabs (leading edge arrives faster than trailing edge!)
+ * - Stacked icon + crisp label on every tab: black on active white pill, muted gray on inactive
+ * - Bright coral-red circular badge for unread/quarantine counts
+ * - Supports both tap and smooth horizontal drag-to-scrub (RTL & LTR aware)
  */
 @Composable
 fun BeuiNativeTabBar(
@@ -1197,6 +1199,26 @@ fun BeuiNativeTabBar(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
+    val selectedIdx = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+
+    // Dual-spring positions create the signature liquid elastic stretch while gliding!
+    val fastPos by animateFloatAsState(
+        targetValue = selectedIdx.toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "beui_pill_fast"
+    )
+    val slowPos by animateFloatAsState(
+        targetValue = selectedIdx.toFloat(),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+        label = "beui_pill_slow"
+    )
+
+    val outerBg = if (isDark) Color(0xFF141414) else Color(0xFFF3F4F6)
+    val outerBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+    val activePillBg = if (isDark) Color(0xFFF5F5F7) else Color(0xFF141414)
+    val activeContentColor = if (isDark) Color(0xFF111111) else Color.White
+    val inactiveContentColor = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1206,18 +1228,29 @@ fun BeuiNativeTabBar(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(64.dp)
                 .shadow(
-                    elevation = if (isDark) 18.dp else 10.dp,
+                    elevation = if (isDark) 20.dp else 10.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.35f),
-                    spotColor = Color.Black.copy(alpha = 0.45f)
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.55f)
                 )
+                .clip(CircleShape)
+                .background(outerBg)
+                .border(1.dp, outerBorder, CircleShape)
+                .padding(5.dp)
         ) {
-            val totalWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+            val innerWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+            val slotWidthPx = innerWidthPx / items.size
+
+            // Elastic pill bounds (in logical index units): stretches smoothly during travel
+            val startSlot = minOf(fastPos, slowPos)
+            val endSlot = maxOf(fastPos, slowPos) + 1f
+            val pillWidthDp = with(density) { ((endSlot - startSlot) * slotWidthPx).toDp() }
+            val pillOffsetPx = (startSlot * slotWidthPx).roundToInt()
 
             fun selectAtX(xPx: Float) {
-                val frac = (xPx / totalWidthPx).coerceIn(0f, 0.999f)
+                val frac = (xPx / innerWidthPx).coerceIn(0f, 0.999f)
                 val logicalFrac = if (isRtl) 1f - frac else frac
                 val targetIdx = (logicalFrac * items.size).toInt().coerceIn(0, items.lastIndex)
                 val target = items[targetIdx]
@@ -1227,144 +1260,108 @@ fun BeuiNativeTabBar(
                 }
             }
 
-            LiquidGlassSurface(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(items, selectedId, isRtl, totalWidthPx) {
+                    .pointerInput(items, selectedId, isRtl, innerWidthPx) {
                         detectHorizontalDragGestures { change, _ ->
                             change.consume()
                             selectAtX(change.position.x)
                         }
-                    },
-                shape = CircleShape,
-                tint = if (isDark) Color(0xFF1F1B18) else Color.White,
-                tintAlpha = if (isDark) 0.78f else 0.86f,
-                borderWidth = 1.dp,
-                highlightAlpha = if (isDark) 0.52f else 0.72f,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    }
             ) {
+                // Sliding high-contrast white (or dark in light mode) elastic capsule
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = if (isRtl) -pillOffsetPx else pillOffsetPx,
+                                y = 0
+                            )
+                        }
+                        .width(pillWidthDp)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(activePillBg)
+                )
+
+                // Tab items row
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEach { item ->
                         val selected = item.id == selectedId
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val pressed by interactionSource.collectIsPressedAsState()
-
-                        val pillScale by animateFloatAsState(
-                            targetValue = if (pressed) 0.94f else 1f,
-                            animationSpec = spring(dampingRatio = 0.60f, stiffness = 500f),
-                            label = "beui_tab_press"
+                        val contentTint by animateColorAsState(
+                            targetValue = if (selected) activeContentColor else inactiveContentColor,
+                            animationSpec = tween(160),
+                            label = "beui_item_tint"
                         )
-                        val iconTint by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                            },
-                            animationSpec = tween(180),
-                            label = "beui_tab_tint"
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.05f else 1f,
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+                            label = "beui_icon_scale"
                         )
 
                         Box(
                             modifier = Modifier
-                                .scale(pillScale)
+                                .weight(1f)
                                 .fillMaxHeight()
-                                .animateContentSize(
-                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 420f)
-                                )
                                 .clip(CircleShape)
-                                .then(
-                                    if (selected) {
-                                        Modifier
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.10f)
-                                                    )
-                                                )
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(
-                                                        Color.White.copy(alpha = if (isDark) 0.55f else 0.85f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                                        Color.White.copy(alpha = 0.18f)
-                                                    )
-                                                ),
-                                                shape = CircleShape
-                                            )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
                                 .clickable(
-                                    interactionSource = interactionSource,
+                                    interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
                                     if (!selected) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     onSelect(item.id)
-                                }
-                                .padding(horizontal = if (selected) 15.dp else 12.dp),
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Box {
                                     Icon(
                                         imageVector = item.icon,
                                         contentDescription = item.label,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(22.dp)
+                                        tint = contentTint,
+                                        modifier = Modifier
+                                            .size(21.dp)
+                                            .scale(iconScale)
                                     )
                                     if (item.badgeCount > 0) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .offset(x = 7.dp, y = (-4).dp)
+                                                .offset(x = 10.dp, y = (-5).dp)
+                                                .size(18.dp)
                                                 .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.error)
-                                                .border(0.8.dp, Color.White.copy(alpha = 0.75f), CircleShape)
-                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                .background(Color(0xFFFF4D5E)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = if (item.badgeCount > 99) "99+" else "${item.badgeCount}",
-                                                fontSize = 8.sp,
+                                                fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = Color.White,
+                                                maxLines = 1
                                             )
                                         }
                                     }
                                 }
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = expandHorizontally(
-                                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f)
-                                    ) + fadeIn(tween(160)),
-                                    exit = shrinkHorizontally(tween(140)) + fadeOut(tween(100))
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Spacer(Modifier.width(7.dp))
-                                        Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = contentTint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

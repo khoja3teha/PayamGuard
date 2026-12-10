@@ -479,7 +479,7 @@ fun PayamGuardApp(
                                         GlisseTabItem(HomeSubView.LIST.name, strings.tabInbox, Icons.Default.Inbox),
                                         GlisseTabItem(HomeSubView.QUARANTINE.name, strings.tabQuarantine, Icons.Default.Shield, quarantined.size),
                                         GlisseTabItem(HomeSubView.RULES.name, strings.tabRules, Icons.Default.Rule),
-                                        GlisseTabItem(HomeSubView.STATS.name, strings.statsMenuTitle, Icons.Default.BarChart),
+                                        GlisseTabItem(HomeSubView.STATS.name, if (settings.language == "en") "Stats" else "آمار", Icons.Default.BarChart),
                                         GlisseTabItem(HomeSubView.SETTINGS.name, strings.tabSettings, Icons.Default.Settings)
                                     ),
                                     onSelect = { id ->
