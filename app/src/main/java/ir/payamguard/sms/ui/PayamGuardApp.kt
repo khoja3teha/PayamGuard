@@ -32,6 +32,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -1522,7 +1524,9 @@ fun ConversationScreen(
         } else null
     }
 
-    val chatCanvasBg = if (isDarkTheme) Color.Black else Color.White
+    val chatHeaderBg = if (isDarkTheme) Color(0xFF1C1612) else Color(0xFFF3F4F6)
+    val chatBodyBg = if (isDarkTheme) Color(0xFF110D0A) else Color.White
+    val chatCanvasBg = chatHeaderBg
     val reactionPrefs = remember { context.getSharedPreferences("payamguard_reactions", Context.MODE_PRIVATE) }
     var heartedKeys by remember {
         mutableStateOf(reactionPrefs.getStringSet("hearted_keys", emptySet())?.toSet() ?: emptySet())
@@ -1532,8 +1536,15 @@ fun ConversationScreen(
         heartedKeys = updated
         reactionPrefs.edit().putStringSet("hearted_keys", updated).apply()
     }
+    BackHandler(enabled = selectedMessageForMenu != null) {
+        selectedMessageForMenu = null
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-        containerColor = chatCanvasBg,
+        modifier = Modifier
+            .fillMaxSize()
+            .blur(radius = if (selectedMessageForMenu != null) 16.dp else 0.dp),
+        containerColor = chatHeaderBg,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             if (showChatSearchBar) {
@@ -1670,10 +1681,6 @@ fun ConversationScreen(
                             }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-                    )
                 }
             }
         }
@@ -1732,6 +1739,16 @@ fun ConversationScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(
+                            if (customBgBitmap != null || settings.chatBgMode != "NONE") Color.Transparent
+                            else chatBodyBg
+                        )
+                ) {
                 if (displayedMessages.isEmpty() && chatSearchQuery.isBlank()) {
                     BeuiEmptyChatState(
                         displayName = displayName,
@@ -1740,46 +1757,59 @@ fun ConversationScreen(
                             val greet = if (settings.language == "en") "Hi!" else "سلام!"
                             inputField = TextFieldValue(greet, TextRange(greet.length))
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    var lastDayBucket: Long? = null
-                    items(displayedMessages, key = { it.id }) { msg ->
+                    itemsIndexed(displayedMessages, key = { _, it -> it.id }) { index, msg ->
+                        val prevMsg = displayedMessages.getOrNull(index - 1)
+                        val nextMsg = displayedMessages.getOrNull(index + 1)
+                        val prevBucket = prevMsg?.let {
+                            CalibratedDateFormatter.dayBucketKey(it.date, settings.calendarType, settings.jalaliDayOffset)
+                        }
                         val bucket = CalibratedDateFormatter.dayBucketKey(
                             msg.date, settings.calendarType, settings.jalaliDayOffset
                         )
-                        val showDateHeader = bucket != lastDayBucket
-                        lastDayBucket = bucket
+                        val bigTimeGapPrev = prevMsg == null || kotlin.math.abs(msg.date - prevMsg.date) > 20 * 60 * 1000L
+                        val showDateHeader = bucket != prevBucket || bigTimeGapPrev
+
+                        val samePrev = !showDateHeader && prevMsg != null &&
+                            prevMsg.type == msg.type &&
+                            kotlin.math.abs(msg.date - prevMsg.date) <= 5 * 60 * 1000L
+                        val sameNext = nextMsg != null &&
+                            nextMsg.type == msg.type &&
+                            kotlin.math.abs(nextMsg.date - msg.date) <= 5 * 60 * 1000L &&
+                            CalibratedDateFormatter.dayBucketKey(nextMsg.date, settings.calendarType, settings.jalaliDayOffset) == bucket
 
                         if (showDateHeader) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
+                                    .padding(top = if (index == 0) 2.dp else 12.dp, bottom = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = CalibratedDateFormatter.formatDayHeader(
+                                    text = CalibratedDateFormatter.formatFullDateTime(
                                         msg.date, settings.calendarType, settings.jalaliDayOffset, settings.language
                                     ),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                    color = if (isDarkTheme) Color(0xFFA69B92) else Color(0xFF6B7280)
                                 )
                             }
+                        } else if (!samePrev) {
+                            Spacer(Modifier.height(6.dp))
                         }
 
                         val isSent = msg.type == Telephony.Sms.MESSAGE_TYPE_SENT
                         val otp = remember(msg.body) { OtpExtractor.extractOtp(msg.body) }
+                        val bankCopyItems = remember(msg.body, settings.language) {
+                            BankCardStore.extractCopyableBankItems(msg.body, settings.language == "en")
+                        }
                         val linkPreview = remember(msg.body, settings.safeLinkPreviewEnabled) {
                             if (settings.safeLinkPreviewEnabled) LinkParser.extractFirstLink(msg.body) else null
                         }
@@ -1789,19 +1819,13 @@ fun ConversationScreen(
                         val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
                         val isHearted = heartedKeys.contains(msgKey)
                         val r = settings.bubbleCornerDp.dp
-                        val bubbleShape = if (isSent) {
-                            if (isRtlLayout) {
-                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = 5.dp, bottomEnd = r)
-                            } else {
-                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = r, bottomEnd = 5.dp)
-                            }
-                        } else {
-                            if (isRtlLayout) {
-                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = r, bottomEnd = 5.dp)
-                            } else {
-                                RoundedCornerShape(topStart = r, topEnd = r, bottomStart = 5.dp, bottomEnd = r)
-                            }
-                        }
+                        val bubbleShape = computeGroupedBubbleShape(
+                            isSent = isSent,
+                            isRtlLayout = isRtlLayout,
+                            samePrev = samePrev,
+                            sameNext = sameNext,
+                            baseRadius = r
+                        )
 
                         Box(
                             modifier = Modifier
@@ -1813,17 +1837,17 @@ fun ConversationScreen(
                                 ),
                             contentAlignment = if (isSent) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
                         ) {
-                            val modernSentBg = if (settings.sentBubbleColor == "PEACH") {
-                                Color(0xFF0A84FF)
+                            val modernSentBg = if (settings.sentBubbleColor == "PEACH" && (pref?.chatBubbleColor == null || pref.chatBubbleColor == "DEFAULT")) {
+                                Color(0xFFFFBE92)
                             } else {
                                 effectiveSentColor
                             }
-                            val modernRecvBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFF1F5F9)
+                            val modernRecvBg = if (isDarkTheme) Color(0xFF251E19) else Color(0xFFF1F5F9)
                             val finalBubbleBg = if (isSent) modernSentBg else modernRecvBg
                             val finalBubbleTextColor = if (isSent) {
-                                if (finalBubbleBg.luminance() > 0.55f) Color(0xFF111111) else Color.White
+                                if (finalBubbleBg.luminance() > 0.50f) Color(0xFF1A120B) else Color.White
                             } else {
-                                if (isDarkTheme) Color(0xFFF2F2F7) else Color(0xFF111111)
+                                if (isDarkTheme) Color(0xFFF3ECE6) else Color(0xFF111111)
                             }
                             Box(modifier = Modifier.widthIn(max = 310.dp)) {
                             Surface(
@@ -1915,6 +1939,43 @@ fun ConversationScreen(
                                         )
                                     }
 
+                                    if (bankCopyItems.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            bankCopyItems.forEach { item ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(
+                                                            if (isSent) Color.Black.copy(alpha = 0.22f)
+                                                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                        )
+                                                        .clickable {
+                                                            copyToClipboard(context, item.rawValue)
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ContentCopy,
+                                                        contentDescription = null,
+                                                        tint = if (isSent) Color.White else MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = item.label,
+                                                        color = if (isSent) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     if (isStarred) {
                                         Spacer(Modifier.height(4.dp))
                                         Icon(Icons.Default.Star, null, modifier = Modifier.size(14.dp))
@@ -1954,6 +2015,7 @@ fun ConversationScreen(
                             }
                         }
                     }
+                }
                 }
 
                 val keyboardController = LocalSoftwareKeyboardController.current
@@ -2163,181 +2225,79 @@ fun ConversationScreen(
                     }
                 }
 
-                // نوار تایپ مدرن با VoiceBeam + BorderBeam + آیکون ایموجی + دکمه میکروفون (تایپ صوتی) + دکمه ارسال
+                fun deleteBeforeCursor() {
+                    val cur = inputField
+                    val text = cur.text
+                    if (text.isEmpty()) return
+                    val start = cur.selection.start.coerceIn(0, text.length)
+                    val end = cur.selection.end.coerceIn(0, text.length)
+                    val lo = minOf(start, end)
+                    val hi = maxOf(start, end)
+                    if (lo != hi) {
+                        val newText = text.substring(0, lo) + text.substring(hi)
+                        inputField = TextFieldValue(newText, TextRange(lo))
+                    } else if (lo > 0) {
+                        val delCount = if (lo >= 2 && Character.isLowSurrogate(text[lo - 1])) 2 else 1
+                        val newPos = (lo - delCount).coerceAtLeast(0)
+                        val newText = text.substring(0, newPos) + text.substring(lo)
+                        inputField = TextFieldValue(newText, TextRange(newPos))
+                    }
+                }
+
+                // نوار تایپ Expressive مطابق تصویر ۱ و ۶ با VoiceBeam + دکمه کارت بانکی + استیکر/ایموجی + تایپ صوتی/ارسال
                 VoiceBeamOverlay(
                     level = voiceRms,
                     active = isVoiceActive,
                     colorVariant = settings.voiceBeamVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(chatCanvasBg)
-                    ) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val pillBg = if (isDarkTheme) Color(0xFF141416) else Color(0xFFF3F4F6)
-                            val pillBorder = if (isDarkTheme) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.09f)
-                            val hasText = inputField.text.isNotBlank()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .background(pillBg)
-                                    .border(1.dp, pillBorder, RoundedCornerShape(26.dp))
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        showEmojiPicker = !showEmojiPicker
-                                        if (showEmojiPicker) keyboardController?.hide()
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        if (showEmojiPicker) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
-                                        contentDescription = "Emoji",
-                                        tint = if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        showEmojiPicker = false
-                                        showCardPickerDialog = true
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CreditCard,
-                                        contentDescription = if (settings.language == "en") "Insert Bank Card" else "ارسال کارت بانکی",
-                                        tint = if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (inputField.text.isEmpty()) {
-                                        Text(
-                                            text = strings.messageInputHint,
-                                            fontSize = 15.sp,
-                                            color = if (isDarkTheme) Color(0xFF71717A) else Color(0xFF9CA3AF),
-                                            maxLines = 1
-                                        )
+                    ExpressiveChatComposer(
+                        inputField = inputField,
+                        onInputChange = { inputField = it },
+                        hint = strings.messageInputHint,
+                        isDarkTheme = isDarkTheme,
+                        isEnglish = settings.language == "en",
+                        showEmojiPicker = showEmojiPicker,
+                        isVoiceActive = isVoiceActive,
+                        onToggleEmoji = {
+                            showEmojiPicker = !showEmojiPicker
+                            if (showEmojiPicker) keyboardController?.hide()
+                        },
+                        onOpenCardPicker = {
+                            showEmojiPicker = false
+                            showCardPickerDialog = true
+                        },
+                        onOpenSearchInChat = {
+                            showEmojiPicker = false
+                            showChatSearchBar = true
+                        },
+                        onOpenChatTheme = {
+                            showEmojiPicker = false
+                            showChatThemeDialog = true
+                        },
+                        onToggleVoice = { toggleVoiceTyping() },
+                        onSend = {
+                            val txt = inputField.text.trim()
+                            if (txt.isNotEmpty()) {
+                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                    if (ok) {
+                                        inputField = TextFieldValue("", TextRange(0))
+                                        onConsumeDraft()
                                     }
-                                    BasicTextField(
-                                        value = inputField,
-                                        onValueChange = { inputField = it },
-                                        maxLines = 4,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            fontSize = 15.sp
-                                        ),
-                                        cursorBrush = SolidColor(Color(0xFF0A84FF)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { toggleVoiceTyping() },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        if (isVoiceActive) Icons.Default.StopCircle else Icons.Default.Mic,
-                                        contentDescription = "Voice Typing",
-                                        tint = if (isVoiceActive) MaterialTheme.colorScheme.error
-                                        else if (isDarkTheme) Color(0xFF8E8E93) else Color(0xFF6B7280),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(if (hasText) Color(0xFF0A84FF) else Color.Transparent)
-                                        .clickable(enabled = hasText) {
-                                            val txt = inputField.text.trim()
-                                            if (txt.isNotEmpty()) {
-                                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
-                                                    if (ok) {
-                                                        inputField = TextFieldValue("", TextRange(0))
-                                                        onConsumeDraft()
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = strings.send,
-                                        tint = if (hasText) Color.White
-                                        else if (isDarkTheme) Color(0xFF71717A) else Color(0xFF9CA3AF),
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
                             }
                         }
-                    }
+                    )
                 }
 
-                // پنل انتخاب ایموجی (نشانگر تایپ دقیقاً بعد از ایموجی قرار می‌گیرد)
+                // پنل ایموجی، استیکر، شکلک و پاسخ سریع مطابق تصویر ۶
                 AnimatedVisibility(visible = showEmojiPicker) {
-                    val emojis = remember {
-                        listOf(
-                            "😀","😂","🤣","😊","😍","🥰","😘","😎","🤔","😅",
-                            "😢","😭","😡","🤯","🥳","😴","🙏","👍","👎","👏",
-                            "🤝","💪","❤️","🧡","💛","💚","💙","💜","🖤","💔",
-                            "🔥","✨","⭐","🎉","🎁","✅","❌","⚠️","📞","💬"
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(210.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            emojis.chunked(8).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    rowItems.forEach { emoji ->
-                                        Text(
-                                            text = emoji,
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { insertAtCursor(emoji) }
-                                                .padding(6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    ExpressiveEmojiStickerPanel(
+                        isDarkTheme = isDarkTheme,
+                        isEnglish = settings.language == "en",
+                        onInsertText = { insertAtCursor(it) },
+                        onBackspace = { deleteBeforeCursor() }
+                    )
                 }
             }
 
@@ -2408,40 +2368,56 @@ fun ConversationScreen(
         }
     }
 
-    selectedMessageForMenu?.let { targetMsg ->
+    val targetMsg = selectedMessageForMenu
+    if (targetMsg != null) {
         val isSent = targetMsg.type == Telephony.Sms.MESSAGE_TYPE_SENT
         val targetKey = "${SpamFilterEngine.normalizePhone(address)}_${targetMsg.id}_${targetMsg.date}"
         val targetStarred = starred.any { it.messageKey == targetKey }
-        val detailsText = buildString {
-            appendLine("${strings.senderLabel}: ${if (isSent) address else "$displayName ($address)"}")
-            appendLine("${strings.statusLabel}: ${if (isSent) strings.sentStatus else strings.receivedStatus}")
-            append(
-                "${strings.dateLabel}: ${
-                    CalibratedDateFormatter.formatFullDateTime(
-                        targetMsg.date, settings.calendarType, settings.jalaliDayOffset, settings.language
-                    )
-                }"
-            )
+        val targetSentBg = if (settings.sentBubbleColor == "PEACH" && (pref?.chatBubbleColor == null || pref.chatBubbleColor == "DEFAULT")) {
+            Color(0xFFFFBE92)
+        } else {
+            effectiveSentColor
         }
-        MessageContextMenuDialog(
-            senderTitle = displayName,
-            messagePreview = targetMsg.body,
+        val targetRecvBg = if (isDarkTheme) Color(0xFF251E19) else Color(0xFFF1F5F9)
+        val targetBubbleBg = if (isSent) targetSentBg else targetRecvBg
+        val targetBubbleText = if (isSent) {
+            if (targetBubbleBg.luminance() > 0.50f) Color(0xFF1A120B) else Color.White
+        } else {
+            if (isDarkTheme) Color(0xFFF3ECE6) else Color(0xFF111111)
+        }
+        BlurredMessageActionOverlay(
+            visible = true,
+            messageBody = targetMsg.body,
+            isSent = isSent,
+            bubbleBg = targetBubbleBg,
+            bubbleTextColor = targetBubbleText,
+            bubbleShape = RoundedCornerShape(settings.bubbleCornerDp.dp.coerceIn(16.dp, 24.dp)),
             isStarred = targetStarred,
-            detailsSummary = detailsText,
+            isDarkTheme = isDarkTheme,
+            fontScale = settings.chatFontScale,
             strings = strings,
+            onForward = {
+                selectedMessageForMenu = null
+                forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
+            },
             onCopy = {
                 selectedMessageForMenu = null
                 copyToClipboard(context, targetMsg.body)
             },
-            onForward = {
+            onToggleStar = {
+                viewModel.toggleStarMessage(address, targetMsg)
+                Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
                 selectedMessageForMenu = null
-                forwardMessageText = "${strings.forwardedMsgHint}${targetMsg.body}"
+            },
+            onDelete = {
+                selectedMessageForMenu = null
+                viewModel.deleteMessage(address, targetMsg.id)
             },
             onSelectMore = {
                 selectedMessageForMenu = null
                 if (!multiSelectedMsgIds.contains(targetMsg.id)) multiSelectedMsgIds.add(targetMsg.id)
             },
-            onShareExternal = {
+            onShare = {
                 selectedMessageForMenu = null
                 try {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2454,16 +2430,13 @@ fun ConversationScreen(
                     )
                 } catch (_: Exception) {}
             },
-            onToggleStar = {
-                viewModel.toggleStarMessage(address, targetMsg)
-                Toast.makeText(context, strings.starredMsgToast, Toast.LENGTH_SHORT).show()
-            },
-            onDelete = {
+            onInfo = {
                 selectedMessageForMenu = null
-                viewModel.deleteMessage(address, targetMsg.id)
+                detailMessage = targetMsg
             },
             onDismiss = { selectedMessageForMenu = null }
         )
+    }
     }
 
     detailMessage?.let { infoMsg ->

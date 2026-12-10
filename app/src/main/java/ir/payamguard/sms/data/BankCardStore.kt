@@ -103,6 +103,28 @@ object BankCardStore {
         return if (cleaned.startsWith("IR")) cleaned else "IR$cleaned"
     }
 
+    data class CopyableBankItem(
+        val label: String,
+        val rawValue: String
+    )
+
+    private fun normalizeDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Formats selected card details with each number contiguous on its own clean line
+     * (no spaces/dashes inside digits) so any SMS app on the recipient's phone lets them
+     * tap-to-copy the full number in a single tap.
+     */
     fun buildExtractedText(
         card: SavedBankCard,
         includeBankName: Boolean,
@@ -116,16 +138,72 @@ object BankCardStore {
             lines.add(if (isEnglish) "Bank: ${card.bankName.trim()}" else "بانک: ${card.bankName.trim()}")
         }
         if (includeCardNumber && card.cardNumber.isNotBlank()) {
-            val formatted = formatCardNumber(card.cardNumber)
-            lines.add(if (isEnglish) "Card: $formatted" else "شماره کارت: $formatted")
+            val cleanCard = normalizeDigits(card.cardNumber)
+                .filter { it.isDigit() }
+                .ifBlank { card.cardNumber.trim() }
+            lines.add(if (isEnglish) "Card:\n$cleanCard" else "شماره کارت:\n$cleanCard")
         }
         if (includeAccountNumber && card.accountNumber.isNotBlank()) {
-            lines.add(if (isEnglish) "Account: ${card.accountNumber.trim()}" else "شماره حساب: ${card.accountNumber.trim()}")
+            val cleanAcc = normalizeDigits(card.accountNumber)
+                .filter { it.isDigit() || it == '.' || it == '-' }
+                .ifBlank { card.accountNumber.trim() }
+            lines.add(if (isEnglish) "Account:\n$cleanAcc" else "شماره حساب:\n$cleanAcc")
         }
         if (includeSheba && card.shebaNumber.isNotBlank()) {
-            val formattedSheba = formatSheba(card.shebaNumber)
-            lines.add(if (isEnglish) "Sheba: $formattedSheba" else "شماره شبا: $formattedSheba")
+            val formattedSheba = formatSheba(normalizeDigits(card.shebaNumber))
+            lines.add(if (isEnglish) "Sheba:\n$formattedSheba" else "شماره شبا:\n$formattedSheba")
         }
         return lines.joinToString("\n")
+    }
+
+    /**
+     * Automatically detects 16-digit card numbers, Sheba (IBAN), and labeled bank account numbers
+     * inside any SMS body so the user can tap a pill inside the chat bubble to copy immediately.
+     */
+    fun extractCopyableBankItems(body: String, isEnglish: Boolean): List<CopyableBankItem> {
+        if (body.isBlank()) return emptyList()
+        val norm = normalizeDigits(body)
+        val result = mutableListOf<CopyableBankItem>()
+        val seenValues = HashSet<String>()
+
+        // 1. Sheba / IBAN (IR + 24 digits, optional spaces/dashes)
+        val shebaRegex = Regex("""(?i)IR(?:[\s-]?\d){24}""")
+        val matchedShebaRanges = mutableListOf<IntRange>()
+        shebaRegex.findAll(norm).forEach { m ->
+            val clean = "IR" + m.value.substring(2).filter { it.isDigit() }
+            if (seenValues.add(clean)) {
+                matchedShebaRanges.add(m.range)
+                val tail = clean.takeLast(4)
+                val label = if (isEnglish) "Copy Sheba · IR…$tail" else "کپی شبا · IR…$tail"
+                result.add(CopyableBankItem(label, clean))
+            }
+        }
+
+        // 2. 16-digit Card Number (contiguous or 4-4-4-4 separated, not overlapping a Sheba)
+        val cardRegex = Regex("""(?<!\d)(\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4})(?!\d)""")
+        cardRegex.findAll(norm).forEach { m ->
+            val overlapsSheba = matchedShebaRanges.any { r -> m.range.first <= r.last && m.range.last >= r.first }
+            if (!overlapsSheba) {
+                val clean = m.value.filter { it.isDigit() }
+                if (clean.length == 16 && seenValues.add(clean)) {
+                    val tail = clean.takeLast(4)
+                    val label = if (isEnglish) "Copy Card · •••• $tail" else "کپی کارت · •••• $tail"
+                    result.add(CopyableBankItem(label, clean))
+                }
+            }
+        }
+
+        // 3. Labeled Account Number (e.g. "شماره حساب: 1234567890" or "Account:\n1234567890")
+        val accRegex = Regex("""(?i)(?:شماره\s*حساب|حساب|account)\s*[:：]?\s*(\d[\d.\-]{5,22})""")
+        accRegex.findAll(norm).forEach { m ->
+            val clean = m.groupValues[1].trim()
+            val digitsOnly = clean.filter { it.isDigit() }
+            if (digitsOnly.length in 6..20 && seenValues.add(clean) && !seenValues.contains(digitsOnly)) {
+                val label = if (isEnglish) "Copy Account · $clean" else "کپی حساب · $clean"
+                result.add(CopyableBankItem(label, clean))
+            }
+        }
+
+        return result
     }
 }
