@@ -176,7 +176,7 @@ fun BeuiEmptyChatState(
                         .padding(start = 6.dp, top = 0.dp)
                         .offset(y = bobOffset.dp)
                 ) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showFirstBubble,
                         enter = fadeIn(tween(260)) +
                             scaleIn(
@@ -211,7 +211,7 @@ fun BeuiEmptyChatState(
                         .padding(end = 6.dp, top = 8.dp)
                         .offset(y = (-bobOffset).dp)
                 ) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showSecondBubble,
                         enter = fadeIn(tween(260)) +
                             scaleIn(

@@ -367,6 +367,7 @@ private fun LockScreenSmsOverlayContent(
                             Box(modifier = Modifier.size(44.dp)) {
                                 ContactAvatarCircle(
                                     displayName = item.displayName,
+                                    avatarBitmap = null,
                                     size = 42.dp
                                 )
                                 Box(
