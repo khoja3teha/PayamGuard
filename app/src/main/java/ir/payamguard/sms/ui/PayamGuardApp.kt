@@ -329,7 +329,7 @@ fun PayamGuardApp(
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    if (subView == HomeSubView.SETTINGS) {
+                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()

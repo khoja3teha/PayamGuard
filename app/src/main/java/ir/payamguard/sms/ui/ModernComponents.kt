@@ -45,6 +45,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1491,130 +1498,460 @@ fun SmsStatsDashboardScreen(
     strings: AppStrings,
     onRefresh: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isEn = strings.statsReplayBtn.all { it.code < 128 }
+    val haptic = LocalHapticFeedback.current
     var replayTrigger by remember { mutableIntStateOf(0) }
+    var selectedDayIndex by remember { mutableIntStateOf(6) }
+
+    val canvasBg = if (isDark) Color(0xFF09090B) else Color(0xFFF3F4F6)
+    val cardBg = if (isDark) Color(0xFF111114) else Color(0xFFFFFFFF)
+    val cardBorder = if (isDark) Color.White.copy(alpha = 0.065f) else Color.Black.copy(alpha = 0.06f)
+    val primaryInk = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
+    val secondaryInk = if (isDark) Color(0xFF71717A) else Color(0xFF6B7280)
+    val barInactive = if (isDark) Color(0xFF232327) else Color(0xFFE5E7EB)
+    val circleBg = if (isDark) Color(0xFF16161A) else Color(0xFFFFFFFF)
+
+    // Three signature ring colors from reference design (Pink, Amber, Teal)
+    val ringPink = Color(0xFFFF4D79)
+    val ringAmber = Color(0xFFF59E0B)
+    val ringTeal = Color(0xFF14B8A6)
+
+    // Smooth entry / replay progress animation
+    val animProgress = remember { Animatable(0f) }
+    LaunchedEffect(replayTrigger, stats.totalMessages) {
+        animProgress.snapTo(0f)
+        animProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val safeTotal = stats.totalMessages.coerceAtLeast(1)
+    val contactsRatio = (stats.contactsMessages.toFloat() / safeTotal).coerceIn(0.04f, 1f)
+    val bankRatio = (stats.bankMessages.toFloat() / safeTotal).coerceIn(0.04f, 1f)
+    val unknownRatio = (stats.unknownMessages.toFloat() / safeTotal).coerceIn(0.04f, 1f)
+    val cleanPct = (((stats.totalMessages - stats.quarantinedTotal).coerceAtLeast(0).toFloat() / safeTotal) * 100f)
+        .toInt().coerceIn(0, 100)
+
+    val days7 = if (stats.dailyLast7.size == 7) stats.dailyLast7 else List(7) { 0 }
+    val thisWeekTotal = days7.sum()
+    val dailyAvg = (thisWeekTotal / 7f)
+    val deltaPct = if (stats.prev7DaysTotal > 0) {
+        (((thisWeekTotal - stats.prev7DaysTotal).toFloat() / stats.prev7DaysTotal) * 100f).toInt()
+    } else if (thisWeekTotal > 0) 100 else 0
+
+    // Dynamic weekday labels for the last 7 days ending today
+    val dayLabels = remember(isEn) {
+        val enDays = arrayOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        val faDays = arrayOf("", "یک", "دو", "سه", "چهار", "پنج", "جم", "شن")
+        val cal = java.util.Calendar.getInstance()
+        val list = MutableList(7) { "" }
+        for (i in 6 downTo 0) {
+            val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
+            list[i] = if (isEn) enDays[dow] else faDays[dow]
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        list
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(canvasBg)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header banner with Replay button
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth()
+        // CARD 1: Overview / Today Concentric Rings + 3 Progress Bars
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardBg)
+                .border(0.8.dp, cardBorder, RoundedCornerShape(22.dp))
+                .padding(16.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = strings.statsScreenTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold
+                        text = if (isEn) "Today" else "نمای کلی امروز",
+                        color = primaryInk,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = strings.aboutOfflineBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = if (isEn) "$cleanPct% clean inbox" else "$cleanPct٪ صندوق پاک و ایمن",
+                        color = secondaryInk,
+                        fontSize = 12.5.sp
                     )
                 }
-                FilledTonalButton(
-                    onClick = {
-                        onRefresh()
-                        replayTrigger++
-                    },
-                    shape = RoundedCornerShape(12.dp)
+                // Streak / Refresh pill badge matching top-right amber pill in reference
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isDark) Color(0xFF1F1A17) else Color(0xFFFEF3C7))
+                        .border(0.8.dp, ringAmber.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRefresh()
+                            replayTrigger++
+                        }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Default.Replay, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.statsReplayBtn, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = Color(0xFFF97316),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (isEn) "${formatCompactNumber(stats.totalMessages)} SMS" else "${formatCompactNumber(stats.totalMessages)} پیام",
+                        color = if (isDark) Color(0xFFF4F4F5) else Color(0xFF92400E),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 3 Concentric Activity Rings
+                Canvas(modifier = Modifier.size(128.dp)) {
+                    val stroke = 11.5.dp.toPx()
+                    val gap = 4.5.dp.toPx()
+                    val ringSpecs = listOf(
+                        Triple(ringPink, contactsRatio * animProgress.value, 0),
+                        Triple(ringAmber, bankRatio * animProgress.value, 1),
+                        Triple(ringTeal, unknownRatio * animProgress.value, 2)
+                    )
+                    ringSpecs.forEach { (color, sweepFrac, idx) ->
+                        val inset = stroke / 2f + idx * (stroke + gap)
+                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                        val topLeft = Offset(inset, inset)
+                        // Subtle track ring
+                        drawArc(
+                            color = color.copy(alpha = if (isDark) 0.16f else 0.14f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        // Animated active arc
+                        drawArc(
+                            color = color,
+                            startAngle = -90f,
+                            sweepAngle = (360f * sweepFrac).coerceIn(10f, 360f),
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(16.dp))
+
+                // 3 Horizontal Progress Metrics matching Move / Focus / Sleep
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatsRingMetricBar(
+                        label = if (isEn) "Contacts" else "مخاطبین",
+                        valueText = "${(stats.contactsMessages * animProgress.value).toInt()}",
+                        totalText = "/ ${stats.totalMessages}",
+                        fraction = contactsRatio * animProgress.value,
+                        color = ringPink,
+                        primaryInk = primaryInk,
+                        secondaryInk = secondaryInk,
+                        isDark = isDark
+                    )
+                    StatsRingMetricBar(
+                        label = if (isEn) "Bank & OTP" else "بانکی",
+                        valueText = "${(stats.bankMessages * animProgress.value).toInt()}",
+                        totalText = "/ ${stats.totalMessages}",
+                        fraction = bankRatio * animProgress.value,
+                        color = ringAmber,
+                        primaryInk = primaryInk,
+                        secondaryInk = secondaryInk,
+                        isDark = isDark
+                    )
+                    StatsRingMetricBar(
+                        label = if (isEn) "Unknown" else "ناشناس",
+                        valueText = "${(stats.unknownMessages * animProgress.value).toInt()}",
+                        totalText = "/ ${stats.totalMessages}",
+                        fraction = unknownRatio * animProgress.value,
+                        color = ringTeal,
+                        primaryInk = primaryInk,
+                        secondaryInk = secondaryInk,
+                        isDark = isDark
+                    )
                 }
             }
         }
 
-        // Hero total messages card (full width)
-        AnimatedStatCounterCard(
-            icon = Icons.Default.Forum,
-            iconTint = MaterialTheme.colorScheme.primary,
-            label = strings.statTotalMessages,
-            targetValue = stats.totalMessages,
-            replayTrigger = replayTrigger,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // 2x2 Grid Row 1: Banking & My Contacts
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // CARD 2: "This week" 7-Day Interactive Bar Chart with Dashed Avg Line
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardBg)
+                .border(0.8.dp, cardBorder, RoundedCornerShape(22.dp))
+                .padding(16.dp)
         ) {
-            AnimatedStatCounterCard(
-                icon = Icons.Default.AccountBalance,
-                iconTint = Color(0xFF34D399),
-                label = strings.statBankMessages,
-                targetValue = stats.bankMessages,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEn) "This week" else "این هفته",
+                    color = primaryInk,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                val trendUp = deltaPct >= 0
+                val trendBg = if (trendUp) {
+                    if (isDark) Color(0xFF0E291D) else Color(0xFFD1FAE5)
+                } else {
+                    if (isDark) Color(0xFF2B1518) else Color(0xFFFEE2E2)
+                }
+                val trendInk = if (trendUp) Color(0xFF34D399) else Color(0xFFFB7185)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(trendBg)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (isEn) {
+                            "${if (trendUp) "↑ +" else "↓ "}$deltaPct% vs last week"
+                        } else {
+                            "${if (trendUp) "↑ +" else "↓ "}$deltaPct٪ نسبت به هفته قبل"
+                        },
+                        color = trendInk,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (isEn) "Daily average" else "میانگین روزانه",
+                color = secondaryInk,
+                fontSize = 12.5.sp
             )
-            AnimatedStatCounterCard(
-                icon = Icons.Default.People,
-                iconTint = Color(0xFF38BDF8),
-                label = strings.statContactsMessages,
-                targetValue = stats.contactsMessages,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
+            Text(
+                text = "${(dailyAvg * animProgress.value).toInt()}",
+                color = primaryInk,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold
             )
+
+            Spacer(Modifier.height(14.dp))
+
+            val maxDay = (days7.maxOrNull() ?: 1).coerceAtLeast(1)
+            val avgLineRatio = (dailyAvg / maxDay.toFloat()).coerceIn(0.15f, 0.92f)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+            ) {
+                // Dashed average reference line
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(94.dp)
+                        .align(Alignment.TopCenter)
+                ) {
+                    val y = size.height * (1f - avgLineRatio)
+                    drawLine(
+                        color = secondaryInk.copy(alpha = 0.28f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    days7.forEachIndexed { idx, count ->
+                        val isSelected = idx == selectedDayIndex
+                        val barFrac = ((count.toFloat() / maxDay) * animProgress.value).coerceIn(0.16f, 1f)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    selectedDayIndex = idx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom
+                        ) {
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(primaryInk)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = formatCompactNumber(count),
+                                        color = cardBg,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.height(5.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(20.dp)
+                                    .height((76f * barFrac).dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isSelected) primaryInk else barInactive)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = dayLabels[idx],
+                                color = if (isSelected) primaryInk else secondaryInk,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // 2x2 Grid Row 2: Unknown Senders & Daily Ads
+        // ROW 3: 4 Circular Quick Stat Pills (matching Walk / Water / Meal / Wind down)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            AnimatedStatCounterCard(
-                icon = Icons.Default.PersonOff,
-                iconTint = Color(0xFFC084FC),
-                label = strings.statUnknownMessages,
-                targetValue = stats.unknownMessages,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
+            val quickPills = listOf(
+                Triple(Icons.Default.Forum, if (isEn) "Total" else "کل پیام‌ها", formatCompactNumber(stats.totalMessages)),
+                Triple(Icons.Default.Campaign, if (isEn) "Ads/day" else "تبلیغ/روز", "${stats.dailyAdsAvg}"),
+                Triple(Icons.Default.Archive, if (isEn) "Archived" else "آرشیو", "${stats.archivedCount}"),
+                Triple(Icons.Default.Block, if (isEn) "Blocked" else "مسدود", "${stats.blockedSendersCount}")
             )
-            AnimatedStatCounterCard(
-                icon = Icons.Default.Campaign,
-                iconTint = Color(0xFFF59E0B),
-                label = strings.statDailyAds,
-                targetValue = stats.dailyAdsAvg,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
-            )
+            quickPills.forEach { (icon, label, value) ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRefresh()
+                            replayTrigger++
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(circleBg)
+                            .border(0.8.dp, cardBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = primaryInk,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        text = value,
+                        color = primaryInk,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = label,
+                        color = secondaryInk,
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
-        // 2x2 Grid Row 3: Archived & Blocked
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // CARD 4: Timeline Breakdown Card (matching "Up next" card in reference)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardBg)
+                .border(0.8.dp, cardBorder, RoundedCornerShape(22.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            AnimatedStatCounterCard(
-                icon = Icons.Default.Archive,
-                iconTint = Color(0xFF60A5FA),
-                label = strings.statArchived,
-                targetValue = stats.archivedCount,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
+            Text(
+                text = if (isEn) "Breakdown" else "جزئیات و وضعیت",
+                color = primaryInk,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
             )
-            AnimatedStatCounterCard(
-                icon = Icons.Default.Block,
-                iconTint = Color(0xFFFB7185),
-                label = strings.statBlocked,
-                targetValue = stats.blockedSendersCount,
-                replayTrigger = replayTrigger,
-                modifier = Modifier.weight(1f)
+
+            StatsTimelineItem(
+                dotColor = ringPink,
+                showConnector = true,
+                topLabel = if (isEn) "Trusted Contacts" else "مخاطبین ذخیره شده",
+                title = if (isEn) "${stats.contactsMessages} personal messages" else "${stats.contactsMessages} پیام از مخاطبین",
+                subtitle = if (isEn) "Protected from spam filtering" else "محافظت‌شده در برابر فیلتر اسپم",
+                primaryInk = primaryInk,
+                secondaryInk = secondaryInk
+            )
+            StatsTimelineItem(
+                dotColor = ringAmber,
+                showConnector = true,
+                topLabel = if (isEn) "Banking & Security" else "بانکی و رمز پویا",
+                title = if (isEn) "${stats.bankMessages} financial alerts" else "${stats.bankMessages} پیامک بانکی و OTP",
+                subtitle = if (isEn) "Offline bank analytics & instant OTP copy" else "گزارش مالی آفلاین و کپی فوری رمز پویا",
+                primaryInk = primaryInk,
+                secondaryInk = secondaryInk
+            )
+            StatsTimelineItem(
+                dotColor = ringTeal,
+                showConnector = false,
+                topLabel = if (isEn) "Shield & Quarantine" else "سپر ضداسپم و قرنطینه",
+                title = if (isEn) "${stats.quarantinedTotal} quarantined · ${stats.blockedSendersCount} blocked" else "${stats.quarantinedTotal} قرنطینه · ${stats.blockedSendersCount} مسدود",
+                subtitle = if (isEn) "Avg ${stats.dailyAdsAvg} promotional SMS/day · ${stats.archivedCount} archived" else "میانگین ${stats.dailyAdsAvg} تبلیغ روزانه · ${stats.archivedCount} آرشیوشده",
+                primaryInk = primaryInk,
+                secondaryInk = secondaryInk
             )
         }
 
@@ -1622,6 +1959,115 @@ fun SmsStatsDashboardScreen(
     }
 }
 
+@Composable
+private fun StatsRingMetricBar(
+    label: String,
+    valueText: String,
+    totalText: String,
+    fraction: Float,
+    color: Color,
+    primaryInk: Color,
+    secondaryInk: Color,
+    isDark: Boolean
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = secondaryInk,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+                maxLines = 1
+            )
+            Text(
+                text = valueText,
+                color = primaryInk,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = totalText,
+                color = secondaryInk,
+                fontSize = 11.5.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(color.copy(alpha = if (isDark) 0.18f else 0.16f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.coerceIn(0.05f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsTimelineItem(
+    dotColor: Color,
+    showConnector: Boolean,
+    topLabel: String,
+    title: String,
+    subtitle: String,
+    primaryInk: Color,
+    secondaryInk: Color
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .width(18.dp)
+                .padding(top = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            if (showConnector) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(44.dp)
+                        .padding(top = 4.dp)
+                        .background(secondaryInk.copy(alpha = 0.22f))
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = topLabel,
+                color = secondaryInk,
+                fontSize = 11.5.sp
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = title,
+                color = primaryInk,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = secondaryInk,
+                fontSize = 12.5.sp
+            )
+        }
+    }
+}
 
 private data class TourStep(
     val icon: ImageVector,

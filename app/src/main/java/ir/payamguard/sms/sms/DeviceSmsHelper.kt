@@ -48,7 +48,9 @@ data class SmsAnalyticsStats(
     val dailyAdsAvg: Int = 0,
     val quarantinedTotal: Int = 0,
     val archivedCount: Int = 0,
-    val blockedSendersCount: Int = 0
+    val blockedSendersCount: Int = 0,
+    val dailyLast7: List<Int> = List(7) { 0 },
+    val prev7DaysTotal: Int = 0
 )
 
 object DeviceSmsHelper {
@@ -495,7 +497,17 @@ object DeviceSmsHelper {
         var fromUnknown = 0
         var recentAdLike = quarantinedLast30DaysCount
         var oldestRecentTs = System.currentTimeMillis()
-        val thirtyDaysAgo = System.currentTimeMillis() - 30L * 86_400_000L
+        val nowMs = System.currentTimeMillis()
+        val thirtyDaysAgo = nowMs - 30L * 86_400_000L
+        val calToday = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val todayStartMs = calToday.timeInMillis
+        val dailyBuckets = IntArray(7)
+        var prev7Total = 0
         val contactCache = hashMapOf<String, Boolean>()
 
         try {
@@ -523,6 +535,12 @@ object DeviceSmsHelper {
                     val ts = c.getLong(dateIdx)
                     val type = c.getInt(typeIdx)
                     total++
+                    val daysAgo = if (ts >= todayStartMs) 0 else (((todayStartMs - ts - 1L) / 86_400_000L).toInt() + 1)
+                    if (daysAgo in 0..6) {
+                        dailyBuckets[6 - daysAgo]++
+                    } else if (daysAgo in 7..13) {
+                        prev7Total++
+                    }
 
                     val isBank = OtpExtractor.isBankOrOtpMessage(body)
                     if (isBank) bank++
@@ -562,7 +580,9 @@ object DeviceSmsHelper {
             dailyAdsAvg = dailyAds,
             quarantinedTotal = quarantinedCount,
             archivedCount = archivedCount,
-            blockedSendersCount = blockedSendersCount
+            blockedSendersCount = blockedSendersCount,
+            dailyLast7 = dailyBuckets.toList(),
+            prev7DaysTotal = prev7Total
         )
     }
 
