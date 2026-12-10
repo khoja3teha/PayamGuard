@@ -1,13 +1,19 @@
 package ir.payamguard.sms.data
 
 import android.content.Context
+import java.util.Locale
+
+fun defaultSystemLanguage(): String {
+    val sysLang = Locale.getDefault().language.lowercase(Locale.ROOT)
+    return if (sysLang == "fa" || sysLang == "prs") "fa" else "en"
+}
 
 data class AppSettings(
     val smartFilterEnabled: Boolean = true,
     val protectContacts: Boolean = true,
     val protectOtpAndBank: Boolean = true,
     val blockAdPrefixes: Boolean = true,
-    val language: String = "fa",
+    val language: String = defaultSystemLanguage(),
     val themeMode: String = "DARK",          // "DARK", "AMOLED", "LIGHT", "SYSTEM"
     val accentColor: String = "PEACH",       // "PEACH", "EMERALD", "OCEAN", "VIOLET", "AMBER", "ROSE"
     val fontFamily: String = "DEFAULT",
@@ -22,7 +28,7 @@ data class AppSettings(
     val unreadBadgeSizeSp: Float = 15f,
     val unreadBadgeColor: String = "PRIMARY", // "PRIMARY", "EMERALD", "OCEAN", "ROSE", "AMBER", "WHITE"
     // تاریخ شمسی / میلادی و کالیبراسیون
-    val calendarType: String = "JALALI",
+    val calendarType: String = if (defaultSystemLanguage() == "fa") "JALALI" else "GREGORIAN",
     val jalaliDayOffset: Int = 0,
     // پس‌زمینه پترن‌دار / عکس و رنگ بالن گفتگو
     val chatBgMode: String = "NONE",
@@ -47,7 +53,7 @@ data class AppSettings(
     val safeLinkPreviewEnabled: Boolean = true,
     val inboxPrivacyBlurPreview: Boolean = false,
     // تایپ صوتی و افکت‌های نوری
-    val voiceTypingLanguage: String = "fa-IR",
+    val voiceTypingLanguage: String = if (defaultSystemLanguage() == "fa") "fa-IR" else "en-US",
     val voiceTypingAutoSpace: Boolean = true,
     val voiceOrbEnabled: Boolean = true,
     val voiceRingStyle: String = "RIBBON_RING",
@@ -70,12 +76,16 @@ data class AppSettings(
 class SettingsPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("payamguard_prefs_v5", Context.MODE_PRIVATE)
 
-    fun load(): AppSettings = AppSettings(
+    fun load(): AppSettings {
+        val sysLang = defaultSystemLanguage()
+        val defaultCal = if (sysLang == "fa") "JALALI" else "GREGORIAN"
+        val defaultVoice = if (sysLang == "fa") "fa-IR" else "en-US"
+        return AppSettings(
         smartFilterEnabled = prefs.getBoolean("smart_filter", true),
         protectContacts = prefs.getBoolean("protect_contacts", true),
         protectOtpAndBank = prefs.getBoolean("protect_otp", true),
         blockAdPrefixes = prefs.getBoolean("block_ad_prefixes", true),
-        language = prefs.getString("language", "fa") ?: "fa",
+        language = prefs.getString("language", sysLang) ?: sysLang,
         themeMode = prefs.getString("theme_mode", "DARK") ?: "DARK",
         accentColor = prefs.getString("accent_color", "PEACH") ?: "PEACH",
         fontFamily = prefs.getString("font_family", "DEFAULT") ?: "DEFAULT",
@@ -88,7 +98,7 @@ class SettingsPrefs(context: Context) {
         customAppTitle = prefs.getString("custom_app_title", "") ?: "",
         unreadBadgeSizeSp = prefs.getFloat("unread_badge_size_sp", 15f),
         unreadBadgeColor = prefs.getString("unread_badge_color", "PRIMARY") ?: "PRIMARY",
-        calendarType = prefs.getString("calendar_type", "JALALI") ?: "JALALI",
+        calendarType = prefs.getString("calendar_type", defaultCal) ?: defaultCal,
         jalaliDayOffset = prefs.getInt("jalali_offset", 0),
         chatBgMode = prefs.getString("chat_bg_mode_v2", "NONE") ?: "NONE",
         customChatBgUri = prefs.getString("custom_chat_bg_uri", "") ?: "",
@@ -109,7 +119,7 @@ class SettingsPrefs(context: Context) {
         archiveOnTopPull = prefs.getBoolean("archive_top_pull", true),
         safeLinkPreviewEnabled = prefs.getBoolean("safe_link_preview", true),
         inboxPrivacyBlurPreview = prefs.getBoolean("inbox_privacy_blur", false),
-        voiceTypingLanguage = prefs.getString("voice_lang", "fa-IR") ?: "fa-IR",
+        voiceTypingLanguage = prefs.getString("voice_lang", defaultVoice) ?: defaultVoice,
         voiceTypingAutoSpace = prefs.getBoolean("voice_auto_space", true),
         voiceOrbEnabled = prefs.getBoolean("voice_orb_enabled", true),
         voiceRingStyle = prefs.getString("voice_ring_style", "RIBBON_RING") ?: "RIBBON_RING",
@@ -126,7 +136,8 @@ class SettingsPrefs(context: Context) {
         ruleBlockUnknownLinks = prefs.getBoolean("rule_block_unknown_links", true),
         ruleBlockAlphaSenders = prefs.getBoolean("rule_block_alpha_senders", false),
         selfLearningEnabled = prefs.getBoolean("self_learning_enabled", true)
-    )
+        )
+    }
 
     fun save(s: AppSettings) {
         prefs.edit()

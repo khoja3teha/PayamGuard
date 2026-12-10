@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -117,6 +116,10 @@ fun BenchoSlideToConfirm(
     val gripPx = with(density) { gripDp.toPx() }
     val travelPx = (spanPx - padPx * 2f - gripPx).coerceAtLeast(1f)
 
+    // Synchronous dragOffset avoids coroutine snapTo races during fast finger movement
+    var isDragging by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+
     val x = remember { Animatable(0f) }
     val anchor = remember { Animatable(0f) }
     val pulse = remember { Animatable(1f) }
@@ -137,30 +140,35 @@ fun BenchoSlideToConfirm(
         label = "sld_done_scale"
     )
 
-    fun triggerCommit() {
+    fun triggerCommit(fromX: Float) {
         if (done) return
         done = true
+        isDragging = false
+        val clamped = fromX.coerceIn(0f, travelPx)
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        currentOnConfirm()
         scope.launch {
-            anchor.snapTo(x.value.coerceIn(0f, travelPx))
+            x.snapTo(clamped)
+            anchor.snapTo(travelPx)
             launch { x.animateTo(0f, commitSpring) }
             launch {
                 delay(90)
                 pulse.animateTo(0.974f, tween(180))
                 pulse.animateTo(1f, tween(220))
             }
-            currentOnConfirm()
-            // Reset cleanly after 1500ms in case user dismisses the system dialog
+            // Reset cleanly after 1500ms in case user dismisses the system default-SMS dialog
             delay(1500)
             done = false
+            dragOffset = 0f
             anchor.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 380f))
         }
     }
 
     // Always run slide geometry in physical LTR so pushing left-to-right works consistently in Persian & English
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        val seen = x.value.coerceIn(0f, travelPx)
-        val over = (-x.value).coerceAtLeast(0f)
+        val rawX = if (isDragging) dragOffset else x.value
+        val seen = rawX.coerceIn(0f, travelPx)
+        val over = (-rawX).coerceAtLeast(0f)
         // Wall-hit squash (max 8%, area preserved)
         val squash = 1f - min(0.08f, over / 110f)
         val widePx = gripPx + (anchor.value - seen).coerceIn(0f, travelPx)
@@ -183,15 +191,40 @@ fun BenchoSlideToConfirm(
                     if (done) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        horizontalDrag(down.id) { change ->
+                        down.consume()
+                        scope.launch { x.stop() }
+                        var curX = x.value.coerceIn(0f, travelPx)
+                        var lastX = down.position.x
+                        dragOffset = curX
+                        isDragging = true
+                        var committedInDrag = false
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dx = change.position.x - lastX
+                            lastX = change.position.x
                             change.consume()
-                            val next = (x.value + change.positionChange().x).coerceIn(0f, travelPx)
-                            scope.launch { x.snapTo(next) }
+                            curX = (curX + dx).coerceIn(0f, travelPx)
+                            dragOffset = curX
+                            if (curX >= travelPx * 0.94f) {
+                                committedInDrag = true
+                                triggerCommit(travelPx)
+                                break
+                            }
                         }
-                        if (x.value >= travelPx * 0.92f) {
-                            triggerCommit()
-                        } else {
-                            scope.launch { x.animateTo(0f, returnSpring) }
+
+                        if (!committedInDrag) {
+                            isDragging = false
+                            if (curX >= travelPx * 0.78f) {
+                                triggerCommit(curX)
+                            } else {
+                                scope.launch {
+                                    x.snapTo(curX)
+                                    x.animateTo(0f, returnSpring)
+                                }
+                            }
                         }
                     }
                 }
