@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
@@ -149,21 +151,38 @@ object NotificationHelper {
      * Produces a crisp contact photo or deterministic colorful initial avatar bitmap
      * for Android Conversation Notifications & Bubbles (matching Google Messages style).
      */
+    private fun cropToCircle(source: Bitmap, size: Int): Bitmap {
+        val scaled = Bitmap.createScaledBitmap(source, size, size, true)
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val radius = size / 2f
+        canvas.drawCircle(radius, radius, radius, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(scaled, 0f, 0f, paint)
+        return output
+    }
+
     private fun createSenderAvatarBitmap(context: Context, sender: String, displayName: String): Bitmap {
+        val size = 192
         try {
             val photo = DeviceContactsHelper.lookupContactPhoto(context, sender)
             if (photo != null) {
-                return Bitmap.createScaledBitmap(photo, 192, 192, true)
+                return cropToCircle(photo, size)
             }
         } catch (_: Exception) {
         }
 
-        val size = 192
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val seed = abs((displayName.ifBlank { sender }).hashCode())
         val bgColor = avatarPalette[seed % avatarPalette.size]
-        canvas.drawColor(bgColor)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = bgColor
+            style = Paint.Style.FILL
+        }
+        val radius = size / 2f
+        canvas.drawCircle(radius, radius, radius, bgPaint)
 
         val initial = displayName.trim().firstOrNull { !it.isWhitespace() }?.uppercaseChar()?.toString()
             ?: sender.trim().firstOrNull()?.toString()
@@ -171,7 +190,7 @@ object NotificationHelper {
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = AndroidColor.parseColor("#18181B")
-            textSize = 96f
+            textSize = 90f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -276,7 +295,7 @@ object NotificationHelper {
         val isEn = settings.language == "en"
         val shortcutId = "sms_contact_$notifId"
         val avatarBitmap = createSenderAvatarBitmap(context, sender, displayName)
-        val avatarIcon = IconCompat.createWithAdaptiveBitmap(avatarBitmap)
+        val avatarIcon = IconCompat.createWithBitmap(avatarBitmap)
 
         val mePerson = Person.Builder()
             .setName(if (isEn) "You" else "شما")
@@ -339,7 +358,7 @@ object NotificationHelper {
         val latestVisible = historySnapshot.lastOrNull()?.text ?: latestRawBody
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_amessages)
             .setLargeIcon(avatarBitmap)
             .setContentTitle(displayName)
             .setContentText(latestVisible)

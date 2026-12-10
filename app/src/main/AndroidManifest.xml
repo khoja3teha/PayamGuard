@@ -109,6 +109,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Non-intrusive WindowManager Floating SMS Quick-Reply Popup & Chat-Head Icon -->
+        <service
+            android:name=".sms.FloatingSmsOverlayService"
+            android:exported="false" />
+
         <!-- Default SMS App: Quick Respond via Message Service -->
         <service
             android:name=".sms.HeadlessSmsSendService"

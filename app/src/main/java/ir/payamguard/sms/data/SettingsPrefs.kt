@@ -44,6 +44,7 @@ data class AppSettings(
     val notificationDirectReplyEnabled: Boolean = true,
     val popupOnIncomingSms: Boolean = true,
     val popupShowOnLockScreen: Boolean = true,
+    val floatingBubbleIconEnabled: Boolean = false,
     val notifFilterMode: String = "ALL",
     val bubblesMode: String = "ALL",
     // ژست‌های حرکتی، آرشیو و پیش‌نمایش لینک
@@ -112,6 +113,7 @@ class SettingsPrefs(context: Context) {
         notificationDirectReplyEnabled = prefs.getBoolean("notif_direct_reply", true),
         popupOnIncomingSms = prefs.getBoolean("popup_incoming_sms", true),
         popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", true),
+        floatingBubbleIconEnabled = prefs.getBoolean("floating_bubble_icon", false),
         notifFilterMode = prefs.getString("notif_filter_mode", "ALL") ?: "ALL",
         bubblesMode = prefs.getString("bubbles_mode", "ALL") ?: "ALL",
         swipeRightAction = prefs.getString("swipe_right", "ARCHIVE") ?: "ARCHIVE",
@@ -172,6 +174,7 @@ class SettingsPrefs(context: Context) {
             .putBoolean("notif_direct_reply", s.notificationDirectReplyEnabled)
             .putBoolean("popup_incoming_sms", s.popupOnIncomingSms)
             .putBoolean("popup_lock_screen", s.popupShowOnLockScreen)
+            .putBoolean("floating_bubble_icon", s.floatingBubbleIconEnabled)
             .putString("notif_filter_mode", s.notifFilterMode)
             .putString("bubbles_mode", s.bubblesMode)
             .putString("swipe_right", s.swipeRightAction)

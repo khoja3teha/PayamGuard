@@ -1,0 +1,521 @@
+package ir.payamguard.sms.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.payamguard.sms.data.StarredMessageEntity
+import ir.payamguard.sms.domain.CalibratedDateFormatter
+import ir.payamguard.sms.domain.SpamFilterEngine
+import ir.payamguard.sms.sms.ConversationSummary
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+
+data class MagnifyingDockItem(
+    val key: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+/**
+ * Native Jetpack Compose port of Bencho's "Magnifying dock" (MIT licensed — bencho.dev/licence).
+ *
+ * Preserves Bencho's core design geometry and rationale:
+ * - Distance-based raised-cosine magnification across neighbours (`spread = 2`, `magnify = 1.32f`, `lift = 8.dp`)
+ *   so the dock reads as a continuous sheet pushed up from underneath rather than isolated buttons.
+ * - Bar-level pointer sweep tracking: sliding a finger along the dock smoothly magnifies the icon
+ *   under the finger and commits selection on release over whichever item the finger rests on.
+ * - No tile behind the icon: only the glyph scales and lifts while the 3dp active dot stays anchored.
+ * - One traveling DockTip pill above the bar that slides smoothly between icons and keeps its word during fade.
+ * - Glass pane surface with 142-degree graded lit rim + top inner specular highlight + wide soft drop shadow.
+ * - Zero badge counts on dock icons for a pure, uncluttered bar.
+ */
+@Composable
+fun MagnifyingDock(
+    items: List<MagnifyingDockItem>,
+    activeKey: String,
+    onSelect: (String) -> Unit,
+    barOpacity: Float = 0.86f,
+    magnify: Float = 1.32f,
+    spread: Float = 2f,
+    lift: Dp = 8.dp,
+    labels: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val density = LocalDensity.current
+    val liftPx = with(density) { lift.toPx() }
+
+    // Mapped Bencho design tokens -> Amessages theme tokens
+    val paneBg = if (isDark) {
+        Color(0xFF1A1A1E).copy(alpha = barOpacity.coerceIn(0.55f, 0.96f))
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = barOpacity.coerceIn(0.68f, 0.96f))
+    }
+    val inkColor = if (isDark) Color(0xFFF5F5F7) else Color(0xFF111827)
+    val tipBg = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
+    val tipText = if (isDark) Color(0xFF111114) else Color.White
+    val edgeHi = if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.92f)
+    val edgeLo = if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.06f)
+    val edgeFar = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
+    val specTop = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.75f)
+
+    // Item center X positions measured relative to the dock row
+    val itemCentersPx = remember { mutableStateMapOf<Int, Float>() }
+    var dockWidthPx by remember { mutableIntStateOf(0) }
+    var hoveredIndex by remember { mutableStateOf<Int?>(null) }
+    var lastTipIndex by remember { mutableIntStateOf(0) }
+
+    if (hoveredIndex != null && hoveredIndex != lastTipIndex) {
+        lastTipIndex = hoveredIndex!!
+    }
+
+    fun nearestIndexForX(x: Float): Int? {
+        if (itemCentersPx.isEmpty()) return null
+        var bestIdx = 0
+        var bestDist = Float.POSITIVE_INFINITY
+        for (i in items.indices) {
+            val cx = itemCentersPx[i] ?: continue
+            val d = abs(x - cx)
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    Box(
+        modifier = modifier
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        // ── ONE TIP THAT TRAVELS ──────────────────────────────────────────────
+        // Single pill above the dock that slides to whichever icon is under the finger
+        // and keeps the last word while fading out so leaving the dock does not empty it mid-fade.
+        if (labels) {
+            val tipItem = items.getOrNull(lastTipIndex.coerceIn(0, items.lastIndex))
+            val targetCenterPx = itemCentersPx[lastTipIndex] ?: (dockWidthPx / 2f)
+            val animCenterPx by animateFloatAsState(
+                targetValue = targetCenterPx,
+                animationSpec = tween(durationMillis = 160),
+                label = "gdock_tip_x"
+            )
+            val tipAlpha by animateFloatAsState(
+                targetValue = if (hoveredIndex != null && dockWidthPx > 0) 1f else 0f,
+                animationSpec = tween(durationMillis = 140),
+                label = "gdock_tip_alpha"
+            )
+            var tipWidthPx by remember { mutableIntStateOf(0) }
+
+            if (tipItem != null && tipAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            val clampedX = (animCenterPx - tipWidthPx / 2f)
+                                .coerceIn(0f, (dockWidthPx - tipWidthPx).coerceAtLeast(0).toFloat())
+                            IntOffset(clampedX.roundToInt(), (-42).dp.roundToPx())
+                        }
+                        .onGloballyPositioned { tipWidthPx = it.size.width }
+                        .graphicsLayer { alpha = tipAlpha }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tipBg)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tipItem.label,
+                        color = tipText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // ── GLASS DOCK PANE ───────────────────────────────────────────────────
+        // Bar reads the pointer, items do not — so sliding a finger across icons
+        // continuously updates magnification and chooses the final icon on lift.
+        Row(
+            modifier = Modifier
+                .onGloballyPositioned { dockWidthPx = it.size.width }
+                .shadow(
+                    elevation = if (isDark) 20.dp else 14.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.20f)
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .background(paneBg)
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = 1.dp.toPx()
+                    val cr = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+                    // 142-degree graded lit rim (bright at light-facing corner, soft sides, far catch)
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0.00f to edgeHi,
+                                0.26f to edgeLo,
+                                0.62f to edgeLo,
+                                1.00f to edgeFar
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width * 0.78f, size.height)
+                        ),
+                        topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                        size = Size(size.width - strokePx, size.height - strokePx),
+                        cornerRadius = cr,
+                        style = Stroke(width = strokePx)
+                    )
+                    // Top inner specular highlight line
+                    drawLine(
+                        color = specTop,
+                        start = Offset(24.dp.toPx(), strokePx),
+                        end = Offset(size.width - 24.dp.toPx(), strokePx),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                }
+                .pointerInput(items, activeKey) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startIdx = nearestIndexForX(down.position.x)
+                        hoveredIndex = startIdx
+
+                        var lastX = down.position.x
+                        var pointerUp = false
+                        while (!pointerUp) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            lastX = change.position.x
+                            if (change.pressed) {
+                                hoveredIndex = nearestIndexForX(lastX)
+                                // Consume horizontal sweep so dock owns sideways drag
+                                change.consume()
+                            } else {
+                                pointerUp = true
+                                change.consume()
+                            }
+                        }
+
+                        val chosenIdx = nearestIndexForX(lastX)
+                        hoveredIndex = null
+                        if (chosenIdx != null && chosenIdx in items.indices) {
+                            onSelect(items[chosenIdx].key)
+                        }
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            items.forEachIndexed { i, item ->
+                val isActive = item.key == activeKey
+                val d = if (hoveredIndex == null) 99f else abs(i - hoveredIndex!!).toFloat()
+                // Raised cosine over the reach: 1 under pointer, easing smoothly to 0 past spread
+                val f = if (d > spread) 0f else ((1.0 + cos(PI * d / (spread + 1.0))) / 2.0).toFloat()
+                val targetScale = 1f + (magnify - 1f) * f
+                val targetLiftPx = -liftPx * f
+
+                val animScale by animateFloatAsState(
+                    targetValue = targetScale,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
+                    label = "gdock_scale_$i"
+                )
+                val animLiftPx by animateFloatAsState(
+                    targetValue = targetLiftPx,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
+                    label = "gdock_lift_$i"
+                )
+                val targetOpacity = when {
+                    d <= 0.5f -> 1f
+                    isActive -> 1f
+                    d <= 1.5f -> 0.68f
+                    else -> 0.44f
+                }
+                val animOpacity by animateFloatAsState(
+                    targetValue = targetOpacity,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "gdock_alpha_$i"
+                )
+                val dotScale by animateFloatAsState(
+                    targetValue = if (isActive) 1f else 0.35f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
+                    label = "gdock_dot_scale_$i"
+                )
+                val dotAlpha by animateFloatAsState(
+                    targetValue = if (isActive) 0.72f else 0f,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "gdock_dot_alpha_$i"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .onGloballyPositioned { coords ->
+                            itemCentersPx[i] = coords.positionInParent().x + coords.size.width / 2f
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Only the glyph magnifies & lifts — keeping the active dot anchored
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.label,
+                        tint = inkColor.copy(alpha = animOpacity),
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = animScale
+                                scaleY = animScale
+                                translationY = animLiftPx
+                            }
+                    )
+
+                    // Running dot: the only persistent mark in the dock
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
+                            .size(3.5.dp)
+                            .graphicsLayer {
+                                scaleX = dotScale
+                                scaleY = dotScale
+                                alpha = dotAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(inkColor)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated Starred Messages view for the new Star tab on the Home dock.
+ * Displays every message starred across all conversations with instant open-chat, copy, and unstar actions.
+ */
+@Composable
+fun StarredMessagesTabScreen(
+    starredMessages: List<StarredMessageEntity>,
+    conversations: List<ConversationSummary>,
+    calendarType: String,
+    jalaliDayOffset: Int,
+    language: String,
+    onOpenConversation: (address: String, displayName: String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onUnstar: (String) -> Unit
+) {
+    val isEn = language == "en"
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val cardBg = if (isDark) Color(0xFF18181B) else Color.White
+    val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    val mutedText = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+
+    val nameMap = remember(conversations) {
+        conversations.associate { SpamFilterEngine.normalizePhone(it.address) to it.displayName }
+    }
+
+    if (starredMessages.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp, vertical = 48.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color(0xFF232328) else Color(0xFFF3F4F6)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        tint = Color(0xFFFFC107),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Text(
+                    text = if (isEn) "No starred messages yet" else "هنوز پیام ستاره‌داری ندارید",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = if (isEn) {
+                        "Long-press any message in a chat and tap Star to save it here."
+                    } else {
+                        "روی هر پیامی در صفحه چت لمس طولانی کنید و گزینه ستاره‌دار را بزنید تا اینجا نمایش داده شود."
+                    },
+                    fontSize = 13.5.sp,
+                    color = mutedText,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(starredMessages, key = { it.messageKey }) { item ->
+            val resolvedName = nameMap[SpamFilterEngine.normalizePhone(item.address)]
+                ?.takeIf { it.isNotBlank() } ?: item.address
+            val dateText = remember(item.timestamp, calendarType, jalaliDayOffset, language) {
+                CalibratedDateFormatter.formatFullDateTime(item.timestamp, calendarType, jalaliDayOffset, language)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = cardBg,
+                border = BorderStroke(0.7.dp, cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenConversation(item.address, resolvedName) }
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ContactAvatarCircle(displayName = resolvedName, avatarBitmap = null, size = 36.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = resolvedName,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = dateText,
+                                fontSize = 11.5.sp,
+                                color = mutedText,
+                                maxLines = 1
+                            )
+                        }
+                        IconButton(
+                            onClick = { onCopyText(item.body) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = if (isEn) "Copy" else "کپی",
+                                tint = mutedText,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onUnstar(item.messageKey) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = if (isEn) "Unstar" else "حذف ستاره",
+                                tint = Color(0xFFFFC107),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = item.body,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}

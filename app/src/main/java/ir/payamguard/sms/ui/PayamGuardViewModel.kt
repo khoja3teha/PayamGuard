@@ -303,6 +303,12 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun unstarMessageByKey(messageKey: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            starredDao.deleteByKey(messageKey)
+        }
+    }
+
     fun markThreadRead(threadId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             DeviceSmsHelper.markThreadAsRead(context, threadId)

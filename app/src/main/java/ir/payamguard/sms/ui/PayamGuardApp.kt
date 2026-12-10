@@ -88,6 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import ir.payamguard.sms.sms.DeviceContact
 import ir.payamguard.sms.sms.DeviceContactsHelper
+import ir.payamguard.sms.sms.FloatingSmsOverlayService
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -119,7 +120,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class HomeSubView {
-    LIST, ARCHIVE, QUARANTINE, RULES, STATS, CARDS, SETTINGS, ABOUT
+    LIST, ARCHIVE, STARRED, QUARANTINE, RULES, STATS, CARDS, SETTINGS, ABOUT
 }
 
 private enum class SettingsCategory {
@@ -322,6 +323,7 @@ fun PayamGuardApp(
                                 subView != HomeSubView.LIST -> {
                                     val titleText = when (subView) {
                                         HomeSubView.ARCHIVE -> strings.archiveFolderTitle
+                                        HomeSubView.STARRED -> if (settings.language == "en") "Starred Messages" else "پیام‌های ستاره‌دار"
                                         HomeSubView.QUARANTINE -> strings.tabQuarantine
                                         HomeSubView.RULES -> strings.tabRules
                                         HomeSubView.STATS -> strings.statsScreenTitle
@@ -590,6 +592,20 @@ fun PayamGuardApp(
                                         },
                                         onRequestPermissions = onRequestPermissions
                                     )
+                                    HomeSubView.STARRED -> StarredMessagesTabScreen(
+                                        starredMessages = starredMessages,
+                                        conversations = conversations,
+                                        calendarType = settings.calendarType,
+                                        jalaliDayOffset = settings.jalaliDayOffset,
+                                        language = settings.language,
+                                        onOpenConversation = { addr, name ->
+                                            activeAddress = addr
+                                            activeDisplayName = name
+                                            viewModel.loadConversation(addr)
+                                        },
+                                        onCopyText = { txt -> copyToClipboard(appCtx, txt) },
+                                        onUnstar = { key -> viewModel.unstarMessageByKey(key) }
+                                    )
                                     HomeSubView.QUARANTINE -> QuarantineScreen(
                                         items = quarantined,
                                         strings = strings,
@@ -624,7 +640,7 @@ fun PayamGuardApp(
                                         isEnglish = settings.language == "en",
                                         onCardsChanged = { savedCardsCount = it }
                                     )
-                                    HomeSubView.ABOUT -> AboutAppScreen(strings = strings)
+                                    HomeSubView.ABOUT -> AboutTimelineScreen(strings = strings, isEnglish = settings.language == "en")
                                 }
                             }
                         }
@@ -632,7 +648,7 @@ fun PayamGuardApp(
 
                         // Truly floating translucent tab bar overlay — messages scroll visibly behind it!
                         val showMainTabs = !isSelectionMode && !searchActive &&
-                            (subView == HomeSubView.LIST || subView == HomeSubView.QUARANTINE || subView == HomeSubView.ARCHIVE)
+                            (subView == HomeSubView.LIST || subView == HomeSubView.STARRED || subView == HomeSubView.QUARANTINE || subView == HomeSubView.ARCHIVE)
                         AnimatedVisibility(
                             visible = showMainTabs,
                             enter = fadeIn() + slideInVertically { it / 2 },
@@ -642,21 +658,22 @@ fun PayamGuardApp(
                                 .navigationBarsPadding()
                         ) {
                             val isEn = settings.language == "en"
-                            val unreadThreadsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
                             val currentTabId = when {
+                                subView == HomeSubView.STARRED -> "STARRED"
                                 subView == HomeSubView.QUARANTINE -> "SPAM"
                                 subView == HomeSubView.ARCHIVE -> "ARCHIVE"
                                 inboxQuickFilter == "UNREAD" -> "UNREAD"
                                 else -> "ALL"
                             }
-                            BeuiNativeTabBar(
-                                selectedId = currentTabId,
+                            MagnifyingDock(
+                                activeKey = currentTabId,
                                 barOpacity = settings.tabBarOpacity,
                                 items = listOf(
-                                    GlisseTabItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
-                                    GlisseTabItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread, unreadThreadsCount),
-                                    GlisseTabItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block, quarantined.size),
-                                    GlisseTabItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive, archivedConversations.size)
+                                    MagnifyingDockItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
+                                    MagnifyingDockItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread),
+                                    MagnifyingDockItem("STARRED", if (isEn) "Starred" else "ستاره‌دار", Icons.Default.Star),
+                                    MagnifyingDockItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block),
+                                    MagnifyingDockItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive)
                                 ),
                                 onSelect = { id ->
                                     when (id) {
@@ -668,6 +685,7 @@ fun PayamGuardApp(
                                             inboxQuickFilter = "UNREAD"
                                             subView = HomeSubView.LIST
                                         }
+                                        "STARRED" -> subView = HomeSubView.STARRED
                                         "SPAM" -> subView = HomeSubView.QUARANTINE
                                         "ARCHIVE" -> subView = HomeSubView.ARCHIVE
                                     }
@@ -3385,14 +3403,28 @@ private fun CategorizedSettingsScreen(
                             ) { v -> viewModel.updateSettings { it.copy(notificationVibrate = v) } }
                         }
 
-                        BeuiSettingsSectionHeader(if (isEn) "Popup outside app" else "پاپ‌آپ پیام جدید")
+                        BeuiSettingsSectionHeader(if (isEn) "Popup & Floating Icon" else "پاپ‌آپ و آیکون شناور")
                         BeuiSettingsGroup {
                             BeuiToggleRow(
                                 icon = Icons.Default.OpenInNew,
-                                title = if (isEn) "Floating SMS Popup" else "نمایش پاپ‌آپ برای پیامک‌های جدید",
-                                subtitle = if (isEn) "Float a quick-reply card outside Amessages" else "نمایش پنجره شناور پاسخ سریع خارج از برنامه",
+                                title = if (isEn) "Floating SMS Popup" else "پاپ‌آپ پاسخ سریع خارج از برنامه",
+                                subtitle = if (isEn) "Reply over videos & apps without opening Amessages" else "پاسخ سریع روی فیلم و برنامه‌های دیگر بدون ورود به برنامه",
                                 checked = settings.popupOnIncomingSms
-                            ) { v -> viewModel.updateSettings { it.copy(popupOnIncomingSms = v) } }
+                            ) { v ->
+                                viewModel.updateSettings { it.copy(popupOnIncomingSms = v) }
+                                if (v && !NotificationHelper.canDrawOverlays(context)) {
+                                    NotificationHelper.openOverlayPermissionSettings(context)
+                                }
+                            }
+                            if (settings.popupOnIncomingSms) {
+                                BeuiRowDivider()
+                                BeuiToggleRow(
+                                    icon = Icons.Default.ChatBubbleOutline,
+                                    title = if (isEn) "Start as Floating Icon" else "شروع با آیکون شناور (دایره‌ای)",
+                                    subtitle = if (isEn) "Show a draggable floating icon first; tap to expand & reply" else "ابتدا آیکون شناور نمایش داده شود و با لمس آن پنجره پاسخ باز شود",
+                                    checked = settings.floatingBubbleIconEnabled
+                                ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
+                            }
                             BeuiRowDivider()
                             BeuiToggleRow(
                                 icon = Icons.Default.Lock,
@@ -3410,6 +3442,29 @@ private fun CategorizedSettingsScreen(
                                         if (isEn) "Grant Display Over Apps" else "فعال‌سازی مجوز نمایش روی برنامه‌ها"
                                     },
                                     onClick = { NotificationHelper.openOverlayPermissionSettings(context) }
+                                )
+                                BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.PlayArrow,
+                                    title = if (isEn) "Test Floating Popup" else "تست پاپ‌آپ و آیکون شناور",
+                                    onClick = {
+                                        if (NotificationHelper.canDrawOverlays(context)) {
+                                            FloatingSmsOverlayService.show(
+                                                context = context,
+                                                address = "Amessages",
+                                                displayName = if (isEn) "Amessages Test" else "تست Amessages",
+                                                body = if (isEn) "Tap here to reply without leaving your current app!" else "می‌توانید همین‌جا پاسخ دهید یا آن را به آیکون شناور تبدیل کنید!",
+                                                startAsBubble = settings.floatingBubbleIconEnabled
+                                            )
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                if (isEn) "Please enable Display Over Other Apps first" else "ابتدا مجوز نمایش روی برنامه‌ها را فعال کنید",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            NotificationHelper.openOverlayPermissionSettings(context)
+                                        }
+                                    }
                                 )
                             }
                         }

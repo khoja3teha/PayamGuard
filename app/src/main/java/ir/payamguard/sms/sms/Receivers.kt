@@ -97,13 +97,22 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                             timestamp = timestamp
                         )
 
-                        // Show floating popup when user is outside the app
+                        // Show floating popup / draggable icon when user is outside the app
                         val outsideApp = !AppStateTracker.isAppInForeground
                         val shouldNotify = NotificationHelper.shouldShowNotification(body, settings, contactPref)
                         if (outsideApp && settings.popupOnIncomingSms && shouldNotify) {
                             val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                             val isLocked = keyguard?.isKeyguardLocked == true
-                            if (!isLocked || settings.popupShowOnLockScreen) {
+                            if (!isLocked && NotificationHelper.canDrawOverlays(context)) {
+                                // Non-intrusive WindowManager overlay: floats over movies/apps without pausing them
+                                FloatingSmsOverlayService.show(
+                                    context = context,
+                                    address = address,
+                                    displayName = displayName,
+                                    body = body,
+                                    startAsBubble = settings.floatingBubbleIconEnabled
+                                )
+                            } else if (!isLocked || settings.popupShowOnLockScreen) {
                                 launchIncomingPopup(context, address, displayName, body, timestamp)
                             }
                         }

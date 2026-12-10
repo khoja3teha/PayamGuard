@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle upper layered speech-bubble crescent (matching Google Messages status bar icon) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.65"
+        android:pathData="M6.8,5.6C8.1,4.4 9.95,3.7 12,3.7C16.3,3.7 19.75,6.55 20.15,10.25C19.35,8.2 16.55,6.4 12.6,6.4C10.3,6.4 8.2,7.05 6.8,8.05C6.45,7.25 6.45,6.25 6.8,5.6Z" />
+    <!-- Main rounded speech bubble with smooth bottom-left tail -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,7.3C7.58,7.3 4,10.28 4,13.95C4,15.65 4.78,17.2 6.08,18.38L5.35,21.15C5.25,21.52 5.62,21.84 5.98,21.68L9.28,20.22C10.14,20.46 11.05,20.6 12,20.6C16.42,20.6 20,17.62 20,13.95C20,10.28 16.42,7.3 12,7.3Z" />
+</vector>
