@@ -1709,7 +1709,19 @@ fun ConversationScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
+                if (displayedMessages.isEmpty() && chatSearchQuery.isBlank()) {
+                    BeuiEmptyChatState(
+                        displayName = displayName,
+                        isEnglish = settings.language == "en",
+                        onStartMessage = {
+                            val greet = if (settings.language == "en") "Hi!" else "سلام!"
+                            inputField = TextFieldValue(greet, TextRange(greet.length))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .weight(1f)

@@ -11,28 +11,31 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,12 +43,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.payamguard.sms.data.SettingsPrefs
 import ir.payamguard.sms.domain.CalibratedDateFormatter
 import ir.payamguard.sms.domain.OtpExtractor
@@ -53,11 +61,14 @@ import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.NotificationHelper
 import ir.payamguard.sms.ui.ContactAvatarCircle
-import ir.payamguard.sms.ui.LiquidGlassSurface
 import ir.payamguard.sms.ui.PayamGuardTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class PopupSmsEntry(
     val address: String,
@@ -67,9 +78,9 @@ data class PopupSmsEntry(
 )
 
 /**
- * Floating Quick-Reply Popup shown when a new SMS arrives while the user is outside Amessages.
- * Supports stacking multiple incoming messages, one-tap OTP copy, quick reply chips, inline reply,
- * mark as read, privacy hide/reveal, and opening the full conversation.
+ * Lock-Screen & Incoming SMS Overlay redesigned in the dark frosted Beui notification-prompt style:
+ * live lock-screen clock, animated stacked dark notification banners with contact avatar + badge,
+ * 3 circular quick-action buttons, expandable inline reply, and vibrant blue pill CTA.
  */
 class IncomingSmsPopupActivity : ComponentActivity() {
 
@@ -105,7 +116,7 @@ class IncomingSmsPopupActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
                 PayamGuardTheme(settings = settings) {
-                    IncomingSmsPopupContent(
+                    LockScreenSmsOverlayContent(
                         entries = entries,
                         currentIndex = currentIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
                         onSelectIndex = { currentIndex = it },
@@ -180,12 +191,16 @@ class IncomingSmsPopupActivity : ComponentActivity() {
 
     private fun enqueueFromIntent(intent: Intent?) {
         if (intent == null) return
-        val address = intent.getStringExtra(EXTRA_ADDRESS)?.takeIf { it.isNotBlank() } ?: return
-        val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME)?.takeIf { it.isNotBlank() } ?: address
+        val addr = intent.getStringExtra(EXTRA_ADDRESS)?.trim().orEmpty()
         val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        if (addr.isBlank() || body.isBlank()) return
+        val name = intent.getStringExtra(EXTRA_DISPLAY_NAME)?.takeIf { it.isNotBlank() }
+            ?: DeviceContactsHelper.lookupContactName(this, addr)
+            ?: addr
         val ts = intent.getLongExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
-        entries.add(PopupSmsEntry(address, displayName, body, ts))
-        currentIndex = entries.lastIndex
+
+        entries.add(0, PopupSmsEntry(address = addr, displayName = name, body = body, timestamp = ts))
+        currentIndex = 0
     }
 
     private fun removeCurrentAndMaybeFinish() {
@@ -203,15 +218,31 @@ class IncomingSmsPopupActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_ADDRESS = "popup_extra_address"
-        const val EXTRA_DISPLAY_NAME = "popup_extra_display_name"
-        const val EXTRA_BODY = "popup_extra_body"
-        const val EXTRA_TIMESTAMP = "popup_extra_timestamp"
+        const val EXTRA_ADDRESS = "extra_popup_address"
+        const val EXTRA_DISPLAY_NAME = "extra_popup_display_name"
+        const val EXTRA_BODY = "extra_popup_body"
+        const val EXTRA_TIMESTAMP = "extra_popup_timestamp"
+
+        fun createIntent(
+            context: Context,
+            address: String,
+            displayName: String,
+            body: String,
+            timestamp: Long = System.currentTimeMillis()
+        ): Intent = Intent(context, IncomingSmsPopupActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            putExtra(EXTRA_ADDRESS, address)
+            putExtra(EXTRA_DISPLAY_NAME, displayName)
+            putExtra(EXTRA_BODY, body)
+            putExtra(EXTRA_TIMESTAMP, timestamp)
+        }
     }
 }
 
 @Composable
-private fun IncomingSmsPopupContent(
+private fun LockScreenSmsOverlayContent(
     entries: List<PopupSmsEntry>,
     currentIndex: Int,
     onSelectIndex: (Int) -> Unit,
@@ -225,204 +256,243 @@ private fun IncomingSmsPopupContent(
     onOpenChat: (PopupSmsEntry) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val entry = entries.getOrNull(currentIndex) ?: return
     val isEn = lang == "en"
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val entry = entries.getOrNull(currentIndex) ?: return
 
     var replyText by remember(entry.address, entry.timestamp) { mutableStateOf("") }
-    var isSending by remember(entry.address, entry.timestamp) { mutableStateOf(false) }
-    var revealed by remember(entry.address, entry.timestamp) { mutableStateOf(!privacyHideBody) }
+    var showReplyComposer by remember(entry.address, entry.timestamp) { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var revealed by remember(entry.timestamp) { mutableStateOf(!privacyHideBody) }
+    var visible by remember { mutableStateOf(false) }
 
-    val avatarBitmap = remember(entry.address) {
-        DeviceContactsHelper.lookupContactPhoto(context, entry.address)
+    // Live clock string for lock screen header
+    var nowClock by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
+    LaunchedEffect(Unit) {
+        visible = true
+        while (true) {
+            nowClock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            delay(15_000L)
+        }
     }
-    val otp = remember(entry.body) { OtpExtractor.extractOtp(entry.body) }
-    val timeLabel = remember(entry.timestamp, calendarType, jalaliOffset, lang) {
-        CalibratedDateFormatter.formatListTimestamp(entry.timestamp, calendarType, jalaliOffset, lang)
+
+    val otpCode = remember(entry.body) { OtpExtractor.extractOtp(entry.body) }
+    val dateSubtitle = remember(entry.timestamp, calendarType, jalaliOffset, lang) {
+        CalibratedDateFormatter.formatDayHeader(entry.timestamp, calendarType, jalaliOffset, lang)
     }
+
     val quickReplies = remember(isEn) {
-        if (isEn) listOf("OK 👍", "Thanks!", "I'll call you", "On my way")
-        else listOf("باشه 👍", "ممنون", "الان تماس می‌گیرم", "در راهم")
+        if (isEn) listOf("On my way", "OK, thanks!", "Call you soon", "Got it")
+        else listOf("باشه ممنون", "الان می‌رسم", "بعداً تماس می‌گیرم", "رسید دستم")
     }
+
+    val activeBlue = Color(0xFF0A84FF)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.48f))
-            .clickable(onClick = onDismiss)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF141418),
+                        Color(0xFF0B0B0E),
+                        Color(0xFF070709)
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 16.dp, vertical = 24.dp),
-        contentAlignment = Alignment.Center
     ) {
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            LiquidGlassSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
-                    .clickable(enabled = false) {}, // absorb clicks inside card
-                shape = RoundedCornerShape(28.dp),
-                tint = MaterialTheme.colorScheme.surface,
-                tintAlpha = 0.92f,
-                highlightAlpha = 0.65f,
-                contentPadding = PaddingValues(16.dp)
+            // Top Lock Screen Clock framed softly like reference video
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = nowClock,
+                color = Color(0xFF8E8E98),
+                fontSize = 58.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-1.5).sp
+            )
+            Text(
+                text = dateSubtitle,
+                color = Color(0xFF63636D),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            Spacer(Modifier.height(26.dp))
+
+            // Animated Stack of Floating Dark Notification Cards (up to 3 visible)
+            val stackEntries = entries.take(3)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Header: Sender + Pager + Close
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                stackEntries.forEachIndexed { idx, item ->
+                    val isSelected = idx == currentIndex
+                    val itemVisibleBody = if (isSelected && revealed) item.body
+                    else if (!privacyHideBody) item.body
+                    else if (isEn) "New message · Tap to reveal" else "پیام جدید · لمس برای نمایش"
+
+                    AnimatedVisibility(
+                        visible = visible,
+                        enter = fadeIn() + slideInVertically { -it / 3 }
                     ) {
-                        ContactAvatarCircle(
-                            displayName = entry.displayName,
-                            avatarBitmap = avatarBitmap,
-                            size = 44.dp
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = entry.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (entry.displayName != entry.address) {
-                                    "${entry.address} • $timeLabel"
-                                } else {
-                                    timeLabel
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (entries.size > 1) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { if (currentIndex > 0) onSelectIndex(currentIndex - 1) },
-                                    enabled = currentIndex > 0,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(Icons.Default.ChevronRight, null, modifier = Modifier.size(18.dp))
-                                }
-                                Text(
-                                    "${currentIndex + 1}/${entries.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(
-                                    onClick = { if (currentIndex < entries.lastIndex) onSelectIndex(currentIndex + 1) },
-                                    enabled = currentIndex < entries.lastIndex,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(Icons.Default.ChevronLeft, null, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = if (isEn) "Close" else "بستن",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // Message Body Card
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 58.dp, max = 180.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
-                    ) {
-                        if (!revealed) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { revealed = true }
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (isEn) "Tap to reveal message" else "برای نمایش متن پیامک ضربه بزنید",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(14.dp)
-                            ) {
-                                Text(
-                                    text = entry.body,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-
-                    // One-Tap OTP Copy Pill
-                    if (otp != null && revealed) {
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onCopyOtp(otp) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (isSelected) Color(0xFF19191E) else Color(0xFF131317).copy(alpha = 0.85f)
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.7.dp,
+                                    color = if (isSelected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable {
+                                    onSelectIndex(idx)
+                                    if (privacyHideBody) revealed = !revealed
+                                }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Contact Avatar with small SMS app badge at bottom-right (matching reference video)
+                            Box(modifier = Modifier.size(44.dp)) {
+                                ContactAvatarCircle(
+                                    displayName = item.displayName,
+                                    size = 42.dp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(17.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF19191E))
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFF4F4F5)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChatBubble,
+                                        contentDescription = null,
+                                        tint = Color(0xFF111827),
+                                        modifier = Modifier.size(9.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = item.displayName,
+                                        color = Color(0xFFF4F4F5),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (idx == 0) (if (isEn) "now" else "الان")
+                                        else CalibratedDateFormatter.formatListTimestamp(
+                                            item.timestamp, calendarType, jalaliOffset, lang
+                                        ),
+                                        color = Color(0xFF71717A),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Spacer(Modifier.height(3.dp))
                                 Text(
-                                    text = if (isEn) "Copy OTP: $otp" else "کپی سریع رمز پویا: $otp",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    text = itemVisibleBody,
+                                    color = Color(0xFFA1A1AA),
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
+                                    maxLines = if (isSelected) 3 else 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.weight(1f))
 
-                    // Quick Reply Chips
+            // Lower Section matching "Stay in the loop" + 3 circular action icons + blue pill CTA + Dismiss
+            Text(
+                text = entry.displayName,
+                color = Color(0xFFF4F4F5),
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            // 3 Monochrome Circular Action Icons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                LockScreenCircleAction(
+                    icon = Icons.AutoMirrored.Filled.Reply,
+                    label = if (isEn) "Quick\nreply" else "پاسخ\nسریع",
+                    highlighted = showReplyComposer,
+                    onClick = { showReplyComposer = !showReplyComposer }
+                )
+                LockScreenCircleAction(
+                    icon = Icons.Default.DoneAll,
+                    label = if (isEn) "Mark as\nread" else "خوانده\nشد",
+                    highlighted = false,
+                    onClick = { scope.launch { onMarkRead(entry) } }
+                )
+                if (otpCode != null) {
+                    LockScreenCircleAction(
+                        icon = Icons.Default.ContentCopy,
+                        label = if (isEn) "Copy\n$otpCode" else "کپی\n$otpCode",
+                        highlighted = true,
+                        onClick = { onCopyOtp(otpCode) }
+                    )
+                } else {
+                    LockScreenCircleAction(
+                        icon = if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        label = if (revealed) {
+                            if (isEn) "Hide\ntext" else "مخفی\nکردن"
+                        } else {
+                            if (isEn) "Show\ntext" else "نمایش\nمتن"
+                        },
+                        highlighted = false,
+                        onClick = { revealed = !revealed }
+                    )
+                }
+            }
+
+            // Expandable Inline Reply Composer
+            AnimatedVisibility(
+                visible = showReplyComposer,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -430,139 +500,184 @@ private fun IncomingSmsPopupContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         quickReplies.forEach { chip ->
-                            SuggestionChip(
-                                onClick = {
-                                    if (!isSending) {
-                                        isSending = true
-                                        scope.launch {
-                                            onSendReply(entry, chip)
-                                            isSending = false
-                                        }
-                                    }
-                                },
-                                label = { Text(chip, style = MaterialTheme.typography.labelMedium) },
-                                shape = CircleShape
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    // Inline Reply Input + Send
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                                RoundedCornerShape(22.dp)
-                            )
-                            .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextField(
-                            value = replyText,
-                            onValueChange = { replyText = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = {
-                                Text(
-                                    if (isEn) "Quick reply..." else "پاسخ سریع...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                )
-                            },
-                            maxLines = 3,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    val clean = replyText.trim()
-                                    if (clean.isNotEmpty() && !isSending) {
-                                        isSending = true
-                                        scope.launch {
-                                            onSendReply(entry, clean)
-                                            isSending = false
-                                        }
-                                    }
-                                }
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.tertiary
-                                        )
-                                    )
-                                )
-                                .clickable(enabled = replyText.isNotBlank() && !isSending) {
-                                    val clean = replyText.trim()
-                                    if (clean.isNotEmpty()) {
-                                        isSending = true
-                                        scope.launch {
-                                            onSendReply(entry, clean)
-                                            isSending = false
-                                        }
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSending) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = if (isEn) "Send" else "ارسال",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF1C1C21))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(999.dp))
+                                    .clickable { replyText = chip }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(chip, color = Color(0xFFD4D4D8), fontSize = 12.5.sp)
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
-
-                    // Bottom Action Buttons: Mark Read & Open Full Chat
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF16161B))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { scope.launch { onMarkRead(entry) } },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Default.DoneAll, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isEn) "Mark Read" else "خوانده شد", maxLines = 1)
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (replyText.isEmpty()) {
+                                Text(
+                                    text = if (isEn) "Write a reply..." else "پاسخ خود را بنویسید...",
+                                    color = Color(0xFF71717A),
+                                    fontSize = 14.5.sp
+                                )
+                            }
+                            BasicTextField(
+                                value = replyText,
+                                onValueChange = { replyText = it },
+                                textStyle = TextStyle(color = Color(0xFFF4F4F5), fontSize = 14.5.sp),
+                                cursorBrush = SolidColor(activeBlue),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        val txt = replyText.trim()
+                                        if (txt.isNotEmpty() && !sending) {
+                                            sending = true
+                                            scope.launch {
+                                                onSendReply(entry, txt)
+                                                sending = false
+                                            }
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        Button(
-                            onClick = { onOpenChat(entry) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isEn) "Open Chat" else "باز کردن گفتگو", maxLines = 1)
+                        if (replyText.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = null,
+                                tint = activeBlue,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable {
+                                        val txt = replyText.trim()
+                                        if (txt.isNotEmpty() && !sending) {
+                                            sending = true
+                                            scope.launch {
+                                                onSendReply(entry, txt)
+                                                sending = false
+                                            }
+                                        }
+                                    }
+                            )
                         }
                     }
                 }
             }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Primary Full-Width Blue Pill CTA (matching "Turn on notifications" in reference video)
+            val hasDraft = replyText.isNotBlank()
+            Button(
+                onClick = {
+                    if (hasDraft) {
+                        val txt = replyText.trim()
+                        if (!sending) {
+                            sending = true
+                            scope.launch {
+                                onSendReply(entry, txt)
+                                sending = false
+                            }
+                        }
+                    } else {
+                        onOpenChat(entry)
+                    }
+                },
+                enabled = !sending,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = activeBlue,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = when {
+                        sending -> if (isEn) "Sending..." else "در حال ارسال..."
+                        hasDraft -> if (isEn) "Send reply" else "ارسال پاسخ"
+                        else -> if (isEn) "Open conversation" else "باز کردن گفتگو"
+                    },
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Subtle Dismiss button (matching "Maybe later" in reference video)
+            Text(
+                text = if (isEn) "Dismiss" else "بستن",
+                color = Color(0xFF71717A),
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+            )
         }
+    }
+}
+
+@Composable
+private fun LockScreenCircleAction(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(86.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(if (highlighted) Color(0xFF0A84FF).copy(alpha = 0.22f) else Color(0xFF1A1A1F))
+                .border(
+                    0.8.dp,
+                    if (highlighted) Color(0xFF0A84FF).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) Color(0xFF38BDF8) else Color(0xFFD4D4D8),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = label,
+            color = Color(0xFF8E8E98),
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
