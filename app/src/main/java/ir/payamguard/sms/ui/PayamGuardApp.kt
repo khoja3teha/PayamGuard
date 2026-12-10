@@ -141,6 +141,7 @@ fun PayamGuardApp(
     val appTitle = settings.customAppTitle.ifBlank { strings.defaultAppName }
 
     var subView by remember { mutableStateOf(HomeSubView.LIST) }
+    var inboxQuickFilter by remember { mutableStateOf("ALL") } // "ALL", "UNREAD", "BANK"
     var settingsCat by remember { mutableStateOf(SettingsCategory.HUB) }
     var activeAddress by remember { mutableStateOf(initialAddress) }
     var activeDisplayName by remember { mutableStateOf(initialName ?: initialAddress ?: "") }
@@ -464,37 +465,42 @@ fun PayamGuardApp(
                             }
                         },
                         bottomBar = {
+                            val showMainTabs = !isSelectionMode && !searchActive &&
+                                (subView == HomeSubView.LIST || subView == HomeSubView.QUARANTINE || subView == HomeSubView.ARCHIVE)
                             AnimatedVisibility(
-                                visible = !isSelectionMode && !searchActive && subView != HomeSubView.ABOUT,
+                                visible = showMainTabs,
                                 enter = fadeIn() + slideInVertically { it / 2 },
                                 exit = fadeOut() + slideOutVertically { it / 2 }
                             ) {
+                                val isEn = settings.language == "en"
+                                val unreadThreadsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+                                val currentTabId = when {
+                                    subView == HomeSubView.QUARANTINE -> "SPAM"
+                                    subView == HomeSubView.ARCHIVE -> "ARCHIVE"
+                                    inboxQuickFilter == "UNREAD" -> "UNREAD"
+                                    else -> "ALL"
+                                }
                                 BeuiNativeTabBar(
                                     modifier = Modifier.navigationBarsPadding(),
-                                    selectedId = when (subView) {
-                                        HomeSubView.ARCHIVE -> HomeSubView.LIST.name
-                                        else -> subView.name
-                                    },
+                                    selectedId = currentTabId,
                                     items = listOf(
-                                        GlisseTabItem(HomeSubView.LIST.name, strings.tabInbox, Icons.Default.Inbox),
-                                        GlisseTabItem(HomeSubView.QUARANTINE.name, strings.tabQuarantine, Icons.Default.Shield, quarantined.size),
-                                        GlisseTabItem(HomeSubView.RULES.name, strings.tabRules, Icons.Default.Rule),
-                                        GlisseTabItem(HomeSubView.STATS.name, if (settings.language == "en") "Stats" else "آمار", Icons.Default.BarChart),
-                                        GlisseTabItem(HomeSubView.SETTINGS.name, strings.tabSettings, Icons.Default.Settings)
+                                        GlisseTabItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
+                                        GlisseTabItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread, unreadThreadsCount),
+                                        GlisseTabItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block, quarantined.size),
+                                        GlisseTabItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive, archivedConversations.size)
                                     ),
                                     onSelect = { id ->
                                         when (id) {
-                                            HomeSubView.LIST.name -> subView = HomeSubView.LIST
-                                            HomeSubView.QUARANTINE.name -> subView = HomeSubView.QUARANTINE
-                                            HomeSubView.RULES.name -> subView = HomeSubView.RULES
-                                            HomeSubView.STATS.name -> {
-                                                viewModel.refreshAll()
-                                                subView = HomeSubView.STATS
+                                            "ALL" -> {
+                                                inboxQuickFilter = "ALL"
+                                                subView = HomeSubView.LIST
                                             }
-                                            HomeSubView.SETTINGS.name -> {
-                                                settingsCat = SettingsCategory.HUB
-                                                subView = HomeSubView.SETTINGS
+                                            "UNREAD" -> {
+                                                inboxQuickFilter = "UNREAD"
+                                                subView = HomeSubView.LIST
                                             }
+                                            "SPAM" -> subView = HomeSubView.QUARANTINE
+                                            "ARCHIVE" -> subView = HomeSubView.ARCHIVE
                                         }
                                     }
                                 )
@@ -583,6 +589,7 @@ fun PayamGuardApp(
                                         selectedAddresses = selectedAddresses,
                                         viewModel = viewModel,
                                         strings = strings,
+                                        quickFilter = inboxQuickFilter,
                                         onOpenArchiveFolder = { subView = HomeSubView.ARCHIVE },
                                         onOpenConversation = { conv ->
                                             activeAddress = conv.address
@@ -803,6 +810,7 @@ private fun ConversationListScreen(
     viewModel: PayamGuardViewModel,
     strings: AppStrings,
     isArchiveFolder: Boolean = false,
+    quickFilter: String = "ALL",
     onOpenArchiveFolder: () -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
     onRequestPermissions: () -> Unit
@@ -816,7 +824,6 @@ private fun ConversationListScreen(
 
     var archiveRevealed by remember { mutableStateOf(false) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
-    var quickFilter by remember { mutableStateOf("ALL") } // "ALL", "UNREAD", "BANK"
 
     val unreadConvsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
 
@@ -1006,32 +1013,7 @@ private fun ConversationListScreen(
                 }
             }
 
-            if (!isArchiveFolder && conversations.isNotEmpty()) {
-                item(key = "inbox_quick_filter_pills") {
-                    val isEn = settings.language == "en"
-                    val filterOptions = listOf(
-                        "ALL" to (if (isEn) "All" else "همه"),
-                        "UNREAD" to (if (isEn) "Unread ($unreadConvsCount)" else "خوانده‌نشده ($unreadConvsCount)"),
-                        "BANK" to (if (isEn) "Banks & OTP" else "بانکی و رمز")
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        filterOptions.forEach { (key, label) ->
-                            val selected = quickFilter == key
-                            LiquidGlassChip(
-                                text = label,
-                                selected = selected,
-                                onClick = { quickFilter = key }
-                            )
-                        }
-                    }
-                }
-            }
+
 
             if (!isArchiveFolder && settings.archiveOnTopPull && (archiveRevealed || archivedCount > 0)) {
                 item(key = "archive_top_row") {

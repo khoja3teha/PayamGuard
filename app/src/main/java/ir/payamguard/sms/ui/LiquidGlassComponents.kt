@@ -383,7 +383,7 @@ fun LiquidGlassSwitch(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        x = if (isRtl) -offsetPx else offsetPx,
+                        x = offsetPx,
                         y = 0
                     )
                 }
@@ -512,7 +512,7 @@ fun LiquidGlassSlider(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = if (isRtl) -offsetPx else offsetPx,
+                            x = offsetPx,
                             y = 0
                         )
                     }
@@ -745,7 +745,7 @@ fun LiquidGlassTabs(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = if (isRtl) -lensOffsetPx else lensOffsetPx,
+                            x = lensOffsetPx,
                             y = 0
                         )
                     }
@@ -901,7 +901,7 @@ fun LiquidSlideToConfirm(
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = if (isRtl) -offsetPx else offsetPx,
+                                x = offsetPx,
                                 y = 0
                             )
                         }
@@ -1062,7 +1062,7 @@ fun GlisseFloatingTabBar(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = if (isRtl) -lensOffsetPx else lensOffsetPx,
+                            x = lensOffsetPx,
                             y = 0
                         )
                     }
@@ -1275,7 +1275,7 @@ fun BeuiNativeTabBar(
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = if (isRtl) -pillOffsetPx else pillOffsetPx,
+                                x = pillOffsetPx,
                                 y = 0
                             )
                         }
