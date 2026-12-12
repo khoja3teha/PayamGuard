@@ -2529,7 +2529,7 @@ fun ConversationScreen(
             phoneNumber = clickedPhoneNumber!!,
             isEnglish = settings.language == "en",
             onSendSms = { phone ->
-                onForwardToContact(phone, phone, "")
+                onOpenContactForForward(phone, phone, "")
             },
             onCopy = { phone ->
                 copyToClipboard(context, phone)
