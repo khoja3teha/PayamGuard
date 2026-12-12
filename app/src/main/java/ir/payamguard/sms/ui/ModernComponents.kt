@@ -1518,13 +1518,18 @@ fun SmsStatsDashboardScreen(
     val ringAmber = Color(0xFFF59E0B)
     val ringTeal = Color(0xFF14B8A6)
 
-    // Smooth entry / replay progress animation
+    // Always refresh real live stats from SMS provider on screen entry
+    LaunchedEffect(Unit) {
+        onRefresh()
+    }
+
+    // Smooth entry / replay progress animation whenever any real stat counter changes
     val animProgress = remember { Animatable(0f) }
-    LaunchedEffect(replayTrigger, stats.totalMessages) {
+    LaunchedEffect(replayTrigger, stats.totalMessages, stats.contactsMessages, stats.bankMessages, stats.quarantinedTotal, stats.archivedCount) {
         animProgress.snapTo(0f)
         animProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
         )
     }
 

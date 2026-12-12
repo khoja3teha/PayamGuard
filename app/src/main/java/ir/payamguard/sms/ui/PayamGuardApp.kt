@@ -512,7 +512,7 @@ fun PayamGuardApp(
                                                 // آیکون پروفایل بزرگ‌تر با خواندن آفلاین نام کاربر از سیستم
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(46.dp)
+                                                        .size(50.dp)
                                                         .onGloballyPositioned { tourAnchors["profile_avatar"] = it.boundsInRoot() }
                                                         .clip(CircleShape)
                                                         .background(
@@ -549,7 +549,7 @@ fun PayamGuardApp(
                                                 }
                                                 Text(
                                                     text = headerTitle,
-                                                    fontSize = 26.sp,
+                                                    fontSize = 28.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onBackground,
                                                     maxLines = 1,
@@ -562,7 +562,7 @@ fun PayamGuardApp(
                                                 ) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(38.dp)
+                                                            .size(44.dp)
                                                             .onGloballyPositioned { tourAnchors["search_btn"] = it.boundsInRoot() }
                                                             .clip(CircleShape)
                                                             .background(chipBg)
@@ -577,14 +577,14 @@ fun PayamGuardApp(
                                                             imageVector = Icons.Default.Search,
                                                             contentDescription = strings.searchPlaceholder,
                                                             tint = MaterialTheme.colorScheme.onBackground,
-                                                            modifier = Modifier.size(19.dp)
+                                                            modifier = Modifier.size(22.dp)
                                                         )
                                                     }
                                                     Box(
                                                         modifier = Modifier.onGloballyPositioned { tourAnchors["eye_tracker"] = it.boundsInRoot() }
                                                     ) {
                                                         EyeTrackerIcon(
-                                                            size = 38.dp,
+                                                            size = 44.dp,
                                                             onClick = {
                                                                 SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
                                                                 showAiComingSoonDialog = true
@@ -923,11 +923,12 @@ fun PayamGuardApp(
                                 subView = HomeSubView.RULES
                             },
                             UserMenuActionItem(
-                                icon = Icons.Default.Settings,
-                                label = strings.tabSettings
+                                icon = Icons.Default.CreditCard,
+                                label = if (settings.language == "en") "My Cards" else "کارت‌های بانکی",
+                                badge = if (savedCardsCount > 0) "$savedCardsCount" else null
                             ) {
-                                settingsCat = SettingsCategory.HUB
-                                subView = HomeSubView.SETTINGS
+                                savedCardsCount = BankCardStore.loadCards(appCtx).size
+                                subView = HomeSubView.CARDS
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.AutoStories,
@@ -937,18 +938,17 @@ fun PayamGuardApp(
                                 showAppTour = true
                             },
                             UserMenuActionItem(
-                                icon = Icons.Default.CreditCard,
-                                label = if (settings.language == "en") "My Cards" else "کارت‌های بانکی",
-                                badge = if (savedCardsCount > 0) "$savedCardsCount" else null
-                            ) {
-                                savedCardsCount = BankCardStore.loadCards(appCtx).size
-                                subView = HomeSubView.CARDS
-                            },
-                            UserMenuActionItem(
                                 icon = Icons.Default.Info,
                                 label = strings.aboutTitle
                             ) {
                                 subView = HomeSubView.ABOUT
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.Settings,
+                                label = strings.tabSettings
+                            ) {
+                                settingsCat = SettingsCategory.HUB
+                                subView = HomeSubView.SETTINGS
                             }
                         ),
                         themeMode = settings.themeMode,
@@ -1385,6 +1385,15 @@ private fun ConversationListScreen(
 
                     val trailingActions = listOf(
                         SwipeRowAction(
+                            label = if (isEnList) "Delete" else "حذف",
+                            icon = Icons.Default.Delete,
+                            tone = SwipeActionTone.DANGER,
+                            keepRow = false,
+                            onSelect = {
+                                viewModel.deleteThread(item.threadId)
+                            }
+                        ),
+                        SwipeRowAction(
                             label = if (isEnList) "Spam" else "اسپم",
                             icon = Icons.Default.Block,
                             tone = SwipeActionTone.SPAM,
@@ -1392,15 +1401,6 @@ private fun ConversationListScreen(
                             onSelect = {
                                 viewModel.blockSender(item.address)
                                 Toast.makeText(context, strings.senderBlocked, Toast.LENGTH_SHORT).show()
-                            }
-                        ),
-                        SwipeRowAction(
-                            label = if (isEnList) "Delete" else "حذف",
-                            icon = Icons.Default.Delete,
-                            tone = SwipeActionTone.DANGER,
-                            keepRow = false,
-                            onSelect = {
-                                viewModel.deleteThread(item.threadId)
                             }
                         )
                     )
@@ -1441,25 +1441,25 @@ private fun ConversationListScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                // Unread blue dot (exact match to videoframe_10110.jpg)
+                                // Unread blue dot
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 17.dp)
-                                        .size(7.dp)
+                                        .padding(top = 20.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(if (hasUnread) unreadAccent else Color.Transparent)
                                 )
-                                Spacer(Modifier.width(7.dp))
+                                Spacer(Modifier.width(8.dp))
                                 ContactAvatarCircle(
                                     displayName = item.displayName,
                                     avatarBitmap = item.avatarBitmap,
                                     isSelected = isSelected,
-                                    size = 42.dp
+                                    size = 50.dp
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1467,7 +1467,7 @@ private fun ConversationListScreen(
                                     ) {
                                         Text(
                                             text = item.displayName,
-                                            fontSize = 16.sp,
+                                            fontSize = 17.5.sp,
                                             fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -1682,6 +1682,7 @@ fun ConversationScreen(
     var showChatSearchBar by remember { mutableStateOf(false) }
 
     var selectedMessageForMenu by remember { mutableStateOf<SmsItem?>(null) }
+    var clickedPhoneNumber by remember { mutableStateOf<String?>(null) }
     var detailMessage by remember { mutableStateOf<SmsItem?>(null) }
     var forwardMessageText by remember { mutableStateOf<String?>(null) }
     val multiSelectedMsgIds = remember { mutableStateListOf<Long>() }
@@ -2211,12 +2212,26 @@ fun ConversationScreen(
                                         onLongClick = { selectedMessageForMenu = msg }
                                     )
                             ) {
-                                Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-                                    Text(
-                                        text = msg.body,
-                                        fontSize = (15.5f * settings.chatFontScale).sp,
-                                        lineHeight = (21.5f * settings.chatFontScale).sp,
-                                        color = finalBubbleTextColor
+                                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                                    InteractiveSmsBodyText(
+                                        body = msg.body,
+                                        textColor = finalBubbleTextColor,
+                                        fontSize = (16.8f * settings.chatFontScale).sp,
+                                        lineHeight = (23.5f * settings.chatFontScale).sp,
+                                        isEnglish = settings.language == "en",
+                                        onCopyBankValue = { label, value ->
+                                            copyToClipboard(context, value)
+                                            SoundEffectsManager.play(context, AmessagesSound.STAR_POP)
+                                            Toast.makeText(
+                                                context,
+                                                if (settings.language == "en") "Copied $label: $value" else "$label کپی شد: $value",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onPhoneClick = { phone ->
+                                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                            clickedPhoneNumber = phone
+                                        }
                                     )
 
                                     if (linkPreview != null) {
@@ -2507,6 +2522,25 @@ fun ConversationScreen(
                 }
             }
         }
+    }
+
+    if (clickedPhoneNumber != null) {
+        PhoneNumberActionDialog(
+            phoneNumber = clickedPhoneNumber!!,
+            isEnglish = settings.language == "en",
+            onSendSms = { phone ->
+                onForwardToContact(phone, phone, "")
+            },
+            onCopy = { phone ->
+                copyToClipboard(context, phone)
+                Toast.makeText(
+                    context,
+                    if (settings.language == "en") "Copied: $phone" else "کپی شد: $phone",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { clickedPhoneNumber = null }
+        )
     }
 
     val targetMsg = selectedMessageForMenu
@@ -3202,7 +3236,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.8.0" else "نسخه ۱.۸.۰",
+                        text = if (isEn) "Version 1.9.0" else "نسخه ۱.۹.۰",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,

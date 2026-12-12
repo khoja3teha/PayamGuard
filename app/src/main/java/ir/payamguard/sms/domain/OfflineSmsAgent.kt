@@ -194,23 +194,31 @@ object OfflineSmsAgent {
     private val personPronounCues = listOf("بهش", "براش", "بذارش", "بزارش", "بلاکش", "مسدودش", "پینش", "میوتش", "شمارش", "شماره‌ش")
 
     private val bankCatalog: List<Pair<String, List<String>>> = listOf(
-        "بانک ملت" to listOf("ملت", "mellat", "behpardakht"),
-        "بانک ملی" to listOf("ملی", "melli", "بام", "bam"),
-        "بانک سامان" to listOf("سامان", "saman"),
+        "بانک مهر ایران" to listOf("مهر ایران", "بانک مهر", "قرض الحسنه مهر", "قرضالحسنه مهر", "مهرایران", "mehriran", "mehr", "qmb", "9830009000", "30009000", "20001818", "9820001818"),
+        "بانک ملت" to listOf("بانک ملت", "ملت", "mellat", "behpardakht"),
+        "بانک ملی" to listOf("بانک ملی", "ملی", "melli", "بام", "bam", "bmi"),
+        "بانک سامان" to listOf("بانک سامان", "سامان", "saman", "sb24"),
         "بلوبانک" to listOf("بلوبانک", "بلو بانک", "blubank", "blu"),
-        "بانک تجارت" to listOf("تجارت", "tejarat"),
-        "بانک صادرات" to listOf("صادرات", "saderat", "سپهر"),
-        "بانک سپه" to listOf("سپه", "sepah"),
-        "بانک پارسیان" to listOf("پارسیان", "parsian"),
-        "بانک پاسارگاد" to listOf("پاسارگاد", "pasargad", "ویپاد", "wepod"),
-        "بانک کشاورزی" to listOf("کشاورزی", "keshavarzi"),
-        "بانک مسکن" to listOf("مسکن", "maskan"),
-        "بانک رفاه" to listOf("رفاه", "refah"),
-        "بانک رسالت" to listOf("رسالت", "resalat"),
-        "بانک شهر" to listOf("بانک شهر", "shahr"),
-        "بانک سینا" to listOf("بانک سینا", "sina"),
-        "بانک آینده" to listOf("آینده", "اینده", "ayandeh"),
-        "بانک مهر ایران" to listOf("مهر ایران", "قرض الحسنه مهر", "mehr")
+        "بانک تجارت" to listOf("بانک تجارت", "تجارت", "tejarat"),
+        "بانک صادرات" to listOf("بانک صادرات", "صادرات", "saderat", "سپهر", "bsi"),
+        "بانک سپه" to listOf("بانک سپه", "سپه", "sepah", "انصار", "قوامین", "حکمت", "کوثر"),
+        "بانک پارسیان" to listOf("بانک پارسیان", "پارسیان", "parsian", "pec"),
+        "بانک پاسارگاد" to listOf("بانک پاسارگاد", "پاسارگاد", "pasargad", "ویپاد", "wepod", "bpi"),
+        "بانک کشاورزی" to listOf("بانک کشاورزی", "کشاورزی", "keshavarzi", "bki"),
+        "بانک مسکن" to listOf("بانک مسکن", "مسکن", "maskan"),
+        "بانک رفاه" to listOf("بانک رفاه", "رفاه", "refah"),
+        "بانک رسالت" to listOf("بانک رسالت", "رسالت", "resalat", "rqbank"),
+        "بانک شهر" to listOf("بانک شهر", "شهر", "shahr"),
+        "بانک سینا" to listOf("بانک سینا", "سینا", "sina"),
+        "بانک آینده" to listOf("بانک آینده", "آینده", "اینده", "ayandeh", "ba24"),
+        "بانک دی" to listOf("بانک دی", "daybank", "bankday"),
+        "بانک گردشگری" to listOf("گردشگری", "tourismbank"),
+        "بانک کارآفرین" to listOf("کارآفرین", "کارافرین", "karafarin"),
+        "بانک اقتصاد نوین" to listOf("اقتصاد نوین", "enbank"),
+        "پست بانک" to listOf("پست بانک", "postbank"),
+        "بانک ایران زمین" to listOf("ایران زمین", "izbank"),
+        "بانک خاورمیانه" to listOf("خاورمیانه", "middleeastbank"),
+        "بانک توسعه تعاون" to listOf("توسعه تعاون", "ttbank")
     )
 
     fun parse(
@@ -754,15 +762,23 @@ object OfflineSmsAgent {
         val perBankCount = linkedMapOf<String, Int>()
         val perBankBal = linkedMapOf<String, Long>()
 
-        val bankBodyMarkers = listOf("واریز", "برداشت", "انتقال", "خرید", "مانده", "موجودی", "حساب", "کارت", "شبا", "مبلغ", "بستانکار", "بدهکار")
-        val depositStrong = listOf("واریز", "بستانکار", "افزایش موجودی", "برگشت وجه", "عودت")
-        val withdrawStrong = listOf("برداشت", "خرید", "انتقال به", "بدهکار", "کسر", "پرداخت", "قبض", "کارمزد")
+        val bankBodyMarkers = listOf(
+            "واریز", "برداشت", "انتقال", "خرید", "مانده", "موجودی", "حساب",
+            "کارت", "شبا", "مبلغ", "بستانکار", "بدهکار", "تراکنش", "ساتنا", "پایا", "ریال", "تومان"
+        )
+        val depositStrong = listOf(
+            "واریز", "بستانکار", "افزایش موجودی", "برگشت وجه", "عودت", "دریافت وجه", "واریز به حساب", "واریز حقوق", "واریز سود"
+        )
+        val withdrawStrong = listOf(
+            "برداشت", "خرید", "انتقال به", "انتقال وجه", "بدهکار", "کسر", "پرداخت", "قبض", "کارمزد", "برداشت از حساب", "کارت به کارت"
+        )
 
-        val balanceRegex = Regex("""(?:مانده|موجودی)[^\d]{0,16}(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,13})""")
-        val labeledAmountRegex = Regex("""(?:مبلغ|واریز|برداشت|خرید|انتقال|پرداخت|بستانکار|بدهکار|[+\-])\s*:?\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{4,13})""")
+        val balanceRegex = Regex("""(?:مانده(?:\s*قابل\s*برداشت|\s*حساب|\s*فعلی)?|موجودی(?:\s*فعلی|\s*حساب)?)[^\d]{0,28}(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,14})""")
+        val labeledAmountRegex = Regex("""(?:مبلغ(?:\s*تراکنش)?|واریز(?:\s*به\s*حساب)?|برداشت(?:\s*از\s*حساب)?|خرید|انتقال(?:\s*وجه)?|پرداخت|بستانکار|بدهکار|[+\-])\s*:?\s*(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,14})""")
+        val trailingCurrencyRegex = Regex("""(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,14})\s*(?:ریال|تومان|rial|irr|toman)""")
         val formattedAmountRegex = Regex("""(?<!\d)(\d{1,3}(?:[,\u066C]\d{3})+)(?!\d)""")
-        val signedDepositRegex = Regex("""(?<![\dA-Za-z])\+\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,12})""")
-        val signedWithdrawRegex = Regex("""(?<![\dA-Za-z])-\s*(\d{1,3}(?:[,\u066C]\d{3})+|\d{5,12})""")
+        val signedDepositRegex = Regex("""(?:(?<![\dA-Za-z])\+\s*(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,13})|(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,13})\s*\+)""")
+        val signedWithdrawRegex = Regex("""(?:(?<![\dA-Za-z])-\s*(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,13})|(\d{1,3}(?:[,\u066C.]\d{3})+|\d{4,13})\s*-)""")
 
         for (sms in messages) {
             // Skip pure OTP messages that don't report a completed transaction
@@ -804,7 +820,9 @@ object OfflineSmsAgent {
                 .replace(Regex("""\b\d{4}/\d{1,2}/\d{1,2}\b"""), " ")
 
             val amtStr = labeledAmountRegex.find(scrubbed)?.groupValues?.getOrNull(1)
+                ?: trailingCurrencyRegex.find(scrubbed)?.groupValues?.getOrNull(1)
                 ?: formattedAmountRegex.find(scrubbed)?.groupValues?.getOrNull(1)
+                ?: trailingCurrencyRegex.find(normBody)?.groupValues?.getOrNull(1)
             val rawAmt = amtStr?.let { parseCleanAmount(it) } ?: continue
             if (rawAmt < 1000L && isRial) continue
             if (rawAmt < 100L) continue
@@ -961,17 +979,25 @@ object OfflineSmsAgent {
     }
 
     private fun detectBankName(normAddr: String, normBody: String): String? {
+        val collapsedAddr = normAddr.replace(" ", "")
+        val collapsedBody = normBody.replace(" ", "")
         for ((bankLabel, markers) in bankCatalog) {
-            if (markers.any { normAddr.contains(it) || normBody.contains(it) }) {
+            if (markers.any { rawM ->
+                    val m = SpamFilterEngine.normalizeForAntiSpam(rawM)
+                    val mc = m.replace(" ", "")
+                    normAddr.contains(m) || normBody.contains(m) ||
+                        (mc.length >= 3 && (collapsedAddr.contains(mc) || collapsedBody.contains(mc)))
+                }
+            ) {
                 return bankLabel
             }
         }
-        if (normAddr.contains("bank") || normBody.contains("بانک")) return "بانک"
+        if (normAddr.contains("bank") || normBody.contains("بانک") || normBody.contains("قرض الحسنه")) return "بانک"
         return null
     }
 
     private fun parseCleanAmount(raw: String): Long? =
-        raw.replace(",", "").replace("\u066C", "").trim().toLongOrNull()
+        raw.replace(",", "").replace("\u066C", "").replace(".", "").trim().toLongOrNull()
 
     private fun formatRelativeTimeFa(timestamp: Long, nowMillis: Long): String {
         val diffMin = ((nowMillis - timestamp) / 60_000L).coerceAtLeast(0L)

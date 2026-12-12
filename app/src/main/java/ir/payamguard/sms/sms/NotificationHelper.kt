@@ -341,10 +341,16 @@ object NotificationHelper {
             }
         }
 
-        val shouldBubble = when (settings.bubblesMode) {
-            "NONE" -> false
-            "SELECTED" -> pref?.bubbleEnabled != false
-            else -> true
+        // Avoid opening two separate floating icons/windows when custom FloatingSmsOverlayService is enabled
+        val overlayPopupHandlesFloating = settings.popupOnIncomingSms && canDrawOverlays(context)
+        val shouldBubble = if (overlayPopupHandlesFloating) {
+            false
+        } else {
+            when (settings.bubblesMode) {
+                "NONE" -> false
+                "SELECTED" -> pref?.bubbleEnabled != false
+                else -> true
+            }
         }
 
         val style = NotificationCompat.MessagingStyle(mePerson)

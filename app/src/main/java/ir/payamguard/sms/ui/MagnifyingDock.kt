@@ -62,7 +62,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,10 +105,10 @@ fun MagnifyingDock(
     activeKey: String,
     onSelect: (String) -> Unit,
     barOpacity: Float = 0.86f,
-    magnify: Float = 1.32f,
+    magnify: Float = 1.34f,
     spread: Float = 2f,
-    lift: Dp = 8.dp,
-    labels: Boolean = true,
+    lift: Dp = 10.dp,
+    labels: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -131,9 +131,10 @@ fun MagnifyingDock(
     val edgeFar = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
     val specTop = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.75f)
 
-    // Item center X positions measured relative to the dock row
+    // Item center X positions in physical root screen coordinates (fixes RTL reversal!)
     val itemCentersPx = remember { mutableStateMapOf<Int, Float>() }
     var dockWidthPx by remember { mutableIntStateOf(0) }
+    var dockRootLeftPx by remember { mutableStateOf(0f) }
     var hoveredIndex by remember { mutableStateOf<Int?>(null) }
     var lastTipIndex by remember { mutableIntStateOf(0) }
 
@@ -141,13 +142,14 @@ fun MagnifyingDock(
         lastTipIndex = hoveredIndex!!
     }
 
-    fun nearestIndexForX(x: Float): Int? {
+    fun nearestIndexForLocalX(localX: Float): Int? {
         if (itemCentersPx.isEmpty()) return null
+        val rootX = dockRootLeftPx + localX
         var bestIdx = 0
         var bestDist = Float.POSITIVE_INFINITY
         for (i in items.indices) {
             val cx = itemCentersPx[i] ?: continue
-            val d = abs(x - cx)
+            val d = abs(rootX - cx)
             if (d < bestDist) {
                 bestDist = d
                 bestIdx = i
@@ -211,7 +213,10 @@ fun MagnifyingDock(
         // continuously updates magnification and chooses the final icon on lift.
         Row(
             modifier = Modifier
-                .onGloballyPositioned { dockWidthPx = it.size.width }
+                .onGloballyPositioned { coords ->
+                    dockWidthPx = coords.size.width
+                    dockRootLeftPx = coords.positionInRoot().x
+                }
                 .shadow(
                     elevation = if (isDark) 20.dp else 14.dp,
                     shape = RoundedCornerShape(28.dp),
@@ -252,7 +257,7 @@ fun MagnifyingDock(
                 .pointerInput(items, activeKey) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val startIdx = nearestIndexForX(down.position.x)
+                        val startIdx = nearestIndexForLocalX(down.position.x)
                         hoveredIndex = startIdx
 
                         var lastX = down.position.x
@@ -262,7 +267,7 @@ fun MagnifyingDock(
                             val change = event.changes.firstOrNull() ?: break
                             lastX = change.position.x
                             if (change.pressed) {
-                                hoveredIndex = nearestIndexForX(lastX)
+                                hoveredIndex = nearestIndexForLocalX(lastX)
                                 // Consume horizontal sweep so dock owns sideways drag
                                 change.consume()
                             } else {
@@ -271,15 +276,15 @@ fun MagnifyingDock(
                             }
                         }
 
-                        val chosenIdx = nearestIndexForX(lastX)
+                        val chosenIdx = nearestIndexForLocalX(lastX)
                         hoveredIndex = null
                         if (chosenIdx != null && chosenIdx in items.indices) {
                             onSelect(items[chosenIdx].key)
                         }
                     }
                 }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             items.forEachIndexed { i, item ->
@@ -324,9 +329,9 @@ fun MagnifyingDock(
 
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(54.dp)
                         .onGloballyPositioned { coords ->
-                            itemCentersPx[i] = coords.positionInParent().x + coords.size.width / 2f
+                            itemCentersPx[i] = coords.positionInRoot().x + coords.size.width / 2f
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -336,7 +341,7 @@ fun MagnifyingDock(
                         contentDescription = item.label,
                         tint = inkColor.copy(alpha = animOpacity),
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(28.dp)
                             .graphicsLayer {
                                 scaleX = animScale
                                 scaleY = animScale
@@ -349,7 +354,7 @@ fun MagnifyingDock(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 2.dp)
-                            .size(3.5.dp)
+                            .size(4.5.dp)
                             .graphicsLayer {
                                 scaleX = dotScale
                                 scaleY = dotScale

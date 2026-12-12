@@ -49,6 +49,9 @@ class FloatingSmsOverlayService : Service() {
 
     private var rootView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var dismissView: View? = null
+    private var dismissCircle: TextView? = null
+    private var isOverDismissZone: Boolean = false
     private var isExpanded: Boolean = true
 
     private var currentAddress: String = ""
@@ -122,7 +125,82 @@ class FloatingSmsOverlayService : Service() {
         }
     }
 
+    private fun hideDismissTarget() {
+        dismissView?.let { v ->
+            try {
+                windowManager.removeView(v)
+            } catch (_: Exception) {}
+        }
+        dismissView = null
+        dismissCircle = null
+        isOverDismissZone = false
+    }
+
+    private fun showDismissTarget() {
+        if (dismissView != null) return
+        val circleSize = dp(62)
+        val wrapper = FrameLayout(this)
+        val xCircle = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#CC1E1E24"))
+                setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
+            }
+            elevation = dp(10).toFloat()
+        }
+        wrapper.addView(xCircle, FrameLayout.LayoutParams(circleSize, circleSize, Gravity.CENTER))
+        val dParams = WindowManager.LayoutParams(
+            dp(86),
+            dp(86),
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(44)
+        }
+        try {
+            windowManager.addView(wrapper, dParams)
+            dismissView = wrapper
+            dismissCircle = xCircle
+            isOverDismissZone = false
+        } catch (_: Exception) {}
+    }
+
+    private fun updateDismissHover(rawX: Float, rawY: Float): Boolean {
+        val dm = resources.displayMetrics
+        val targetX = dm.widthPixels / 2f
+        val targetY = dm.heightPixels - dp(87).toFloat()
+        val dx = rawX - targetX
+        val dy = rawY - targetY
+        val over = (dx * dx + dy * dy) <= (dp(76) * dp(76)).toFloat()
+        if (over != isOverDismissZone) {
+            isOverDismissZone = over
+            dismissCircle?.let { c ->
+                c.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (over) Color.parseColor("#EF4444") else Color.parseColor("#CC1E1E24"))
+                    setStroke(dp(2), Color.WHITE)
+                }
+                c.animate()
+                    .scaleX(if (over) 1.22f else 1.0f)
+                    .scaleY(if (over) 1.22f else 1.0f)
+                    .setDuration(120)
+                    .start()
+            }
+        }
+        return over
+    }
+
     private fun removeCurrentView() {
+        hideDismissTarget()
         rootView?.let { v ->
             try {
                 windowManager.removeView(v)
@@ -216,7 +294,12 @@ class FloatingSmsOverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
+                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
+                        if (!moved) {
+                            moved = true
+                            showDismissTarget()
+                        }
+                    }
                     params.x = initialX + dx
                     params.y = initialY + dy
                     lastBubbleX = params.x
@@ -224,10 +307,18 @@ class FloatingSmsOverlayService : Service() {
                     try {
                         windowManager.updateViewLayout(container, params)
                     } catch (_: Exception) {}
+                    if (moved) {
+                        updateDismissHover(event.rawX, event.rawY)
+                    }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val dropToDismiss = moved && updateDismissHover(event.rawX, event.rawY)
+                    hideDismissTarget()
+                    if (dropToDismiss) {
+                        removeCurrentView()
+                        stopSelf()
+                    } else if (!moved) {
                         isExpanded = true
                         renderCurrentState()
                     } else {

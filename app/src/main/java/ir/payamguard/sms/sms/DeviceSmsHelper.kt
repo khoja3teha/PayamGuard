@@ -492,6 +492,7 @@ object DeviceSmsHelper {
             )
         }
         var total = 0
+        var exactTotalCount = 0
         var bank = 0
         var fromContacts = 0
         var fromUnknown = 0
@@ -529,7 +530,8 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
 
-                while (c.moveToNext() && total < 5000) {
+                exactTotalCount = c.count
+                while (c.moveToNext() && total < 50000) {
                     val addr = c.getString(addrIdx) ?: ""
                     val body = c.getString(bodyIdx) ?: ""
                     val ts = c.getLong(dateIdx)
@@ -573,7 +575,7 @@ object DeviceSmsHelper {
         val dailyAds = if (recentAdLike > 0) ((recentAdLike.toFloat() / spanDays).toInt()).coerceAtLeast(1) else 0
 
         return SmsAnalyticsStats(
-            totalMessages = total,
+            totalMessages = maxOf(total, exactTotalCount),
             bankMessages = bank,
             contactsMessages = fromContacts,
             unknownMessages = fromUnknown,

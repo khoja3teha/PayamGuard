@@ -207,9 +207,12 @@ fun PayamGuardTheme(settings: AppSettings, content: @Composable () -> Unit) {
         )
     }
 
-    val typography = scaledTypography(resolveFontFamily(settings.fontFamily), settings.fontScale)
+    // Comfortable native mobile baseline so text & icons never feel tiny ("desktop mode")
+    val mobileFontScale = (settings.fontScale * 1.10f).coerceIn(0.95f, 1.48f)
+    val mobileIconDp = (settings.iconSizeDp + 2f).coerceIn(24f, 34f).dp
+    val typography = scaledTypography(resolveFontFamily(settings.fontFamily), mobileFontScale)
 
-    CompositionLocalProvider(LocalIconSize provides settings.iconSizeDp.dp) {
+    CompositionLocalProvider(LocalIconSize provides mobileIconDp) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

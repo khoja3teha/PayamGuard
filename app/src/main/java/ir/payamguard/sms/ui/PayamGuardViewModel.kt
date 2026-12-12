@@ -393,7 +393,53 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         val clean = pattern.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            ruleDao.insert(FilterRuleEntity(type = type, pattern = clean, action = action))
+            val newRule = FilterRuleEntity(type = type, pattern = clean, action = action)
+            ruleDao.insert(newRule)
+
+            // Immediately sweep existing conversations matching newly added BLOCK_KEYWORD or BLOCK_SENDER rules
+            if (type == "BLOCK_KEYWORD") {
+                val terms = clean.split(",", "،", "\n", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                val existingQ = quarantineDao.getAll().map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }.toHashSet()
+                for (term in terms) {
+                    val hits = DeviceSmsHelper.searchMessages(context, term, limit = 40)
+                    for (hit in hits) {
+                        val key = "${SpamFilterEngine.normalizePhone(hit.address)}_${hit.date}"
+                        if (action == "ARCHIVE") {
+                            val norm = SpamFilterEngine.normalizePhone(hit.address)
+                            val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                            contactPrefDao.upsert(pref.copy(isArchived = true))
+                        } else if (existingQ.add(key)) {
+                            quarantineDao.insert(
+                                QuarantinedMessageEntity(
+                                    address = hit.address,
+                                    body = hit.body,
+                                    timestamp = hit.date,
+                                    reason = "کلمه کلیدی مسدود: $term",
+                                    score = 95
+                                )
+                            )
+                        }
+                    }
+                }
+            } else if (type == "BLOCK_SENDER") {
+                val norm = SpamFilterEngine.normalizePhone(clean)
+                val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, clean)
+                val latest = senderMsgs.lastOrNull()
+                if (latest != null && action != "ARCHIVE") {
+                    quarantineDao.insert(
+                        QuarantinedMessageEntity(
+                            address = latest.address,
+                            body = latest.body,
+                            timestamp = latest.date,
+                            reason = "فرستنده مسدود: $clean",
+                            score = 100
+                        )
+                    )
+                } else if (action == "ARCHIVE") {
+                    val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                    contactPrefDao.upsert(pref.copy(isArchived = true))
+                }
+            }
             refreshAll()
         }
     }

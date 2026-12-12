@@ -20,7 +20,8 @@ object SpamFilterEngine {
         "ثبت نام رایگان", "کلیک کنید", "همین حالا خرید",
         "تبلیغات", "پیشنهاد ویژه", "ارسال رایگان", "کد تخفیف",
         "شارژ رایگان", "بسته هدیه", "برنده شدید", "جایزه نقدی",
-        "اقساط", "بلک فرایدی", "حراج"
+        "اقساط", "بلک فرایدی", "حراج", "تخفیف", "قسطی", "خرید اقساطی",
+        "سیگنال", "ارز دیجیتال", "تور لحظه آخری", "چک صیادی", "فروشگاه"
     )
 
     private val adPrefixes = listOf(
@@ -100,23 +101,37 @@ object SpamFilterEngine {
         }
         if (allowMatch != null) return FilterDecision(false, 0, "در لیست سفید", "NONE")
 
-        // 2. Explicit blocked sender
-        val blockSenderMatch = rules.firstOrNull {
-            it.type == "BLOCK_SENDER" &&
-                (normalizePhone(it.pattern).equals(cleanAddr, ignoreCase = true) ||
-                    cleanAddr.startsWith(normalizePhone(it.pattern), ignoreCase = true))
+        // 2. Explicit blocked sender (matches exact, prefix, or substring across normalized address)
+        val normAddrText = normalizeForAntiSpam(address)
+        val blockSenderMatch = rules.firstOrNull { rule ->
+            if (rule.type != "BLOCK_SENDER") false
+            else {
+                val np = normalizePhone(rule.pattern)
+                val nt = normalizeForAntiSpam(rule.pattern)
+                (np.isNotEmpty() && (cleanAddr.equals(np, ignoreCase = true) || cleanAddr.startsWith(np, ignoreCase = true) || cleanAddr.contains(np, ignoreCase = true))) ||
+                    (nt.isNotEmpty() && normAddrText.contains(nt, ignoreCase = true))
+            }
         }
         if (blockSenderMatch != null) {
             return FilterDecision(true, 100, "مسدودشده توسط شما (${blockSenderMatch.pattern})", blockSenderMatch.action)
         }
 
-        // 3. Explicit blocked keyword (anti-evasion aware)
+        // 3. Explicit blocked keyword (anti-evasion aware; supports comma/newline multi-keywords & checks both body and sender)
+        val collapsedAddr = normAddrText.replace(" ", "")
         val blockKeywordMatch = rules.firstOrNull { rule ->
             if (rule.type != "BLOCK_KEYWORD") false
             else {
-                val normPattern = normalizeForAntiSpam(rule.pattern)
-                val collapsedPattern = normPattern.replace(" ", "")
-                normPattern.isNotEmpty() && (cleanBody.contains(normPattern) || collapsedBody.contains(collapsedPattern))
+                val terms = rule.pattern.split(",", "،", "\n", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                terms.any { term ->
+                    val normPattern = normalizeForAntiSpam(term)
+                    val collapsedPattern = normPattern.replace(" ", "")
+                    normPattern.isNotEmpty() && (
+                        cleanBody.contains(normPattern) ||
+                            collapsedBody.contains(collapsedPattern) ||
+                            normAddrText.contains(normPattern) ||
+                            collapsedAddr.contains(collapsedPattern)
+                    )
+                }
             }
         }
         if (blockKeywordMatch != null) {
