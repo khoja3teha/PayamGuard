@@ -249,9 +249,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_COPY_OTP = "ir.payamguard.sms.ACTION_COPY_OTP"
-        const val ACTION_DIRECT_REPLY = "ir.payamguard.sms.ACTION_DIRECT_REPLY"
-        const val ACTION_MARK_READ = "ir.payamguard.sms.ACTION_MARK_READ"
+        const val ACTION_COPY_OTP = "ir.amessages.sms.ACTION_COPY_OTP"
+        const val ACTION_DIRECT_REPLY = "ir.amessages.sms.ACTION_DIRECT_REPLY"
+        const val ACTION_MARK_READ = "ir.amessages.sms.ACTION_MARK_READ"
         const val EXTRA_OTP = "extra_otp"
         const val EXTRA_SENDER = "extra_sender"
         const val EXTRA_DISPLAY_NAME = "extra_display_name"

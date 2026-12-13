@@ -474,6 +474,55 @@ fun AboutTimelineScreen(
             }
         }
 
+        // Privacy Policy & Permissions (Myket Compliance)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = cardBg,
+            border = BorderStroke(0.75.dp, cardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isFa) "حریم خصوصی و شفافیت دسترسی‌ها" else "Privacy Policy & Permissions",
+                        color = textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = if (isFa) {
+                        "• ۱۰۰٪ آفلاین: این برنامه فاقد مجوز اینترنت (INTERNET) است و هیچ پیامک، شماره تماس یا اطلاعات بانکی از گوشی شما خارج یا به هیچ سروری ارسال نمی‌شود.\n" +
+                        "• دسترسی پیامک (SMS/MMS): صرفاً برای عملکرد برنامه به عنوان پیام‌رسان پیش‌فرض (دریافت، ارسال، جستجو، دسته‌بندی و فیلتر هرزنامه روی دستگاه).\n" +
+                        "• دسترسی مخاطبین: فقط برای نمایش نام و تصویر فرستنده پیامک‌ها.\n" +
+                        "• میکروفون، پنجره شناور و اثر انگشت: کاملاً اختیاری و صرفاً در صورت فعال‌سازی تایپ صوتی، پاسخ سریع شناور یا قفل برنامه توسط شما.\n" +
+                        "• هیچ داده‌ای جمع‌آوری، ذخیره ابری یا با شخص ثالث به اشتراک گذاشته نمی‌شود."
+                    } else {
+                        "• 100% Offline: Amessages has zero INTERNET permission. Your SMS, contacts, and bank alerts never leave your device.\n" +
+                        "• SMS/MMS Permissions: Used strictly for core Default SMS Messenger features (send, receive, organize, and local spam filtering).\n" +
+                        "• Contacts Permission: Used only to display sender names and avatars locally.\n" +
+                        "• Microphone, Overlay & Biometric: Optional features activated only when you use Voice Typing, Floating Quick-Reply, or App Lock.\n" +
+                        "• Zero data collection, zero analytics, and zero third-party sharing."
+                    },
+                    color = textMuted,
+                    fontSize = 12.5.sp,
+                    lineHeight = 20.sp
+                )
+            }
+        }
+
         Spacer(Modifier.height(20.dp))
     }
 }

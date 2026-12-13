@@ -104,9 +104,9 @@
             android:name=".sms.NotificationActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="ir.payamguard.sms.ACTION_COPY_OTP" />
-                <action android:name="ir.payamguard.sms.ACTION_DIRECT_REPLY" />
-                <action android:name="ir.payamguard.sms.ACTION_MARK_READ" />
+                <action android:name="ir.amessages.sms.ACTION_COPY_OTP" />
+                <action android:name="ir.amessages.sms.ACTION_DIRECT_REPLY" />
+                <action android:name="ir.amessages.sms.ACTION_MARK_READ" />
             </intent-filter>
         </receiver>
 
