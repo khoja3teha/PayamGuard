@@ -496,14 +496,14 @@ fun AboutTimelineScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = if (isFa) "حریم خصوصی و شفافیت دسترسی‌ها" else "Privacy Policy & Permissions",
+                        text = if (!isEnglish) "حریم خصوصی و شفافیت دسترسی‌ها" else "Privacy Policy & Permissions",
                         color = textPrimary,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
-                    text = if (isFa) {
+                    text = if (!isEnglish) {
                         "• ۱۰۰٪ آفلاین: این برنامه فاقد مجوز اینترنت (INTERNET) است و هیچ پیامک، شماره تماس یا اطلاعات بانکی از گوشی شما خارج یا به هیچ سروری ارسال نمی‌شود.\n" +
                         "• دسترسی پیامک (SMS/MMS): صرفاً برای عملکرد برنامه به عنوان پیام‌رسان پیش‌فرض (دریافت، ارسال، جستجو، دسته‌بندی و فیلتر هرزنامه روی دستگاه).\n" +
                         "• دسترسی مخاطبین: فقط برای نمایش نام و تصویر فرستنده پیامک‌ها.\n" +
