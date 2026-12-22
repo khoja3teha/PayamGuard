@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.2")
+                put("appVersion", "1.9.3")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -520,6 +520,7 @@ object OfflineBackupManager {
         put("fontScale", s.fontScale.toDouble())
         put("chatFontScale", s.chatFontScale.toDouble())
         put("tabBarOpacity", s.tabBarOpacity.toDouble())
+        put("tabBarStyle", s.tabBarStyle)
         put("iconSizeDp", s.iconSizeDp.toDouble())
         put("bubbleCornerDp", s.bubbleCornerDp.toDouble())
         put("showInboxCardBorder", s.showInboxCardBorder)
@@ -584,6 +585,7 @@ object OfflineBackupManager {
         fontScale = o.optDouble("fontScale", fallback.fontScale.toDouble()).toFloat(),
         chatFontScale = o.optDouble("chatFontScale", fallback.chatFontScale.toDouble()).toFloat(),
         tabBarOpacity = o.optDouble("tabBarOpacity", fallback.tabBarOpacity.toDouble()).toFloat(),
+        tabBarStyle = o.optString("tabBarStyle", fallback.tabBarStyle),
         iconSizeDp = o.optDouble("iconSizeDp", fallback.iconSizeDp.toDouble()).toFloat(),
         bubbleCornerDp = o.optDouble("bubbleCornerDp", fallback.bubbleCornerDp.toDouble()).toFloat(),
         showInboxCardBorder = o.optBoolean("showInboxCardBorder", fallback.showInboxCardBorder),

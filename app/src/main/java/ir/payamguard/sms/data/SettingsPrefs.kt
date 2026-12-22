@@ -20,6 +20,7 @@ data class AppSettings(
     val fontScale: Float = 1.0f,
     val chatFontScale: Float = 1.0f,
     val tabBarOpacity: Float = 0.72f,
+    val tabBarStyle: String = "FLIP_3D", // "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
     val iconSizeDp: Float = 24f,
     val bubbleCornerDp: Float = 20f,
     val showInboxCardBorder: Boolean = false,
@@ -108,6 +109,7 @@ class SettingsPrefs(context: Context) {
         fontScale = prefs.getFloat("font_scale", 1.0f),
         chatFontScale = prefs.getFloat("chat_font_scale", 1.0f),
         tabBarOpacity = prefs.getFloat("tab_bar_opacity", 0.72f),
+        tabBarStyle = prefs.getString("tab_bar_style", "FLIP_3D") ?: "FLIP_3D",
         iconSizeDp = prefs.getFloat("icon_size_dp", 24f),
         bubbleCornerDp = prefs.getFloat("bubble_corner_dp", 20f),
         showInboxCardBorder = prefs.getBoolean("show_inbox_card", false),
@@ -182,6 +184,7 @@ class SettingsPrefs(context: Context) {
             .putFloat("font_scale", s.fontScale)
             .putFloat("chat_font_scale", s.chatFontScale)
             .putFloat("tab_bar_opacity", s.tabBarOpacity)
+            .putString("tab_bar_style", s.tabBarStyle)
             .putFloat("icon_size_dp", s.iconSizeDp)
             .putFloat("bubble_corner_dp", s.bubbleCornerDp)
             .putBoolean("show_inbox_card", s.showInboxCardBorder)

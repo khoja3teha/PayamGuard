@@ -135,7 +135,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
+    HUB, APPEARANCE, TAB_BAR, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -382,6 +382,7 @@ fun PayamGuardApp(
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
                                             SettingsCategory.APPEARANCE -> strings.sectionAppearance
+                                            SettingsCategory.TAB_BAR -> if (settings.language == "en") "Tab Bar Styles" else "سبک نوار تب پایین"
                                             SettingsCategory.WALLPAPER_BUBBLES -> strings.sectionChatBubbleBg
                                             SettingsCategory.VOICE_TYPING -> strings.sectionVoiceTyping
                                             SettingsCategory.NOTIFICATIONS -> strings.sectionNotifications
@@ -839,7 +840,8 @@ fun PayamGuardApp(
                             Box(
                                 modifier = Modifier.onGloballyPositioned { tourAnchors["dock_bar"] = it.boundsInRoot() }
                             ) {
-                            MagnifyingDock(
+                            AdaptiveHomeTabBar(
+                                styleId = settings.tabBarStyle,
                                 activeKey = currentTabId,
                                 barOpacity = settings.tabBarOpacity,
                                 items = listOf(
@@ -3109,11 +3111,13 @@ private fun CategorizedSettingsScreen(
                     // SECTION 1: GENERAL
                     val showNotifToggle = matches("notifications", "اعلان", "نوتیفیکیشن", strings.notifEnabledTitle)
                     val showAppearance = matches("appearance", "theme", "font", "color", "accent", "ظاهر", "تم", "فونت", "رنگ", strings.sectionAppearance)
+                    val showTabBarStyle = matches("tab", "bar", "dock", "flip", "glow", "particle", "string", "seesaw", "slot", "reel", "تب", "نوار", "داک", "انیمیشن")
                     val showLanguage = matches("language", "english", "persian", "زبان", "فارسی", "انگلیسی", strings.languageTitle)
                     val showWallpaper = matches("wallpaper", "bubble", "background", "chat", "پس‌زمینه", "حباب", "گفتگو", strings.sectionChatBubbleBg)
                     val showCalendar = matches("calendar", "date", "jalali", "gregorian", "تقویم", "تاریخ", "شمسی", "میلادی", strings.sectionCalendar)
+                    val activeTabStyle = HomeTabBarStyle.fromId(settings.tabBarStyle)
 
-                    if (showNotifToggle || showAppearance || showLanguage || showWallpaper || showCalendar) {
+                    if (showNotifToggle || showAppearance || showTabBarStyle || showLanguage || showWallpaper || showCalendar) {
                         BeuiSettingsSectionHeader(if (isEn) "General" else "عمومی")
                         BeuiSettingsGroup {
                             var first = true
@@ -3136,6 +3140,19 @@ private fun CategorizedSettingsScreen(
                                     title = strings.sectionAppearance,
                                     valueText = themeDisplay,
                                     onClick = { onSelectCategory(SettingsCategory.APPEARANCE) }
+                                )
+                            }
+                            if (showTabBarStyle) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.ViewCarousel,
+                                    title = if (isEn) "Tab Bar Styles" else "سبک نوار تب پایین",
+                                    valueText = if (isEn) activeTabStyle.titleEn else activeTabStyle.titleFa,
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.TAB_BAR)
+                                    }
                                 )
                             }
                             if (showLanguage) {
@@ -3370,7 +3387,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.2" else "نسخه ۱.۹.۲",
+                        text = if (isEn) "Version 1.9.3" else "نسخه ۱.۹.۳",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3450,6 +3467,14 @@ private fun CategorizedSettingsScreen(
                     // Layout & Unread Badge
                     BeuiSettingsSectionHeader(if (isEn) "Layout & Badges" else "چیدمان و نشان خوانده‌نشده")
                     BeuiSettingsGroup {
+                        val currentTabStyleObj = HomeTabBarStyle.fromId(settings.tabBarStyle)
+                        BeuiNavRow(
+                            icon = Icons.Default.ViewCarousel,
+                            title = if (isEn) "Tab Bar Animation Style" else "سبک و انیمیشن نوار تب پایین",
+                            valueText = if (isEn) currentTabStyleObj.titleEn else currentTabStyleObj.titleFa,
+                            onClick = { onSelectCategory(SettingsCategory.TAB_BAR) }
+                        )
+                        BeuiRowDivider(indented = false)
                         BeuiSliderRow(
                             if (isEn) "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
                             else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
@@ -3488,6 +3513,186 @@ private fun CategorizedSettingsScreen(
                             ),
                             settings.unreadBadgeColor
                         ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.TAB_BAR -> {
+                    var previewActiveKey by remember { mutableStateOf("ALL") }
+                    val previewItems = remember(isEn) {
+                        listOf(
+                            MagnifyingDockItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
+                            MagnifyingDockItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread),
+                            MagnifyingDockItem("STARRED", if (isEn) "Starred" else "ستاره‌دار", Icons.Default.Star),
+                            MagnifyingDockItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block),
+                            MagnifyingDockItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive)
+                        )
+                    }
+                    val currentStyle = HomeTabBarStyle.fromId(settings.tabBarStyle)
+
+                    Text(
+                        text = if (isEn) "Tap the tabs below to preview each animation live on your bar."
+                        else "روی آیکون‌های پیش‌نمایش بزنید تا انیمیشن هر سبک را زنده ببینید.",
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
+                    )
+
+                    // Interactive Live Preview Stage
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (isDark) Color(0xFF0E1019) else Color(0xFFEFF2F8),
+                        border = BorderStroke(0.9.dp, BeuiSettingsTokens.cardBorder()),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp, bottom = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (isEn) "LIVE PREVIEW" else "پیش‌نمایش زنده",
+                                    color = BeuiSettingsTokens.secondaryInk(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFF0A84FF).copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (isEn) currentStyle.titleEn else "${currentStyle.titleFa} · ${currentStyle.titleEn}",
+                                        color = Color(0xFF38BDF8),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            AdaptiveHomeTabBar(
+                                styleId = settings.tabBarStyle,
+                                items = previewItems,
+                                activeKey = previewActiveKey,
+                                barOpacity = settings.tabBarOpacity,
+                                onSelect = { k ->
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                    previewActiveKey = k
+                                }
+                            )
+                        }
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Choose Tab Bar Style" else "انتخاب سبک نوار تب پایین")
+
+                    BeuiSettingsGroup {
+                        HomeTabBarStyle.entries.forEachIndexed { idx, styleOption ->
+                            val isSelected = settings.tabBarStyle == styleOption.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isSelected) Color(0xFF0A84FF).copy(alpha = 0.10f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        viewModel.updateSettings { it.copy(tabBarStyle = styleOption.id) }
+                                        // Advance preview tab automatically so user sees the animation immediately
+                                        val nextIdx = (previewItems.indexOfFirst { it.key == previewActiveKey } + 1) % previewItems.size
+                                        previewActiveKey = previewItems[nextIdx].key
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) Color(0xFF0A84FF)
+                                            else BeuiSettingsTokens.iconBadgeBg()
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        color = if (isSelected) Color.White else BeuiSettingsTokens.primaryInk(),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isEn) styleOption.titleEn else styleOption.titleFa,
+                                            color = BeuiSettingsTokens.primaryInk(),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (!isEn) {
+                                            Text(
+                                                text = styleOption.titleEn,
+                                                color = BeuiSettingsTokens.secondaryInk(),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isEn) styleOption.descEn else styleOption.descFa,
+                                        color = BeuiSettingsTokens.secondaryInk(),
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF0A84FF)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (idx < HomeTabBarStyle.entries.lastIndex) {
+                                BeuiRowDivider()
+                            }
+                        }
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Opacity" else "شفافیت نوار تب")
+                    BeuiSettingsGroup {
+                        BeuiSliderRow(
+                            if (isEn) "Tab Bar Opacity: ${(settings.tabBarOpacity * 100).roundToInt()}%"
+                            else "شفافیت نوار تب پایین: ${(settings.tabBarOpacity * 100).roundToInt()}%",
+                            settings.tabBarOpacity,
+                            0.25f..1.0f
+                        ) { v -> viewModel.updateSettings { it.copy(tabBarOpacity = v) } }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
@@ -4600,17 +4805,9 @@ private fun CategorizedSettingsScreen(
                                         )
                                         Text(
                                             text = if (isEn) {
-                                                "• Messages: ${preview.smsCount}
-• Rules: ${preview.rulesCount}
-• Starred: ${preview.starredCount}
-• Quarantined: ${preview.quarantinedCount}
-• Bank Cards: ${preview.cardsCount}"
+                                                "• Messages: ${preview.smsCount}\n• Rules: ${preview.rulesCount}\n• Starred: ${preview.starredCount}\n• Quarantined: ${preview.quarantinedCount}\n• Bank Cards: ${preview.cardsCount}"
                                             } else {
-                                                "• پیامک‌ها: ${preview.smsCount}
-• قوانین ضداسپم: ${preview.rulesCount}
-• ستاره‌دارها: ${preview.starredCount}
-• قرنطینه: ${preview.quarantinedCount}
-• کارت‌های بانکی: ${preview.cardsCount}"
+                                                "• پیامک‌ها: ${preview.smsCount}\n• قوانین ضداسپم: ${preview.rulesCount}\n• ستاره‌دارها: ${preview.starredCount}\n• قرنطینه: ${preview.quarantinedCount}\n• کارت‌های بانکی: ${preview.cardsCount}"
                                             },
                                             color = BeuiSettingsTokens.primaryInk(),
                                             fontSize = 13.5.sp,
