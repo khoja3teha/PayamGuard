@@ -43,7 +43,8 @@ data class AppSettings(
     val notificationShowOtpAction: Boolean = true,
     val notificationDirectReplyEnabled: Boolean = true,
     val popupOnIncomingSms: Boolean = true,
-    val popupShowOnLockScreen: Boolean = true,
+    val popupShowOnLockScreen: Boolean = false,
+    val lockScreenNotifMode: String = "FULL", // "FULL", "SENDER_ONLY", "MINIMAL", "HIDDEN"
     val floatingBubbleIconEnabled: Boolean = false,
     val notifFilterMode: String = "ALL",
     val bubblesMode: String = "ALL",
@@ -126,7 +127,8 @@ class SettingsPrefs(context: Context) {
         notificationShowOtpAction = prefs.getBoolean("notif_otp_action", true),
         notificationDirectReplyEnabled = prefs.getBoolean("notif_direct_reply", true),
         popupOnIncomingSms = prefs.getBoolean("popup_incoming_sms", true),
-        popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", true),
+        popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", false),
+        lockScreenNotifMode = prefs.getString("notif_lock_screen_mode", if (prefs.getBoolean("notif_hide_body", false)) "MINIMAL" else "FULL") ?: "FULL",
         floatingBubbleIconEnabled = prefs.getBoolean("floating_bubble_icon", false),
         notifFilterMode = prefs.getString("notif_filter_mode", "ALL") ?: "ALL",
         bubblesMode = prefs.getString("bubbles_mode", "ALL") ?: "ALL",
@@ -200,6 +202,7 @@ class SettingsPrefs(context: Context) {
             .putBoolean("notif_direct_reply", s.notificationDirectReplyEnabled)
             .putBoolean("popup_incoming_sms", s.popupOnIncomingSms)
             .putBoolean("popup_lock_screen", s.popupShowOnLockScreen)
+            .putString("notif_lock_screen_mode", s.lockScreenNotifMode)
             .putBoolean("floating_bubble_icon", s.floatingBubbleIconEnabled)
             .putString("notif_filter_mode", s.notifFilterMode)
             .putString("bubbles_mode", s.bubblesMode)

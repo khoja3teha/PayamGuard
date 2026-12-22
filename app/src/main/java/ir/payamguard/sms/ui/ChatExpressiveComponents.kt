@@ -1,6 +1,23 @@
 package ir.payamguard.sms.ui
 
 import android.content.Context
+import android.provider.Telephony
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -1237,6 +1254,156 @@ private fun EmojiGridRow(
         }
         repeat(9 - emojis.size) {
             Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+
+@Composable
+fun OutgoingSeenStatusReveal(
+    visible: Boolean,
+    status: Int,
+    type: Int,
+    timeText: String,
+    isDarkTheme: Boolean,
+    isEnglish: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isDelivered = status == Telephony.Sms.STATUS_COMPLETE
+    val isFailed = status == Telephony.Sms.STATUS_FAILED || type == Telephony.Sms.MESSAGE_TYPE_FAILED
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+        ) + fadeIn(tween(170)),
+        exit = shrinkVertically(tween(140)) + fadeOut(tween(110)),
+        modifier = modifier
+    ) {
+        val mutedColor = if (isDarkTheme) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+        val statusLabel = when {
+            isFailed -> if (isEnglish) "Failed" else "ناموفق"
+            isDelivered -> if (isEnglish) "Delivered" else "تحویل شد"
+            else -> if (isEnglish) "Sent" else "ارسال شد"
+        }
+        val labelColor = when {
+            isFailed -> Color(0xFFEF4444)
+            isDelivered -> Color(0xFF10B981)
+            else -> mutedColor
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(top = 3.dp, end = 6.dp, start = 6.dp, bottom = 2.dp)
+        ) {
+            Text(
+                text = "$statusLabel · $timeText",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = labelColor.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+            SeenMicroTick(
+                isDelivered = isDelivered,
+                isFailed = isFailed,
+                isDarkTheme = isDarkTheme
+            )
+        }
+    }
+}
+
+@Composable
+fun SeenMicroTick(
+    isDelivered: Boolean,
+    isFailed: Boolean,
+    isDarkTheme: Boolean,
+    modifier: Modifier = Modifier.size(width = 15.dp, height = 10.dp)
+) {
+    var revealedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        revealedOnce = true
+    }
+
+    val firstProgress by animateFloatAsState(
+        targetValue = if (revealedOnce) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "seen_first_tick"
+    )
+    val secondProgress by animateFloatAsState(
+        targetValue = if (revealedOnce && isDelivered && !isFailed) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, delayMillis = 90, easing = FastOutSlowInEasing),
+        label = "seen_second_tick"
+    )
+    val tickColor by animateColorAsState(
+        targetValue = when {
+            isFailed -> Color(0xFFEF4444)
+            isDelivered -> Color(0xFF10B981)
+            isDarkTheme -> Color(0xFFA1A1AA)
+            else -> Color(0xFF52525B)
+        },
+        animationSpec = tween(durationMillis = 260),
+        label = "seen_tick_color"
+    )
+    val popScale by animateFloatAsState(
+        targetValue = if (revealedOnce && isDelivered && !isFailed) 1.0f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "seen_pop_scale"
+    )
+
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            scaleX = popScale
+            scaleY = popScale
+        }
+    ) {
+        val stroke = Stroke(
+            width = 1.35.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val w = size.width
+        val h = size.height
+
+        if (isFailed) {
+            drawLine(
+                color = tickColor,
+                start = androidx.compose.ui.geometry.Offset(w * 0.25f, h * 0.2f),
+                end = androidx.compose.ui.geometry.Offset(w * 0.75f, h * 0.8f),
+                strokeWidth = stroke.width,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = tickColor,
+                start = androidx.compose.ui.geometry.Offset(w * 0.75f, h * 0.2f),
+                end = androidx.compose.ui.geometry.Offset(w * 0.25f, h * 0.8f),
+                strokeWidth = stroke.width,
+                cap = StrokeCap.Round
+            )
+            return@Canvas
+        }
+
+        val shiftX = if (isDelivered) 0f else w * 0.14f
+        val tick1Full = Path().apply {
+            moveTo(w * 0.06f + shiftX, h * 0.56f)
+            lineTo(w * 0.28f + shiftX, h * 0.84f)
+            lineTo(w * 0.64f + shiftX, h * 0.18f)
+        }
+        val m1 = PathMeasure().apply { setPath(tick1Full, false) }
+        val tick1Anim = Path()
+        m1.getSegment(0f, m1.length * firstProgress, tick1Anim, true)
+        drawPath(path = tick1Anim, color = tickColor, style = stroke)
+
+        if (secondProgress > 0.01f) {
+            val tick2Full = Path().apply {
+                moveTo(w * 0.36f, h * 0.56f)
+                lineTo(w * 0.57f, h * 0.84f)
+                lineTo(w * 0.94f, h * 0.18f)
+            }
+            val m2 = PathMeasure().apply { setPath(tick2Full, false) }
+            val tick2Anim = Path()
+            m2.getSegment(0f, m2.length * secondProgress, tick2Anim, true)
+            drawPath(path = tick2Anim, color = tickColor, style = stroke)
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -370,8 +372,9 @@ fun MagnifyingDock(
 }
 
 /**
- * Dedicated Starred Messages view for the new Star tab on the Home dock.
- * Displays every message starred across all conversations with instant open-chat, copy, and unstar actions.
+ * Dedicated Starred Messages view unified with ConversationListScreen's clean visual rhythm:
+ * grouped Today/Earlier section headers, full-width rows with ContactAvatarCircle, hairline dividers,
+ * compact copy/unstar action pills, and smooth clearance above MagnifyingDock.
  */
 @Composable
 fun StarredMessagesTabScreen(
@@ -386,12 +389,13 @@ fun StarredMessagesTabScreen(
 ) {
     val isEn = language == "en"
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val cardBg = if (isDark) Color(0xFF18181B) else Color.White
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
-    val mutedText = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val mutedText = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
+    val pillBg = if (isDark) Color(0xFF141416) else Color(0xFFF3F4F6)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
 
-    val nameMap = remember(conversations) {
-        conversations.associate { SpamFilterEngine.normalizePhone(it.address) to it.displayName }
+    val convMap = remember(conversations) {
+        conversations.associateBy { SpamFilterEngine.normalizePhone(it.address) }
     }
 
     if (starredMessages.isEmpty()) {
@@ -409,7 +413,7 @@ fun StarredMessagesTabScreen(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(if (isDark) Color(0xFF232328) else Color(0xFFF3F4F6)),
+                        .background(if (isDark) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -441,83 +445,172 @@ fun StarredMessagesTabScreen(
         return
     }
 
+    val startOfTodayMs = remember {
+        java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val todayItems = remember(starredMessages) { starredMessages.filter { it.timestamp >= startOfTodayMs } }
+    val earlierItems = remember(starredMessages) { starredMessages.filter { it.timestamp < startOfTodayMs } }
+    val sections = listOf(
+        Triple("star_today", if (isEn) "Today" else "امروز", todayItems),
+        Triple("star_earlier", if (isEn) "Earlier" else "قدیمی‌تر", earlierItems)
+    ).filter { it.third.isNotEmpty() }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp)
     ) {
-        items(starredMessages, key = { it.messageKey }) { item ->
-            val resolvedName = nameMap[SpamFilterEngine.normalizePhone(item.address)]
-                ?.takeIf { it.isNotBlank() } ?: item.address
-            val dateText = remember(item.timestamp, calendarType, jalaliDayOffset, language) {
-                CalibratedDateFormatter.formatFullDateTime(item.timestamp, calendarType, jalaliDayOffset, language)
+        sections.forEach { (secKey, secTitle, secItems) ->
+            item(key = secKey) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = secTitle,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${secItems.size}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = mutedText
+                    )
+                }
             }
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = cardBg,
-                border = BorderStroke(0.7.dp, cardBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenConversation(item.address, resolvedName) }
-            ) {
+            items(secItems, key = { it.messageKey }) { item ->
+                val norm = SpamFilterEngine.normalizePhone(item.address)
+                val conv = convMap[norm]
+                val resolvedName = conv?.displayName?.takeIf { it.isNotBlank() } ?: item.address
+                val dateText = remember(item.timestamp, calendarType, jalaliDayOffset, language) {
+                    CalibratedDateFormatter.formatListTimestamp(item.timestamp, calendarType, jalaliDayOffset, language)
+                }
+
                 Column(
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenConversation(item.address, resolvedName) }
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        ContactAvatarCircle(displayName = resolvedName, avatarBitmap = null, size = 36.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 18.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFFC107))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        ContactAvatarCircle(
+                            displayName = resolvedName,
+                            avatarBitmap = conv?.avatarBitmap,
+                            size = 50.dp
+                        )
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = resolvedName,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = dateText,
+                                    fontSize = 12.sp,
+                                    color = mutedText,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = resolvedName,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                text = item.body,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
+                                maxLines = 4,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = dateText,
-                                fontSize = 11.5.sp,
-                                color = mutedText,
-                                maxLines = 1
-                            )
-                        }
-                        IconButton(
-                            onClick = { onCopyText(item.body) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = if (isEn) "Copy" else "کپی",
-                                tint = mutedText,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onUnstar(item.messageKey) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = if (isEn) "Unstar" else "حذف ستاره",
-                                tint = Color(0xFFFFC107),
-                                modifier = Modifier.size(19.dp)
-                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(pillBg)
+                                        .border(0.8.dp, pillBorder, RoundedCornerShape(10.dp))
+                                        .clickable { onCopyText(item.body) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        tint = mutedText,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (isEn) "Copy" else "کپی",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFFFC107).copy(alpha = 0.14f))
+                                        .border(0.8.dp, Color(0xFFFFC107).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                        .clickable { onUnstar(item.messageKey) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFC107),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (isEn) "Unstar" else "حذف ستاره",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFFFC107)
+                                    )
+                                }
+                            }
                         }
                     }
-
-                    Text(
-                        text = item.body,
-                        fontSize = 14.5.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = dividerColor,
+                        modifier = Modifier.padding(start = 68.dp, end = 14.dp)
                     )
                 }
             }

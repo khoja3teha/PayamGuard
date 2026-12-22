@@ -1,6 +1,11 @@
 package ir.payamguard.sms.ui
 
 import android.app.Application
+import android.net.Uri
+import ir.payamguard.sms.data.BackupExportResult
+import ir.payamguard.sms.data.BackupPreviewInfo
+import ir.payamguard.sms.data.BackupRestoreResult
+import ir.payamguard.sms.data.OfflineBackupManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.payamguard.sms.AppStateTracker
@@ -48,6 +53,12 @@ data class AgentChatMessage(
     val suggestedFollowUps: List<String> = emptyList(),
     val pendingAction: OfflineSmsAgent.AgentActionRequest? = null,
     val actionResolved: Boolean = false
+)
+
+data class BackupUiState(
+    val isBusy: Boolean = false,
+    val lastMessage: String? = null,
+    val isError: Boolean = false
 )
 
 class PayamGuardViewModel(application: Application) : AndroidViewModel(application) {
@@ -101,6 +112,9 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _smsStats = MutableStateFlow(SmsAnalyticsStats())
     val smsStats: StateFlow<SmsAnalyticsStats> = _smsStats.asStateFlow()
+
+    private val _backupState = MutableStateFlow(BackupUiState())
+    val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
 
     private var currentActiveAddress: String? = null
 
@@ -393,51 +407,91 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         val clean = pattern.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            val newRule = FilterRuleEntity(type = type, pattern = clean, action = action)
-            ruleDao.insert(newRule)
+            val storedPattern = if (type == "BLOCK_SENDER" || type == "ALLOW_SENDER") {
+                SpamFilterEngine.normalizePhone(clean).ifBlank { clean }
+            } else {
+                clean
+            }
+            val existingRules = ruleDao.getAll()
+            if (type == "BLOCK_SENDER") {
+                existingRules.filter { it.type == "ALLOW_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, storedPattern) }
+                    .forEach { ruleDao.delete(it) }
+            } else if (type == "ALLOW_SENDER") {
+                existingRules.filter { it.type == "BLOCK_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, storedPattern) }
+                    .forEach { ruleDao.delete(it) }
+            }
+            val alreadyExists = existingRules.any {
+                it.type == type && (
+                    if (type == "BLOCK_KEYWORD") SpamFilterEngine.normalizeForAntiSpam(it.pattern) == SpamFilterEngine.normalizeForAntiSpam(storedPattern)
+                    else SpamFilterEngine.addressesMatch(it.pattern, storedPattern)
+                )
+            }
+            if (!alreadyExists) {
+                ruleDao.insert(FilterRuleEntity(type = type, pattern = storedPattern, action = action))
+            }
 
-            // Immediately sweep existing conversations matching newly added BLOCK_KEYWORD or BLOCK_SENDER rules
             if (type == "BLOCK_KEYWORD") {
                 val terms = clean.split(",", "،", "\n", ";").map { it.trim() }.filter { it.isNotEmpty() }
-                val existingQ = quarantineDao.getAll().map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }.toHashSet()
+                val existingQ = quarantineDao.getAll()
+                    .map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }
+                    .toHashSet()
                 for (term in terms) {
-                    val hits = DeviceSmsHelper.searchMessages(context, term, limit = 40)
+                    val hits = DeviceSmsHelper.searchMessages(context, term, limit = 60)
                     for (hit in hits) {
                         val key = "${SpamFilterEngine.normalizePhone(hit.address)}_${hit.date}"
-                        if (action == "ARCHIVE") {
-                            val norm = SpamFilterEngine.normalizePhone(hit.address)
-                            val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
-                            contactPrefDao.upsert(pref.copy(isArchived = true))
-                        } else if (existingQ.add(key)) {
-                            quarantineDao.insert(
-                                QuarantinedMessageEntity(
-                                    address = hit.address,
-                                    body = hit.body,
-                                    timestamp = hit.date,
-                                    reason = "کلمه کلیدی مسدود: $term",
-                                    score = 95
-                                )
-                            )
+                        when (action) {
+                            "ARCHIVE" -> {
+                                val norm = SpamFilterEngine.normalizePhone(hit.address)
+                                val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                                contactPrefDao.upsert(pref.copy(isArchived = true))
+                            }
+                            "DELETE" -> {
+                                DeviceSmsHelper.deleteMessageById(context, hit.id)
+                            }
+                            else -> {
+                                if (existingQ.add(key)) {
+                                    quarantineDao.insert(
+                                        QuarantinedMessageEntity(
+                                            address = hit.address,
+                                            body = hit.body,
+                                            timestamp = hit.date,
+                                            reason = "کلمه کلیدی مسدود: $term",
+                                            score = 95
+                                        )
+                                    )
+                                }
+                                DeviceSmsHelper.deleteMessageById(context, hit.id)
+                            }
                         }
                     }
                 }
             } else if (type == "BLOCK_SENDER") {
-                val norm = SpamFilterEngine.normalizePhone(clean)
-                val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, clean)
-                val latest = senderMsgs.lastOrNull()
-                if (latest != null && action != "ARCHIVE") {
-                    quarantineDao.insert(
-                        QuarantinedMessageEntity(
-                            address = latest.address,
-                            body = latest.body,
-                            timestamp = latest.date,
-                            reason = "فرستنده مسدود: $clean",
-                            score = 100
-                        )
-                    )
-                } else if (action == "ARCHIVE") {
+                val norm = SpamFilterEngine.normalizePhone(storedPattern)
+                val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, storedPattern)
+                if (action == "ARCHIVE") {
                     val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
                     contactPrefDao.upsert(pref.copy(isArchived = true))
+                } else if (action == "DELETE") {
+                    DeviceSmsHelper.deleteMessagesByAddress(context, storedPattern)
+                } else {
+                    val existingQ = quarantineDao.getAll()
+                        .map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }
+                        .toHashSet()
+                    for (m in senderMsgs.takeLast(50)) {
+                        val key = "${SpamFilterEngine.normalizePhone(m.address)}_${m.date}"
+                        if (existingQ.add(key)) {
+                            quarantineDao.insert(
+                                QuarantinedMessageEntity(
+                                    address = m.address,
+                                    body = m.body,
+                                    timestamp = m.date,
+                                    reason = "فرستنده مسدود: $clean",
+                                    score = 100
+                                )
+                            )
+                        }
+                    }
+                    DeviceSmsHelper.deleteMessagesByAddress(context, storedPattern)
                 }
             }
             refreshAll()
@@ -459,61 +513,252 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun blockSender(address: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val norm = SpamFilterEngine.normalizePhone(address)
-            ruleDao.deleteByTypeAndPattern("ALLOW_SENDER", norm)
-            ruleDao.insert(FilterRuleEntity(type = "BLOCK_SENDER", pattern = norm, action = _settings.value.defaultSpamAction))
+            val norm = SpamFilterEngine.normalizePhone(address).ifBlank { address.trim() }
+            val allRules = ruleDao.getAll()
+            allRules.filter { it.type == "ALLOW_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, norm) }
+                .forEach { ruleDao.delete(it) }
+
+            val alreadyBlocked = allRules.any {
+                it.type == "BLOCK_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, norm)
+            }
+            val spamAction = _settings.value.defaultSpamAction
+            if (!alreadyBlocked) {
+                ruleDao.insert(FilterRuleEntity(type = "BLOCK_SENDER", pattern = norm, action = spamAction))
+            }
 
             val senderMsgs = DeviceSmsHelper.loadMessagesForAddress(context, address)
-            val latest = senderMsgs.lastOrNull()
-            val bodyToQuarantine = latest?.body ?: "فرستنده مسدودشده: $address"
-            val tsToQuarantine = latest?.date ?: System.currentTimeMillis()
-            quarantineDao.insert(
-                QuarantinedMessageEntity(
-                    address = address,
-                    body = bodyToQuarantine,
-                    timestamp = tsToQuarantine,
-                    reason = "مسدودشده توسط شما",
-                    score = 100
-                )
-            )
+            val existingQ = quarantineDao.getAll()
+                .map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }
+                .toHashSet()
 
-            if (_settings.value.selfLearningEnabled && latest != null) {
-                for (tok in SpamFilterEngine.extractTokens(latest.body)) {
+            if (spamAction == "DELETE") {
+                DeviceSmsHelper.deleteMessagesByAddress(context, address)
+            } else if (spamAction == "ARCHIVE") {
+                val curPref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                contactPrefDao.upsert(curPref.copy(isArchived = true))
+            } else {
+                if (senderMsgs.isEmpty()) {
+                    val key = "${norm}_${System.currentTimeMillis()}"
+                    if (existingQ.add(key)) {
+                        quarantineDao.insert(
+                            QuarantinedMessageEntity(
+                                address = address,
+                                body = "فرستنده مسدودشده: $address",
+                                timestamp = System.currentTimeMillis(),
+                                reason = "مسدودشده توسط شما",
+                                score = 100
+                            )
+                        )
+                    }
+                } else {
+                    for (m in senderMsgs.takeLast(50)) {
+                        val key = "${SpamFilterEngine.normalizePhone(m.address)}_${m.date}"
+                        if (existingQ.add(key)) {
+                            quarantineDao.insert(
+                                QuarantinedMessageEntity(
+                                    address = m.address,
+                                    body = m.body,
+                                    timestamp = m.date,
+                                    reason = "مسدودشده توسط شما",
+                                    score = 100
+                                )
+                            )
+                        }
+                    }
+                    DeviceSmsHelper.deleteMessagesByAddress(context, address)
+                }
+            }
+
+            if (_settings.value.selfLearningEnabled && senderMsgs.isNotEmpty()) {
+                val tokenBoosts = HashMap<String, Int>()
+                for (m in senderMsgs.takeLast(12)) {
+                    for (tok in SpamFilterEngine.extractTokens(m.body)) {
+                        tokenBoosts[tok] = (tokenBoosts[tok] ?: 0) + 1
+                    }
+                }
+                for ((tok, hits) in tokenBoosts) {
                     val existing = learnedTokenDao.getByToken(tok)
                     learnedTokenDao.upsert(
                         LearnedTokenEntity(
                             token = tok,
-                            spamCount = (existing?.spamCount ?: 0) + 2,
+                            spamCount = (existing?.spamCount ?: 0) + (hits.coerceAtMost(3) + 1),
                             hamCount = existing?.hamCount ?: 0
                         )
                     )
+                }
+            }
+            NotificationHelper.cancelNotificationForSender(context, address)
+            refreshAll()
+        }
+    }
+
+    fun scanInboxForSpam(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            var movedCount = 0
+            try {
+                val settings = _settings.value
+                val rulesList = ruleDao.getAll()
+                val learned = learnedTokenDao.getAll()
+                val recentMsgs = DeviceSmsHelper.loadMessagesSince(
+                    context = context,
+                    sinceTimestamp = System.currentTimeMillis() - 90L * 86_400_000L,
+                    limit = 1200
+                )
+                val existingQ = quarantineDao.getAll()
+                    .map { "${SpamFilterEngine.normalizePhone(it.address)}_${it.timestamp}" }
+                    .toHashSet()
+                val contactCache = HashMap<String, Boolean>()
+
+                for (msg in recentMsgs) {
+                    if (msg.type != android.provider.Telephony.Sms.MESSAGE_TYPE_INBOX) continue
+                    val norm = SpamFilterEngine.normalizePhone(msg.address)
+                    val isContact = contactCache.getOrPut(norm) {
+                        DeviceContactsHelper.lookupContactName(context, msg.address) != null
+                    }
+                    val decision = SpamFilterEngine.evaluate(
+                        address = msg.address,
+                        body = msg.body,
+                        isContact = isContact,
+                        rules = rulesList,
+                        settings = settings,
+                        learnedTokens = learned
+                    )
+                    if (decision.isSpam) {
+                        val key = "${norm}_${msg.date}"
+                        when (decision.action) {
+                            "ARCHIVE" -> {
+                                val pref = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                                contactPrefDao.upsert(pref.copy(isArchived = true))
+                                movedCount++
+                            }
+                            "DELETE" -> {
+                                if (DeviceSmsHelper.deleteMessageById(context, msg.id)) movedCount++
+                            }
+                            else -> {
+                                if (existingQ.add(key)) {
+                                    quarantineDao.insert(
+                                        QuarantinedMessageEntity(
+                                            address = msg.address,
+                                            body = msg.body,
+                                            timestamp = msg.date,
+                                            reason = decision.reason,
+                                            score = decision.score
+                                        )
+                                    )
+                                }
+                                DeviceSmsHelper.deleteMessageById(context, msg.id)
+                                movedCount++
+                            }
+                        }
+                    }
+                }
+                refreshAll()
+            } catch (_: Throwable) {
+            }
+            launch(Dispatchers.Main) { onDone(movedCount) }
+        }
+    }
+
+    fun restoreFromQuarantine(item: QuarantinedMessageEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val norm = SpamFilterEngine.normalizePhone(item.address).ifBlank { item.address.trim() }
+            val allRules = ruleDao.getAll()
+            allRules.filter { it.type == "BLOCK_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, norm) }
+                .forEach { ruleDao.delete(it) }
+            val hasAllow = allRules.any { it.type == "ALLOW_SENDER" && SpamFilterEngine.addressesMatch(it.pattern, norm) }
+            if (!hasAllow) {
+                ruleDao.insert(FilterRuleEntity(type = "ALLOW_SENDER", pattern = norm))
+            }
+
+            val sameSenderItems = quarantineDao.getAll()
+                .filter { SpamFilterEngine.addressesMatch(it.address, item.address) }
+            val itemsToRestore = if (sameSenderItems.isEmpty()) listOf(item) else sameSenderItems
+            for (q in itemsToRestore) {
+                DeviceSmsHelper.insertIncomingSmsToSystem(context, q.address, q.body, q.timestamp)
+                quarantineDao.delete(q)
+                if (_settings.value.selfLearningEnabled) {
+                    for (tok in SpamFilterEngine.extractTokens(q.body)) {
+                        val existing = learnedTokenDao.getByToken(tok)
+                        learnedTokenDao.upsert(
+                            LearnedTokenEntity(
+                                token = tok,
+                                spamCount = existing?.spamCount ?: 0,
+                                hamCount = (existing?.hamCount ?: 0) + 2
+                            )
+                        )
+                    }
                 }
             }
             refreshAll()
         }
     }
 
-    fun restoreFromQuarantine(item: QuarantinedMessageEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val norm = SpamFilterEngine.normalizePhone(item.address)
-            ruleDao.deleteByTypeAndPattern("BLOCK_SENDER", norm)
-            ruleDao.insert(FilterRuleEntity(type = "ALLOW_SENDER", pattern = norm))
-            DeviceSmsHelper.insertIncomingSmsToSystem(context, item.address, item.body, item.timestamp)
-            quarantineDao.delete(item)
+    fun clearBackupStatus() {
+        _backupState.value = _backupState.value.copy(lastMessage = null, isError = false)
+    }
 
-            if (_settings.value.selfLearningEnabled) {
-                for (tok in SpamFilterEngine.extractTokens(item.body)) {
-                    val existing = learnedTokenDao.getByToken(tok)
-                    learnedTokenDao.upsert(
-                        LearnedTokenEntity(
-                            token = tok,
-                            spamCount = existing?.spamCount ?: 0,
-                            hamCount = (existing?.hamCount ?: 0) + 2
-                        )
-                    )
+    fun exportOfflineBackup(
+        uri: Uri,
+        includeMessages: Boolean,
+        includeSettings: Boolean,
+        onDone: (BackupExportResult) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupState.value = BackupUiState(isBusy = true)
+            val res = OfflineBackupManager.exportToUri(context, uri, includeMessages, includeSettings)
+            val isEn = _settings.value.language == "en"
+            val msg = if (res.success) {
+                val kb = (res.bytesWritten / 1024L).coerceAtLeast(1L)
+                if (isEn) {
+                    "Backup saved ($kb KB) · ${res.smsCount} SMS, ${res.rulesCount} rules, ${res.starredCount} starred, ${res.cardsCount} cards"
+                } else {
+                    "فایل پشتیبان با موفقیت ذخیره شد ($kb کیلوبایت) · ${res.smsCount} پیامک، ${res.rulesCount} قانون، ${res.starredCount} ستاره‌دار و ${res.cardsCount} کارت بانکی"
                 }
+            } else {
+                res.errorMessage ?: if (isEn) "Backup failed" else "خطا در تهیه فایل پشتیبان"
             }
-            refreshAll()
+            _backupState.value = BackupUiState(isBusy = false, lastMessage = msg, isError = !res.success)
+            launch(Dispatchers.Main) { onDone(res) }
+        }
+    }
+
+    fun inspectOfflineBackup(uri: Uri, onResult: (BackupPreviewInfo) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val info = OfflineBackupManager.inspectUri(context, uri)
+            launch(Dispatchers.Main) { onResult(info) }
+        }
+    }
+
+    fun restoreOfflineBackup(
+        uri: Uri,
+        restoreMessages: Boolean,
+        restoreSettings: Boolean,
+        onDone: (BackupRestoreResult) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupState.value = BackupUiState(isBusy = true)
+            val res = OfflineBackupManager.restoreFromUri(context, uri, restoreMessages, restoreSettings)
+            val isEn = _settings.value.language == "en"
+            if (res.success) {
+                if (res.settingsRestored) {
+                    _settings.value = settingsPrefs.load()
+                }
+                refreshAll()
+            }
+            val msg = if (res.success) {
+                val defaultNote = if (res.smsSkippedNotDefault) {
+                    if (isEn) " (Set as Default SMS app to restore SMS)" else " (برای بازیابی پیامک‌ها ابتدا اپ را پیش‌فرض کنید)"
+                } else ""
+                if (isEn) {
+                    "Restored ${res.smsRestored} SMS (${res.smsSkippedDuplicates} duplicates skipped), ${res.rulesRestored} rules, ${res.starredRestored} starred, ${res.cardsRestored} cards$defaultNote"
+                } else {
+                    "بازیابی انجام شد: ${res.smsRestored} پیامک جدید (${res.smsSkippedDuplicates} تکراری رد شد)، ${res.rulesRestored} قانون، ${res.starredRestored} ستاره‌دار و ${res.cardsRestored} کارت بانکی$defaultNote"
+                }
+            } else {
+                res.errorMessage ?: if (isEn) "Restore failed" else "خطا در بازیابی فایل پشتیبان"
+            }
+            _backupState.value = BackupUiState(isBusy = false, lastMessage = msg, isError = !res.success)
+            launch(Dispatchers.Main) { onDone(res) }
         }
     }
 

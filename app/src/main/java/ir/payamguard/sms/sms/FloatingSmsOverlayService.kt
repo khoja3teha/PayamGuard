@@ -129,7 +129,7 @@ class FloatingSmsOverlayService : Service() {
         dismissView?.let { v ->
             try {
                 windowManager.removeView(v)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
         dismissView = null
         dismissCircle = null
@@ -171,7 +171,7 @@ class FloatingSmsOverlayService : Service() {
             dismissView = wrapper
             dismissCircle = xCircle
             isOverDismissZone = false
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun updateDismissHover(rawX: Float, rawY: Float): Boolean {
@@ -204,7 +204,7 @@ class FloatingSmsOverlayService : Service() {
         rootView?.let { v ->
             try {
                 windowManager.removeView(v)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
         rootView = null
         layoutParams = null
@@ -306,7 +306,7 @@ class FloatingSmsOverlayService : Service() {
                     lastBubbleY = params.y
                     try {
                         windowManager.updateViewLayout(container, params)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                     if (moved) {
                         updateDismissHover(event.rawX, event.rawY)
                     }
@@ -328,7 +328,7 @@ class FloatingSmsOverlayService : Service() {
                         lastBubbleX = params.x
                         try {
                             windowManager.updateViewLayout(container, params)
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                     true
                 }
@@ -659,7 +659,7 @@ class FloatingSmsOverlayService : Service() {
                     putExtra(EXTRA_START_AS_BUBBLE, startAsBubble)
                 }
                 context.startService(intent)
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
     }
 }

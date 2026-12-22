@@ -1,5 +1,6 @@
 package ir.payamguard.sms.sms
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -59,16 +60,14 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
                 if (decision.isSpam) {
                     when (decision.action) {
-                        "DELETE" -> {
-                            // Silently drop spam without storing or notifying
-                        }
+                        "DELETE" -> { }
                         "ARCHIVE" -> {
                             DeviceSmsHelper.insertIncomingSmsToSystem(context, address, body, timestamp)
                             val curPref = contactPref ?: ContactPreferenceEntity(normAddr)
                             db.contactPreferenceDao().upsert(curPref.copy(isArchived = true))
                             SmsEventBus.notifyRefresh(address)
                         }
-                        else -> { // "QUARANTINE"
+                        else -> {
                             db.quarantinedMessageDao().insert(
                                 QuarantinedMessageEntity(
                                     address = address,
@@ -85,8 +84,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     DeviceSmsHelper.insertIncomingSmsToSystem(context, address, body, timestamp)
                     SmsEventBus.notifyRefresh(address)
 
-                    val isViewingThisChat = AppStateTracker.isViewingChat(address)
-                    if (!isViewingThisChat) {
+                    val inForeground = AppStateTracker.isAppInForeground
+                    if (!inForeground) {
                         NotificationHelper.showIncomingSmsNotification(
                             context = context,
                             sender = address,
@@ -97,14 +96,11 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                             timestamp = timestamp
                         )
 
-                        // Show floating popup / draggable icon when user is outside the app
-                        val outsideApp = !AppStateTracker.isAppInForeground
                         val shouldNotify = NotificationHelper.shouldShowNotification(body, settings, contactPref)
-                        if (outsideApp && settings.popupOnIncomingSms && shouldNotify) {
+                        if (settings.popupOnIncomingSms && shouldNotify) {
                             val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                             val isLocked = keyguard?.isKeyguardLocked == true
                             if (!isLocked && NotificationHelper.canDrawOverlays(context)) {
-                                // Non-intrusive WindowManager overlay: floats over movies/apps without pausing them
                                 FloatingSmsOverlayService.show(
                                     context = context,
                                     address = address,
@@ -112,14 +108,15 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                                     body = body,
                                     startAsBubble = settings.floatingBubbleIconEnabled
                                 )
-                            } else if (!isLocked || settings.popupShowOnLockScreen) {
+                            } else if (isLocked && settings.popupShowOnLockScreen && settings.lockScreenNotifMode != "HIDDEN") {
+                                launchIncomingPopup(context, address, displayName, body, timestamp)
+                            } else if (!isLocked) {
                                 launchIncomingPopup(context, address, displayName, body, timestamp)
                             }
                         }
                     }
                 }
             } catch (_: Throwable) {
-                // Prevent receiver crash from skipping pendingResult.finish()
             } finally {
                 pendingResult.finish()
             }
@@ -144,9 +141,70 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 putExtra(IncomingSmsPopupActivity.EXTRA_TIMESTAMP, timestamp)
             }
             context.startActivity(popupIntent)
-        } catch (_: Exception) {
-            // Gracefully fall back to heads-up notification if OS restricts background activity launch
+        } catch (_: Throwable) {
         }
+    }
+}
+
+class SmsStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val msgId = intent.getLongExtra(EXTRA_MESSAGE_ID, -1L)
+        val address = intent.getStringExtra(EXTRA_ADDRESS)
+        val code = resultCode
+        val action = intent.action ?: return
+
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (action) {
+                    ACTION_SMS_SENT -> {
+                        if (code == Activity.RESULT_OK) {
+                            DeviceSmsHelper.updateMessageDeliveryStatus(
+                                context = context,
+                                messageId = msgId,
+                                newStatus = Telephony.Sms.STATUS_PENDING,
+                                newType = Telephony.Sms.MESSAGE_TYPE_SENT
+                            )
+                        } else {
+                            DeviceSmsHelper.updateMessageDeliveryStatus(
+                                context = context,
+                                messageId = msgId,
+                                newStatus = Telephony.Sms.STATUS_FAILED,
+                                newType = Telephony.Sms.MESSAGE_TYPE_FAILED
+                            )
+                        }
+                        SmsEventBus.notifyRefresh(address)
+                    }
+
+                    ACTION_SMS_DELIVERED -> {
+                        if (code == Activity.RESULT_OK) {
+                            DeviceSmsHelper.updateMessageDeliveryStatus(
+                                context = context,
+                                messageId = msgId,
+                                newStatus = Telephony.Sms.STATUS_COMPLETE
+                            )
+                        } else {
+                            DeviceSmsHelper.updateMessageDeliveryStatus(
+                                context = context,
+                                messageId = msgId,
+                                newStatus = Telephony.Sms.STATUS_FAILED
+                            )
+                        }
+                        SmsEventBus.notifyRefresh(address)
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_SMS_SENT = "ir.amessages.sms.ACTION_SMS_SENT"
+        const val ACTION_SMS_DELIVERED = "ir.amessages.sms.ACTION_SMS_DELIVERED"
+        const val EXTRA_MESSAGE_ID = "extra_sms_msg_id"
+        const val EXTRA_ADDRESS = "extra_sms_address"
     }
 }
 

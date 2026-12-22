@@ -1,6 +1,7 @@
 package ir.payamguard.sms.sms
 
 import android.Manifest
+import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
@@ -14,6 +15,8 @@ import androidx.core.content.ContextCompat
 import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.domain.OtpExtractor
 import ir.payamguard.sms.domain.SpamFilterEngine
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 data class SmsItem(
     val id: Long,
@@ -22,7 +25,8 @@ data class SmsItem(
     val body: String,
     val date: Long,
     val type: Int,
-    val read: Boolean
+    val read: Boolean,
+    val status: Int = Telephony.Sms.STATUS_NONE
 )
 
 data class ConversationSummary(
@@ -55,6 +59,9 @@ data class SmsAnalyticsStats(
 
 object DeviceSmsHelper {
 
+    private val localDeliveryStatus = ConcurrentHashMap<Long, Int>()
+    private val pendingReqCode = AtomicInteger(4000)
+
     fun isDefaultSmsApp(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
@@ -65,13 +72,14 @@ object DeviceSmsHelper {
     }
 
     fun buildDefaultSmsIntent(context: Context): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
-            roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
-        } else {
-            Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
-                putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
+            if (roleManager != null) {
+                return roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
             }
+        }
+        return Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
+            putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
         }
     }
 
@@ -79,12 +87,41 @@ object DeviceSmsHelper {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
             PackageManager.PERMISSION_GRANTED
 
+    fun updateMessageDeliveryStatus(
+        context: Context,
+        messageId: Long,
+        newStatus: Int,
+        newType: Int? = null
+    ) {
+        if (messageId <= 0L) return
+        localDeliveryStatus[messageId] = newStatus
+        if (!isDefaultSmsApp(context)) return
+        try {
+            val values = ContentValues().apply {
+                put(Telephony.Sms.STATUS, newStatus)
+                if (newType != null) {
+                    put(Telephony.Sms.TYPE, newType)
+                }
+            }
+            context.contentResolver.update(
+                Telephony.Sms.CONTENT_URI,
+                values,
+                "${Telephony.Sms._ID} = ?",
+                arrayOf(messageId.toString())
+            )
+        } catch (_: Exception) {
+        }
+    }
 
-    /**
-     * Single-pass, ultra-fast conversation loader: queries Telephony.Sms ONCE,
-     * splits into (inbox, archived), and uses in-memory cached contact info
-     * with ZERO blocking per-thread ContentResolver IPC calls.
-     */
+    private fun resolveEffectiveStatus(msgId: Long, providerStatus: Int): Int {
+        val local = localDeliveryStatus[msgId]
+        if (local != null) {
+            if (providerStatus == Telephony.Sms.STATUS_COMPLETE) return Telephony.Sms.STATUS_COMPLETE
+            return local
+        }
+        return providerStatus
+    }
+
     fun loadConversationsSplit(
         context: Context,
         blockedSenders: Set<String>,
@@ -102,7 +139,8 @@ object DeviceSmsHelper {
                 Telephony.Sms.BODY,
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
-                Telephony.Sms.READ
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
             )
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -118,12 +156,13 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
                 var count = 0
                 while (c.moveToNext() && count < 3000) {
                     val addr = c.getString(addrIdx) ?: "ناشناس"
                     val norm = SpamFilterEngine.normalizePhone(addr)
-                    if (blockedSenders.any { norm.equals(it, true) || norm.startsWith(it, true) }) {
+                    if (SpamFilterEngine.isSenderBlocked(addr, blockedSenders)) {
                         continue
                     }
                     val type = c.getInt(typeIdx)
@@ -132,14 +171,17 @@ object DeviceSmsHelper {
                         unreadCounts[norm] = (unreadCounts[norm] ?: 0) + 1
                     }
                     if (!latestMap.containsKey(norm)) {
+                        val id = c.getLong(idIdx)
+                        val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
                         latestMap[norm] = SmsItem(
-                            id = c.getLong(idIdx),
+                            id = id,
                             threadId = c.getLong(threadIdx),
                             address = addr,
                             body = c.getString(bodyIdx) ?: "",
                             date = c.getLong(dateIdx),
                             type = type,
-                            read = read
+                            read = read,
+                            status = resolveEffectiveStatus(id, rawStatus)
                         )
                     }
                     count++
@@ -214,7 +256,8 @@ object DeviceSmsHelper {
                 Telephony.Sms.BODY,
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
-                Telephony.Sms.READ
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
             )
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -230,22 +273,26 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
                 var count = 0
                 while (c.moveToNext() && count < 3000) {
                     val addr = c.getString(addrIdx) ?: "ناشناس"
                     val norm = SpamFilterEngine.normalizePhone(addr)
-                    if (blockedSenders.any { norm.equals(it, true) || norm.startsWith(it, true) }) {
+                    if (SpamFilterEngine.isSenderBlocked(addr, blockedSenders)) {
                         continue
                     }
+                    val id = c.getLong(idIdx)
+                    val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
                     val item = SmsItem(
-                        id = c.getLong(idIdx),
+                        id = id,
                         threadId = c.getLong(threadIdx),
                         address = addr,
                         body = c.getString(bodyIdx) ?: "",
                         date = c.getLong(dateIdx),
                         type = c.getInt(typeIdx),
-                        read = c.getInt(readIdx) == 1
+                        read = c.getInt(readIdx) == 1,
+                        status = resolveEffectiveStatus(id, rawStatus)
                     )
                     map.getOrPut(norm) { mutableListOf() }.add(item)
                     count++
@@ -292,7 +339,6 @@ object DeviceSmsHelper {
         val targetNorm = SpamFilterEngine.normalizePhone(targetAddress)
         val result = mutableListOf<SmsItem>()
 
-        // Fast SQL pre-filter using trailing digits when possible
         val digitsOnly = targetNorm.filter { it.isDigit() }
         val (selection, selectionArgs) = if (digitsOnly.length >= 7) {
             "${Telephony.Sms.ADDRESS} LIKE ?" to arrayOf("%${digitsOnly.takeLast(7)}")
@@ -308,7 +354,8 @@ object DeviceSmsHelper {
                 Telephony.Sms.BODY,
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
-                Telephony.Sms.READ
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
             )
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -324,19 +371,23 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
                 while (c.moveToNext()) {
                     val addr = c.getString(addrIdx) ?: continue
-                    if (SpamFilterEngine.normalizePhone(addr).equals(targetNorm, ignoreCase = true)) {
+                    if (SpamFilterEngine.addressesMatch(addr, targetAddress)) {
+                        val id = c.getLong(idIdx)
+                        val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
                         result.add(
                             SmsItem(
-                                id = c.getLong(idIdx),
+                                id = id,
                                 threadId = c.getLong(threadIdx),
                                 address = addr,
                                 body = c.getString(bodyIdx) ?: "",
                                 date = c.getLong(dateIdx),
                                 type = c.getInt(typeIdx),
-                                read = c.getInt(readIdx) == 1
+                                read = c.getInt(readIdx) == 1,
+                                status = resolveEffectiveStatus(id, rawStatus)
                             )
                         )
                     }
@@ -371,6 +422,16 @@ object DeviceSmsHelper {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun deleteMessagesByAddress(context: Context, targetAddress: String): Int {
+        if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return 0
+        val msgs = loadMessagesForAddress(context, targetAddress)
+        var deleted = 0
+        for (m in msgs) {
+            if (deleteMessageById(context, m.id)) deleted++
+        }
+        return deleted
     }
 
     fun markThreadAsRead(context: Context, threadId: Long) {
@@ -455,21 +516,60 @@ object DeviceSmsHelper {
             } else {
                 SmsManager.getDefault()
             } ?: return false
-            val parts = smsManager.divideMessage(text)
-            if (parts.size > 1) {
-                smsManager.sendMultipartTextMessage(destination, null, parts, null, null)
-            } else {
-                smsManager.sendTextMessage(destination, null, text, null, null)
-            }
+
+            var insertedMsgId = -1L
             if (isDefaultSmsApp(context)) {
                 val values = ContentValues().apply {
                     put(Telephony.Sms.ADDRESS, destination)
                     put(Telephony.Sms.BODY, text)
                     put(Telephony.Sms.DATE, System.currentTimeMillis())
                     put(Telephony.Sms.READ, 1)
+                    put(Telephony.Sms.SEEN, 1)
                     put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                    put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
                 }
-                context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+                val uri = context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values)
+                insertedMsgId = uri?.lastPathSegment?.toLongOrNull() ?: -1L
+                if (insertedMsgId > 0L) {
+                    localDeliveryStatus[insertedMsgId] = Telephony.Sms.STATUS_PENDING
+                }
+            }
+
+            val reqBase = pendingReqCode.getAndAdd(4)
+            val sentIntent = Intent(context, SmsStatusReceiver::class.java).apply {
+                action = SmsStatusReceiver.ACTION_SMS_SENT
+                putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, insertedMsgId)
+                putExtra(SmsStatusReceiver.EXTRA_ADDRESS, destination)
+            }
+            val deliveredIntent = Intent(context, SmsStatusReceiver::class.java).apply {
+                action = SmsStatusReceiver.ACTION_SMS_DELIVERED
+                putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, insertedMsgId)
+                putExtra(SmsStatusReceiver.EXTRA_ADDRESS, destination)
+            }
+            val sentPI = PendingIntent.getBroadcast(
+                context,
+                reqBase,
+                sentIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val deliveredPI = PendingIntent.getBroadcast(
+                context,
+                reqBase + 1,
+                deliveredIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val parts = smsManager.divideMessage(text)
+            if (parts.size > 1) {
+                val sentList = ArrayList<PendingIntent?>(parts.size)
+                val deliveredList = ArrayList<PendingIntent?>(parts.size)
+                for (i in parts.indices) {
+                    sentList.add(if (i == parts.lastIndex) sentPI else null)
+                    deliveredList.add(if (i == parts.lastIndex) deliveredPI else null)
+                }
+                smsManager.sendMultipartTextMessage(destination, null, parts, sentList, deliveredList)
+            } else {
+                smsManager.sendTextMessage(destination, null, text, sentPI, deliveredPI)
             }
             true
         } catch (_: Exception) {
@@ -559,8 +659,8 @@ object DeviceSmsHelper {
                             if (ts < oldestRecentTs) oldestRecentTs = ts
                             val lower = body.lowercase()
                             if (lower.contains("لغو") || lower.contains("تخفیف") || lower.contains("فروش") ||
-                                lower.contains("جشنواره") || norm.startsWith("981000") || norm.startsWith("982000") ||
-                                norm.startsWith("983000") || norm.startsWith("985000")
+                                lower.contains("جشنواره") || norm.startsWith("1000") || norm.startsWith("2000") ||
+                                norm.startsWith("3000") || norm.startsWith("5000")
                             ) {
                                 recentAdLike++
                             }
@@ -606,7 +706,8 @@ object DeviceSmsHelper {
                 Telephony.Sms.BODY,
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
-                Telephony.Sms.READ
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
             )
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -622,6 +723,7 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
                 var scanned = 0
                 while (c.moveToNext() && scanned < 2500 && results.size < limit) {
@@ -636,15 +738,18 @@ object DeviceSmsHelper {
                         (compactQuery.length >= 3 && compactBody.contains(compactQuery)) ||
                         normAddr.contains(cleanQuery, ignoreCase = true)
                     ) {
+                        val id = c.getLong(idIdx)
+                        val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
                         results.add(
                             SmsItem(
-                                id = c.getLong(idIdx),
+                                id = id,
                                 threadId = c.getLong(threadIdx),
                                 address = addr,
                                 body = body,
                                 date = c.getLong(dateIdx),
                                 type = c.getInt(typeIdx),
-                                read = c.getInt(readIdx) == 1
+                                read = c.getInt(readIdx) == 1,
+                                status = resolveEffectiveStatus(id, rawStatus)
                             )
                         )
                     }
@@ -677,7 +782,8 @@ object DeviceSmsHelper {
                 Telephony.Sms.BODY,
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
-                Telephony.Sms.READ
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
             )
             val (selection, args) = if (endTimestamp == Long.MAX_VALUE) {
                 "${Telephony.Sms.DATE} >= ?" to arrayOf(startTimestamp.toString())
@@ -699,17 +805,21 @@ object DeviceSmsHelper {
                 val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
                 while (c.moveToNext() && results.size < limit) {
+                    val id = c.getLong(idIdx)
+                    val rawStatus = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
                     results.add(
                         SmsItem(
-                            id = c.getLong(idIdx),
+                            id = id,
                             threadId = c.getLong(threadIdx),
                             address = c.getString(addrIdx) ?: "",
                             body = c.getString(bodyIdx) ?: "",
                             date = c.getLong(dateIdx),
                             type = c.getInt(typeIdx),
-                            read = c.getInt(readIdx) == 1
+                            read = c.getInt(readIdx) == 1,
+                            status = resolveEffectiveStatus(id, rawStatus)
                         )
                     )
                 }

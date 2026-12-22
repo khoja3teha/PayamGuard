@@ -96,6 +96,9 @@ interface ScheduledSmsDao {
     @Query("SELECT * FROM scheduled_sms ORDER BY scheduledAt ASC")
     fun observeAll(): Flow<List<ScheduledSmsEntity>>
 
+    @Query("SELECT * FROM scheduled_sms ORDER BY scheduledAt ASC")
+    suspend fun getAll(): List<ScheduledSmsEntity>
+
     @Query("SELECT * FROM scheduled_sms WHERE status = 'PENDING' ORDER BY scheduledAt ASC")
     suspend fun getPending(): List<ScheduledSmsEntity>
 

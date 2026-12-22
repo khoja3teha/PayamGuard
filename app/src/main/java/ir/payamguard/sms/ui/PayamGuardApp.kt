@@ -107,7 +107,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import ir.payamguard.sms.data.BackupPreviewInfo
 import ir.payamguard.sms.data.BankCardStore
+import ir.payamguard.sms.data.OfflineBackupManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import ir.payamguard.sms.data.ContactPreferenceEntity
 import ir.payamguard.sms.data.FilterRuleEntity
 import ir.payamguard.sms.data.QuarantinedMessageEntity
@@ -130,7 +135,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK
+    HUB, APPEARANCE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -299,7 +304,7 @@ fun PayamGuardApp(
                             .background(if (isDarkCanvas) Color(0xFF0B0B0D) else Color.White)
                             .then(if (showAppTour) Modifier.blur(12.dp) else Modifier)
                     ) {
-                        if (subView != HomeSubView.LIST && subView != HomeSubView.QUARANTINE && subView != HomeSubView.ARCHIVE) {
+                        if (subView != HomeSubView.LIST && subView != HomeSubView.STARRED && subView != HomeSubView.QUARANTINE && subView != HomeSubView.ARCHIVE) {
                             LiquidAmbientMeshBackground(modifier = Modifier.fillMaxSize())
                         }
                         Scaffold(
@@ -386,6 +391,7 @@ fun PayamGuardApp(
                                             SettingsCategory.IDENTITY -> strings.sectionIdentity
                                             SettingsCategory.SOUNDS -> if (settings.language == "en") "Sound Effects" else "افکت‌های صوتی"
                                             SettingsCategory.APP_LOCK -> if (settings.language == "en") "App Lock & Passcode" else "قفل برنامه و رمز عبور"
+                                            SettingsCategory.BACKUP_RESTORE -> if (settings.language == "en") "Offline Backup & Restore" else "پشتیبان‌گیری و بازیابی آفلاین"
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
@@ -422,50 +428,122 @@ fun PayamGuardApp(
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
-                                    } else Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        LiquidGlassSurface(
+                                    } else {
+                                        val isEnHdr = settings.language == "en"
+                                        val isDarkHdr = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                                        val chipBg = if (isDarkHdr) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)
+                                        val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+                                        val headerSurfaceBg = if (isDarkHdr) Color(0xFF121216).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
+                                        val headerBottomCurve = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+                                        val itemCount = when (subView) {
+                                            HomeSubView.STARRED -> starredMessages.size
+                                            HomeSubView.QUARANTINE -> quarantined.size
+                                            HomeSubView.ARCHIVE -> archivedConversations.size
+                                            else -> 0
+                                        }
+
+                                        Surface(
                                             modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(26.dp),
-                                            tint = MaterialTheme.colorScheme.surfaceVariant,
-                                            tintAlpha = 0.50f,
-                                            highlightAlpha = 0.64f,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            shape = headerBottomCurve,
+                                            color = headerSurfaceBg,
+                                            shadowElevation = if (isDarkHdr) 8.dp else 4.dp,
+                                            border = BorderStroke(
+                                                0.6.dp,
+                                                if (isDarkHdr) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.06f)
+                                            )
                                         ) {
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .statusBarsPadding()
+                                                    .padding(horizontal = 16.dp)
+                                                    .padding(top = 12.dp, bottom = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                IconButton(onClick = {
-                                                    if (subView == HomeSubView.SETTINGS && settingsCat != SettingsCategory.HUB) {
-                                                        settingsCat = SettingsCategory.HUB
-                                                    } else {
-                                                        subView = HomeSubView.LIST
-                                                    }
-                                                }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(iconSize))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(CircleShape)
+                                                        .background(chipBg)
+                                                        .border(0.9.dp, chipBorder, CircleShape)
+                                                        .clickable {
+                                                            SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                                            subView = HomeSubView.LIST
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onBackground,
+                                                        modifier = Modifier.size(21.dp)
+                                                    )
                                                 }
-                                                Text(
-                                                    text = titleText,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = titleText,
+                                                        fontSize = 24.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onBackground,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (itemCount > 0) {
+                                                        Text(
+                                                            text = if (isEnHdr) "$itemCount items" else "$itemCount مورد",
+                                                            fontSize = 12.sp,
+                                                            color = if (isDarkHdr) Color(0xFF8E8E93) else Color(0xFF6B7280)
+                                                        )
+                                                    }
+                                                }
                                                 if (subView == HomeSubView.ARCHIVE && archivedConversations.isNotEmpty()) {
-                                                    TextButton(onClick = {
-                                                        selectedAddresses.clear()
-                                                        selectedAddresses.addAll(archivedConversations.map { it.address })
-                                                    }) { Text(strings.selectAllAction) }
-                                                    TextButton(onClick = {
-                                                        archivedConversations.forEach { viewModel.setArchived(it.address, false) }
-                                                        Toast.makeText(context, strings.unarchivedMsgToast, Toast.LENGTH_SHORT).show()
-                                                    }) { Text(strings.unarchiveAction) }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .background(chipBg)
+                                                            .border(0.9.dp, chipBorder, RoundedCornerShape(14.dp))
+                                                            .clickable {
+                                                                archivedConversations.forEach { viewModel.setArchived(it.address, false) }
+                                                                Toast.makeText(context, strings.unarchivedMsgToast, Toast.LENGTH_SHORT).show()
+                                                            }
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = strings.unarchiveAction,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onBackground
+                                                        )
+                                                    }
+                                                }
+                                                if (subView == HomeSubView.QUARANTINE) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(CircleShape)
+                                                            .background(chipBg)
+                                                            .border(0.9.dp, chipBorder, CircleShape)
+                                                            .clickable {
+                                                                SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                                                viewModel.scanInboxForSpam { moved ->
+                                                                    val toastMsg = if (isEnHdr) {
+                                                                        if (moved > 0) "$moved spam messages moved to quarantine" else "Inbox is clean!"
+                                                                    } else {
+                                                                        if (moved > 0) "$moved پیام اسپم شناسایی و قرنطینه شد" else "صندوق ورودی پاک است!"
+                                                                    }
+                                                                    Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.AutoFixHigh,
+                                                            contentDescription = if (isEnHdr) "Smart Scan" else "اسکن هوشمند",
+                                                            tint = Color(0xFF0A84FF),
+                                                            modifier = Modifier.size(21.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -670,10 +748,24 @@ fun PayamGuardApp(
                                     )
                                     HomeSubView.QUARANTINE -> QuarantineScreen(
                                         items = quarantined,
+                                        calendarType = settings.calendarType,
+                                        jalaliDayOffset = settings.jalaliDayOffset,
+                                        language = settings.language,
                                         strings = strings,
                                         onRestore = { viewModel.restoreFromQuarantine(it) },
                                         onDelete = { viewModel.deleteQuarantined(it) },
-                                        onClearAll = { viewModel.clearQuarantine() }
+                                        onClearAll = { viewModel.clearQuarantine() },
+                                        onScanInbox = {
+                                            viewModel.scanInboxForSpam { moved ->
+                                                val isEnScan = settings.language == "en"
+                                                val toastMsg = if (isEnScan) {
+                                                    if (moved > 0) "$moved spam messages moved to quarantine" else "Inbox is clean!"
+                                                } else {
+                                                    if (moved > 0) "$moved پیام اسپم شناسایی و قرنطینه شد" else "صندوق ورودی پاک است!"
+                                                }
+                                                Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     )
                                     HomeSubView.RULES -> SmartRulesCenterScreen(
                                         settings = settings,
@@ -942,6 +1034,13 @@ fun PayamGuardApp(
                                 label = strings.aboutTitle
                             ) {
                                 subView = HomeSubView.ABOUT
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.Backup,
+                                label = if (settings.language == "en") "Backup & Restore" else "پشتیبان‌گیری آفلاین"
+                            ) {
+                                settingsCat = SettingsCategory.BACKUP_RESTORE
+                                subView = HomeSubView.SETTINGS
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.Settings,
@@ -1682,6 +1781,7 @@ fun ConversationScreen(
     var showChatSearchBar by remember { mutableStateOf(false) }
 
     var selectedMessageForMenu by remember { mutableStateOf<SmsItem?>(null) }
+    var revealedStatusMsgId by remember(address) { mutableStateOf<Long?>(null) }
     var clickedPhoneNumber by remember { mutableStateOf<String?>(null) }
     var detailMessage by remember { mutableStateOf<SmsItem?>(null) }
     var forwardMessageText by remember { mutableStateOf<String?>(null) }
@@ -2194,6 +2294,10 @@ fun ConversationScreen(
                             } else {
                                 if (isDarkTheme) Color(0xFFF3ECE6) else Color(0xFF111111)
                             }
+                            Column(
+                                horizontalAlignment = if (isSent) AbsoluteAlignment.Right else AbsoluteAlignment.Left,
+                                modifier = Modifier.widthIn(max = 310.dp)
+                            ) {
                             Box(modifier = Modifier.widthIn(max = 310.dp)) {
                             Surface(
                                 color = finalBubbleBg,
@@ -2206,6 +2310,8 @@ fun ConversationScreen(
                                             if (multiSelectedMsgIds.isNotEmpty()) {
                                                 if (isMsgSelected) multiSelectedMsgIds.remove(msg.id)
                                                 else multiSelectedMsgIds.add(msg.id)
+                                            } else if (isSent) {
+                                                revealedStatusMsgId = if (revealedStatusMsgId == msg.id) null else msg.id
                                             }
                                         },
                                         onDoubleClick = { toggleHeartReaction(msgKey) },
@@ -2371,6 +2477,20 @@ fun ConversationScreen(
                                         }
                                     }
                                 }
+                            }
+                            if (isSent) {
+                                val shortTime = remember(msg.date) {
+                                    SimpleDateFormat("HH:mm", Locale.US).format(Date(msg.date))
+                                }
+                                OutgoingSeenStatusReveal(
+                                    visible = revealedStatusMsgId == msg.id,
+                                    status = msg.status,
+                                    type = msg.type,
+                                    timeText = shortTime,
+                                    isDarkTheme = isDarkTheme,
+                                    isEnglish = settings.language == "en"
+                                )
+                            }
                             }
                         }
                     }
@@ -3180,15 +3300,29 @@ private fun CategorizedSettingsScreen(
                         }
                     }
 
-                    // SECTION 4: SUPPORT & SYSTEM
+                    // SECTION 4: BACKUP, SUPPORT & SYSTEM
+                    val showBackup = matches("backup", "restore", "export", "import", "offline", "پشتیبان", "بکاپ", "بازیابی", "آفلاین")
                     val showIdentity = matches("identity", "title", "default", "sms", "نام برنامه", "پیش‌فرض", strings.sectionIdentity)
                     val showAbout = matches("about", "version", "info", "درباره", "نسخه", strings.aboutTitle)
 
-                    if (showIdentity || showAbout) {
-                        BeuiSettingsSectionHeader(if (isEn) "Support" else "پشتیبانی و سیستم")
+                    if (showBackup || showIdentity || showAbout) {
+                        BeuiSettingsSectionHeader(if (isEn) "Backup & System" else "پشتیبان‌گیری و سیستم")
                         BeuiSettingsGroup {
                             var first = true
+                            if (showBackup) {
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Backup,
+                                    title = if (isEn) "Offline Backup & Restore" else "پشتیبان‌گیری و بازیابی آفلاین",
+                                    valueText = ".ambak",
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.BACKUP_RESTORE)
+                                    }
+                                )
+                            }
                             if (showIdentity) {
+                                if (!first) BeuiRowDivider()
                                 first = false
                                 BeuiNavRow(
                                     icon = Icons.Default.Tune,
@@ -3236,7 +3370,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.0" else "نسخه ۱.۹.۰",
+                        text = if (isEn) "Version 1.9.2" else "نسخه ۱.۹.۲",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3659,6 +3793,39 @@ private fun CategorizedSettingsScreen(
                                 subtitle = if (isEn) "Vibrate device on new messages" else "لرزش گوشی هنگام دریافت پیامک جدید",
                                 checked = settings.notificationVibrate
                             ) { v -> viewModel.updateSettings { it.copy(notificationVibrate = v) } }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Lock Screen Notifications" else "نوتیفیکیشن روی صفحه قفل")
+                        BeuiSettingsGroup {
+                            BeuiChipRow(
+                                title = if (isEn) "Lock Screen Display Mode" else "حالت نمایش روی صفحه قفل",
+                                options = listOf(
+                                    "FULL" to (if (isEn) "Full Message" else "نمایش کامل"),
+                                    "SENDER_ONLY" to (if (isEn) "Sender Only" else "فقط نام مخاطب"),
+                                    "MINIMAL" to (if (isEn) "New Msg Only" else "فقط پیام جدید"),
+                                    "HIDDEN" to (if (isEn) "Disabled" else "غیرفعال")
+                                ),
+                                selected = settings.lockScreenNotifMode
+                            ) { mode ->
+                                viewModel.updateSettings { it.copy(lockScreenNotifMode = mode) }
+                            }
+                            BeuiRowDivider(indented = false)
+                            Text(
+                                text = when (settings.lockScreenNotifMode) {
+                                    "SENDER_ONLY" -> if (isEn) "Shows contact name on lock screen; message body stays hidden until unlocked. Supports native swipe & expand."
+                                    else "روی صفحه قفل فقط نام فرستنده نمایش داده می‌شود و متن پیام مخفی می‌ماند (قابل گسترش و سوایپ)."
+                                    "MINIMAL" -> if (isEn) "Only notifies that a new message arrived without showing sender or content on lock screen."
+                                    else "روی صفحه قفل فقط اطلاع می‌دهد یک پیام جدید رسیده است (بدون نام مخاطب و متن)."
+                                    "HIDDEN" -> if (isEn) "Completely hides notifications while the screen is locked."
+                                    else "نمایش نوتیفیکیشن روی صفحه قفل به‌طور کامل غیرفعال می‌شود."
+                                    else -> if (isEn) "Shows sender, message & quick actions on lock screen with native expand & swipe to dismiss."
+                                    else "نمایش کامل پیام همراه با قابلیت گسترش، پاسخ سریع و حذف با سوایپ به چپ و راست روی صفحه قفل."
+                                },
+                                color = BeuiSettingsTokens.secondaryInk(),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
                         }
 
                         BeuiSettingsSectionHeader(if (isEn) "Popup & Floating Icon" else "پاپ‌آپ و آیکون شناور")
@@ -4177,6 +4344,318 @@ private fun CategorizedSettingsScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                 }
+
+                SettingsCategory.BACKUP_RESTORE -> {
+                    val backupState by viewModel.backupState.collectAsState()
+                    var includeMessages by remember { mutableStateOf(true) }
+                    var includeSettings by remember { mutableStateOf(true) }
+                    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+                    var pendingPreview by remember { mutableStateOf<BackupPreviewInfo?>(null) }
+
+                    val createBackupLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+                    ) { uri ->
+                        if (uri != null) {
+                            viewModel.exportOfflineBackup(
+                                uri = uri,
+                                includeMessages = includeMessages,
+                                includeSettings = includeSettings
+                            )
+                        }
+                    }
+
+                    val openBackupLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            pendingRestoreUri = uri
+                            viewModel.inspectOfflineBackup(uri) { preview ->
+                                pendingPreview = preview
+                            }
+                        }
+                    }
+
+                    BeuiSettingsGroup {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0A84FF).copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Backup,
+                                        contentDescription = null,
+                                        tint = Color(0xFF0A84FF),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isEn) "100% Offline Local Backup" else "پشتیبان‌گیری ۱۰۰٪ آفلاین و محلی",
+                                        color = BeuiSettingsTokens.primaryInk(),
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (isEn) "No cloud or account needed · Portable .ambak file"
+                                        else "بدون نیاز به اینترنت یا حساب کاربری · فایل فشرده .ambak",
+                                        color = BeuiSettingsTokens.secondaryInk(),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (isEn) {
+                                    "Save all your SMS messages, settings, anti-spam rules, quarantined & starred messages, and bank cards to a single offline file to restore on a new version or another phone."
+                                } else {
+                                    "تمام پیامک‌ها، تنظیمات، قوانین ضداسپم، پیام‌های ستاره‌دار و قرنطینه و کارت‌های بانکی را در یک فایل آفلاین ذخیره کنید تا روی نسخه جدید یا گوشی دیگر بدون افت داده بازیابی کنید."
+                                },
+                                color = BeuiSettingsTokens.secondaryInk(),
+                                fontSize = 13.sp,
+                                lineHeight = 19.5.sp
+                            )
+                        }
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "What to Include" else "محتوای نسخه پشتیبان")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.Sms,
+                            title = if (isEn) "SMS Messages" else "کل پیامک‌ها (صندوق ورودی و ارسالی)",
+                            subtitle = if (isEn) "Export/Restore all messages with automatic duplicate prevention"
+                            else "پشتیبان‌گیری و بازیابی هوشمند بدون تکراری شدن پیام‌ها",
+                            checked = includeMessages
+                        ) { includeMessages = it }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.Tune,
+                            title = if (isEn) "Settings, Rules, Starred & Cards" else "تنظیمات، قوانین، ستاره‌دارها، قرنطینه و کارت‌ها",
+                            subtitle = if (isEn) "Theme, preferences, anti-spam memory, starred & bank vault"
+                            else "تم، رنگ‌ها، قوانین و حافظه ضداسپم، پیام‌های ستاره‌دار و کارت‌های بانکی",
+                            checked = includeSettings
+                        ) { includeSettings = it }
+                    }
+
+                    if (!isDefaultSms) {
+                        Spacer(Modifier.height(12.dp))
+                        BeuiSettingsGroup {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onRequestDefaultSms() }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = if (isEn) "To restore SMS messages onto this device, set Amessages as your Default SMS app first."
+                                    else "برای بازیابی پیامک‌ها روی گوشی جدید، ابتدا Amessages را پیام‌رسان پیش‌فرض کنید.",
+                                    color = BeuiSettingsTokens.primaryInk(),
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            viewModel.clearBackupStatus()
+                            createBackupLauncher.launch(OfflineBackupManager.suggestedBackupFileName())
+                        },
+                        enabled = !backupState.isBusy && (includeMessages || includeSettings),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0A84FF),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        if (backupState.isBusy) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        } else {
+                            Icon(Icons.Default.SaveAlt, null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (isEn) "Create Offline Backup (.ambak)" else "تهیه فایل پشتیبان آفلاین (.ambak)",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.clearBackupStatus()
+                            openBackupLauncher.launch(arrayOf("*/*"))
+                        },
+                        enabled = !backupState.isBusy && (includeMessages || includeSettings),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, Color(0xFF0A84FF).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Icon(Icons.Default.Restore, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isEn) "Restore from Backup File" else "بازیابی از فایل پشتیبان",
+                            color = Color(0xFF0A84FF),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                    }
+
+                    if (!backupState.lastMessage.isNullOrBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        val statusColor = if (backupState.isError) Color(0xFFEF4444) else Color(0xFF10B981)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = statusColor.copy(alpha = 0.13f),
+                            border = BorderStroke(0.9.dp, statusColor.copy(alpha = 0.40f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (backupState.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = statusColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = backupState.lastMessage!!,
+                                    color = BeuiSettingsTokens.primaryInk(),
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    val preview = pendingPreview
+                    val targetUri = pendingRestoreUri
+                    if (preview != null && targetUri != null) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                pendingPreview = null
+                                pendingRestoreUri = null
+                            },
+                            containerColor = BeuiSettingsTokens.cardBg(),
+                            title = {
+                                Text(
+                                    text = if (preview.valid) {
+                                        if (isEn) "Restore Offline Backup?" else "بازیابی فایل پشتیبان"
+                                    } else {
+                                        if (isEn) "Invalid Backup File" else "فایل نامعتبر"
+                                    },
+                                    color = BeuiSettingsTokens.primaryInk(),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            text = {
+                                if (!preview.valid) {
+                                    Text(
+                                        text = preview.errorMessage ?: if (isEn) "Not a valid Amessages backup file." else "این فایل نسخه پشتیبان معتبر Amessages نیست.",
+                                        color = Color(0xFFEF4444)
+                                    )
+                                } else {
+                                    val dateStr = if (preview.createdAt > 0L) {
+                                        CalibratedDateFormatter.formatFullDateTime(
+                                            preview.createdAt, settings.calendarType, settings.jalaliDayOffset, settings.language
+                                        )
+                                    } else "-"
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = if (isEn) "Backup Date: $dateStr" else "تاریخ بکاپ: $dateStr",
+                                            color = BeuiSettingsTokens.secondaryInk(),
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = if (isEn) {
+                                                "• Messages: ${preview.smsCount}
+• Rules: ${preview.rulesCount}
+• Starred: ${preview.starredCount}
+• Quarantined: ${preview.quarantinedCount}
+• Bank Cards: ${preview.cardsCount}"
+                                            } else {
+                                                "• پیامک‌ها: ${preview.smsCount}
+• قوانین ضداسپم: ${preview.rulesCount}
+• ستاره‌دارها: ${preview.starredCount}
+• قرنطینه: ${preview.quarantinedCount}
+• کارت‌های بانکی: ${preview.cardsCount}"
+                                            },
+                                            color = BeuiSettingsTokens.primaryInk(),
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 21.sp
+                                        )
+                                        Text(
+                                            text = if (isEn) "Duplicate messages are skipped automatically." else "پیام‌های تکراری به‌صورت خودکار نادیده گرفته می‌شوند.",
+                                            color = Color(0xFF10B981),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                if (preview.valid) {
+                                    Button(
+                                        onClick = {
+                                            val uriCopy = targetUri
+                                            pendingPreview = null
+                                            pendingRestoreUri = null
+                                            viewModel.restoreOfflineBackup(
+                                                uri = uriCopy,
+                                                restoreMessages = includeMessages,
+                                                restoreSettings = includeSettings
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF), contentColor = Color.White)
+                                    ) {
+                                        Text(if (isEn) "Restore Now" else "شروع بازیابی")
+                                    }
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    pendingPreview = null
+                                    pendingRestoreUri = null
+                                }) {
+                                    Text(strings.cancel, color = BeuiSettingsTokens.secondaryInk())
+                                }
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
@@ -4431,71 +4910,304 @@ private fun MenuActionItem(icon: ImageVector, label: String, onClick: () -> Unit
 @Composable
 private fun QuarantineScreen(
     items: List<QuarantinedMessageEntity>,
+    calendarType: String,
+    jalaliDayOffset: Int,
+    language: String,
     strings: AppStrings,
     onRestore: (QuarantinedMessageEntity) -> Unit,
     onDelete: (QuarantinedMessageEntity) -> Unit,
-    onClearAll: () -> Unit
+    onClearAll: () -> Unit,
+    onScanInbox: () -> Unit
 ) {
+    val isEn = language == "en"
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val mutedText = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
+    val pillBg = if (isDark) Color(0xFF141416) else Color(0xFFF3F4F6)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+
     if (items.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.VerifiedUser, null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(8.dp))
-                Text(strings.quarantineEmpty)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp, vertical = 48.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Text(
+                    text = strings.quarantineEmpty,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = if (isEn) {
+                        "Blocked senders and spam messages detected by the smart shield appear here."
+                    } else {
+                        "فرستنده‌های مسدودشده و پیامک‌های مزاحم شناسایی‌شده توسط سپر هوشمند اینجا قرار می‌گیرند."
+                    },
+                    fontSize = 13.5.sp,
+                    color = mutedText,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onScanInbox,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF0A84FF).copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Default.AutoFixHigh, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isEn) "Smart Scan Inbox" else "اسکن هوشمند صندوق ورودی",
+                        color = Color(0xFF0A84FF),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("${items.size}${strings.blockedCountSuffix}", fontWeight = FontWeight.Bold)
-            TextButton(onClick = onClearAll) { Text(strings.clearAll) }
+
+    val startOfTodayMs = remember {
+        java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val todayItems = remember(items) { items.filter { it.timestamp >= startOfTodayMs } }
+    val earlierItems = remember(items) { items.filter { it.timestamp < startOfTodayMs } }
+    val sections = listOf(
+        Triple("q_today", if (isEn) "Today" else "امروز", todayItems),
+        Triple("q_earlier", if (isEn) "Earlier" else "قدیمی‌تر", earlierItems)
+    ).filter { it.third.isNotEmpty() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp)
+    ) {
+        item(key = "q_toolbar") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${items.size}${strings.blockedCountSuffix}",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = mutedText
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0A84FF).copy(alpha = 0.14f))
+                            .border(0.8.dp, Color(0xFF0A84FF).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onScanInbox)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.AutoFixHigh, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(14.dp))
+                        Text(
+                            text = if (isEn) "Scan" else "اسکن صندوق",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0A84FF)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFEF4444).copy(alpha = 0.13f))
+                            .border(0.8.dp, Color(0xFFEF4444).copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onClearAll)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.clearAll,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFEF4444)
+                        )
+                    }
+                }
+            }
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items, key = { it.id }) { item ->
-                LiquidGlassSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    tint = MaterialTheme.colorScheme.error,
-                    tintAlpha = 0.14f,
-                    highlightAlpha = 0.52f,
-                    contentPadding = PaddingValues(14.dp)
+
+        sections.forEach { (secKey, secTitle, secItems) ->
+            item(key = secKey) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.address, fontWeight = FontWeight.Bold)
-                            LiquidGlassBadge(
-                                text = "${strings.spamScorePrefix}${item.score}%",
-                                dotColor = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(item.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(6.dp))
-                        Text(item.body, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LiquidGlassButton(
-                                onClick = { onRestore(item) },
-                                tinted = true,
-                                tint = Color(0xFF34D399),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    Text(
+                        text = secTitle,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${secItems.size}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = mutedText
+                    )
+                }
+            }
+
+            items(secItems, key = { it.id }) { item ->
+                val dateText = remember(item.timestamp, calendarType, jalaliDayOffset, language) {
+                    CalibratedDateFormatter.formatListTimestamp(item.timestamp, calendarType, jalaliDayOffset, language)
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 18.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFEF4444))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        ContactAvatarCircle(
+                            displayName = item.address,
+                            avatarBitmap = null,
+                            size = 50.dp
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(strings.trustWhitelist, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    text = item.address,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = dateText,
+                                    fontSize = 12.sp,
+                                    color = mutedText,
+                                    maxLines = 1
+                                )
                             }
-                            LiquidGlassButton(
-                                onClick = { onDelete(item) },
-                                tinted = false,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "${item.reason} · ${item.score}%",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFB7185),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = item.body,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(strings.delete, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF10B981).copy(alpha = 0.14f))
+                                        .border(0.8.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                        .clickable { onRestore(item) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = Color(0xFF10B981),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = strings.trustWhitelist,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF10B981)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(pillBg)
+                                        .border(0.8.dp, pillBorder, RoundedCornerShape(10.dp))
+                                        .clickable { onDelete(item) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = Color(0xFFEF4444),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = strings.delete,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFEF4444)
+                                    )
+                                }
                             }
                         }
                     }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = dividerColor,
+                        modifier = Modifier.padding(start = 68.dp, end = 14.dp)
+                    )
                 }
             }
         }
@@ -4981,6 +5693,7 @@ private fun DedicatedSearchScreen(
         }
         delay(120)
         bodyMatchMap = withContext(Dispatchers.IO) {
+            if (!DeviceSmsHelper.hasReadSmsPermission(context)) return@withContext emptyMap()
             val found = LinkedHashMap<String, Triple<String, Long, Boolean>>()
             try {
                 val projection = arrayOf(

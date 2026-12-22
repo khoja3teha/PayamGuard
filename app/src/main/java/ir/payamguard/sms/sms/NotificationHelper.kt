@@ -1,6 +1,7 @@
 package ir.payamguard.sms.sms
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object NotificationHelper {
-    const val CHANNEL_ID = "payamguard_sms_channel_v4"
+    const val CHANNEL_ID = "payamguard_sms_channel_v5"
     const val KEY_TEXT_REPLY = "key_payamguard_text_reply"
 
     private data class NotifMessageRecord(
@@ -49,14 +50,14 @@ object NotificationHelper {
     private val activeHistory = ConcurrentHashMap<Int, MutableList<NotifMessageRecord>>()
 
     private val avatarPalette = intArrayOf(
-        AndroidColor.parseColor("#F97316"), // Warm Orange (like reference screenshots)
-        AndroidColor.parseColor("#3B82F6"), // Blue
-        AndroidColor.parseColor("#10B981"), // Emerald
-        AndroidColor.parseColor("#8B5CF6"), // Violet
-        AndroidColor.parseColor("#EC4899"), // Pink
-        AndroidColor.parseColor("#14B8A6"), // Teal
-        AndroidColor.parseColor("#F59E0B"), // Amber
-        AndroidColor.parseColor("#EF4444")  // Coral Red
+        AndroidColor.parseColor("#F97316"),
+        AndroidColor.parseColor("#3B82F6"),
+        AndroidColor.parseColor("#10B981"),
+        AndroidColor.parseColor("#8B5CF6"),
+        AndroidColor.parseColor("#EC4899"),
+        AndroidColor.parseColor("#14B8A6"),
+        AndroidColor.parseColor("#F59E0B"),
+        AndroidColor.parseColor("#EF4444")
     )
 
     fun notifIdForSender(sender: String): Int {
@@ -73,6 +74,8 @@ object NotificationHelper {
             ).apply {
                 description = "اعلان پیامک‌های جدید، پاسخ سریع در نوار اعلان، کپی رمز پویا و حباب‌های گفتگو"
                 enableVibration(true)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     setAllowBubbles(true)
                 }
@@ -128,6 +131,14 @@ object NotificationHelper {
         }
     }
 
+    fun cancelAllNotifications(context: Context) {
+        activeHistory.clear()
+        try {
+            NotificationManagerCompat.from(context).cancelAll()
+        } catch (_: Exception) {
+        }
+    }
+
     fun clearHistory(notifId: Int) {
         activeHistory.remove(notifId)
     }
@@ -147,10 +158,6 @@ object NotificationHelper {
         }
     }
 
-    /**
-     * Produces a crisp contact photo or deterministic colorful initial avatar bitmap
-     * for Android Conversation Notifications & Bubbles (matching Google Messages style).
-     */
     private fun cropToCircle(source: Bitmap, size: Int): Bitmap {
         val scaled = Bitmap.createScaledBitmap(source, size, size, true)
         val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -245,10 +252,6 @@ object NotificationHelper {
         )
     }
 
-    /**
-     * Called after the user sends a Direct Reply right from the notification shade.
-     * Appends the user's reply to the MessagingStyle notification so Android confirms delivery smoothly.
-     */
     fun appendDirectReplyAndNotify(
         context: Context,
         sender: String,
@@ -293,6 +296,7 @@ object NotificationHelper {
         silentUpdate: Boolean
     ) {
         val isEn = settings.language == "en"
+        val appTitle = settings.customAppTitle.ifBlank { "Amessages" }
         val shortcutId = "sms_contact_$notifId"
         val avatarBitmap = createSenderAvatarBitmap(context, sender, displayName)
         val avatarIcon = IconCompat.createWithBitmap(avatarBitmap)
@@ -319,8 +323,6 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Always publish long-lived conversation shortcut on Android 10+ so Android renders
-        // the native Conversation Notification layout (contact avatar + app badge + expand + bubble icon)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
@@ -341,7 +343,6 @@ object NotificationHelper {
             }
         }
 
-        // Avoid opening two separate floating icons/windows when custom FloatingSmsOverlayService is enabled
         val overlayPopupHandlesFloating = settings.popupOnIncomingSms && canDrawOverlays(context)
         val shouldBubble = if (overlayPopupHandlesFloating) {
             false
@@ -363,6 +364,12 @@ object NotificationHelper {
         }
         val latestVisible = historySnapshot.lastOrNull()?.text ?: latestRawBody
 
+        val effectiveLockMode = if (settings.notificationPrivacyHideBody && settings.lockScreenNotifMode == "FULL") {
+            "MINIMAL"
+        } else {
+            settings.lockScreenNotifMode
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_amessages)
             .setLargeIcon(avatarBitmap)
@@ -372,18 +379,51 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setShortcutId(shortcutId)
-            .setVisibility(
-                if (settings.notificationPrivacyHideBody) NotificationCompat.VISIBILITY_PRIVATE
-                else NotificationCompat.VISIBILITY_PUBLIC
-            )
+            .setOngoing(false)
             .setAutoCancel(true)
+            .setShowWhen(true)
             .setOnlyAlertOnce(silentUpdate)
             .setContentIntent(openPending)
+
+        when (effectiveLockMode) {
+            "HIDDEN" -> {
+                builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            }
+            "SENDER_ONLY" -> {
+                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_amessages)
+                    .setLargeIcon(avatarBitmap)
+                    .setContentTitle(displayName)
+                    .setContentText(if (isEn) "New message" else "پیام جدید دریافت شد")
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                    .build()
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(publicNotif)
+            }
+            "MINIMAL" -> {
+                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_amessages)
+                    .setContentTitle(appTitle)
+                    .setContentText(if (isEn) "You have a new message" else "یک پیام جدید دریافت شد")
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                    .build()
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(publicNotif)
+            }
+            else -> {
+                builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            }
+        }
 
         if (silentUpdate || !settings.notificationSound) builder.setSilent(true)
         if (!silentUpdate && !settings.notificationVibrate) builder.setVibrate(longArrayOf(0L))
 
-        // 1. Mark as read action (first action, matching reference screenshots)
         if (!silentUpdate) {
             val markReadIntent = Intent(context, NotificationActionReceiver::class.java).apply {
                 action = NotificationActionReceiver.ACTION_MARK_READ
@@ -407,7 +447,6 @@ object NotificationHelper {
             builder.addAction(markReadAction)
         }
 
-        // 2. Inline Direct Reply action inside Notification Bar
         if (settings.notificationDirectReplyEnabled) {
             val replyLabel = if (isEn) "Reply" else "پاسخ"
             val replyHint = if (isEn) "Reply" else "پاسخ..."
@@ -444,8 +483,7 @@ object NotificationHelper {
             builder.addAction(replyAction)
         }
 
-        // 3. Copy OTP quick action
-        if (!silentUpdate && settings.notificationShowOtpAction) {
+        if (!silentUpdate && settings.notificationShowOtpAction && effectiveLockMode == "FULL") {
             val otp = OtpExtractor.extractOtp(latestRawBody)
             if (otp != null) {
                 val copyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
@@ -464,7 +502,6 @@ object NotificationHelper {
             }
         }
 
-        // 4. Native Android Chat Bubbles metadata (Android 11+ — shows the bottom-right Bubble button)
         if (shouldBubble && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bubbleIntent = Intent(context, BubbleActivity::class.java).apply {
                 putExtra("extra_address", sender)

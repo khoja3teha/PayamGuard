@@ -110,6 +110,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Outgoing SMS Sent & Delivery Status Receiver -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ir.amessages.sms.ACTION_SMS_SENT" />
+                <action android:name="ir.amessages.sms.ACTION_SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Non-intrusive WindowManager Floating SMS Quick-Reply Popup & Chat-Head Icon -->
         <service
             android:name=".sms.FloatingSmsOverlayService"

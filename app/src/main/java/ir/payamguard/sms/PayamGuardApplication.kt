@@ -74,7 +74,11 @@ class PayamGuardApplication : Application() {
                     AppStateTracker.onMainActivityStarted()
                 }
             }
-            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {
+                if (activity is MainActivity) {
+                    NotificationHelper.cancelAllNotifications(activity)
+                }
+            }
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {
                 if (activity is MainActivity || activity is BubbleActivity) {

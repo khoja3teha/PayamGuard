@@ -120,7 +120,7 @@ class IncomingSmsPopupActivity : ComponentActivity() {
                         entries = entries,
                         currentIndex = currentIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
                         onSelectIndex = { currentIndex = it },
-                        privacyHideBody = settings.notificationPrivacyHideBody,
+                        privacyHideBody = settings.notificationPrivacyHideBody || settings.lockScreenNotifMode in setOf("SENDER_ONLY", "MINIMAL"),
                         calendarType = settings.calendarType,
                         jalaliOffset = settings.jalaliDayOffset,
                         lang = settings.language,
