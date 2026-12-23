@@ -1,6 +1,7 @@
 package ir.payamguard.sms.sms
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -38,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object NotificationHelper {
-    const val CHANNEL_ID = "payamguard_sms_channel_v5"
+    const val CHANNEL_ID = "payamguard_sms_channel_v6"
     const val KEY_TEXT_REPLY = "key_payamguard_text_reply"
 
     private data class NotifMessageRecord(
@@ -81,6 +82,7 @@ object NotificationHelper {
                 }
             }
             val nm = context.getSystemService(NotificationManager::class.java)
+            try { nm?.deleteNotificationChannel("payamguard_sms_channel_v5") } catch (_: Exception) {}
             nm?.createNotificationChannel(channel)
         }
     }
@@ -343,8 +345,11 @@ object NotificationHelper {
             }
         }
 
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isDeviceLocked = keyguard?.isKeyguardLocked == true
+
         val overlayPopupHandlesFloating = settings.popupOnIncomingSms && canDrawOverlays(context)
-        val shouldBubble = if (overlayPopupHandlesFloating) {
+        val shouldBubble = if (overlayPopupHandlesFloating || isDeviceLocked) {
             false
         } else {
             when (settings.bubblesMode) {
@@ -354,15 +359,34 @@ object NotificationHelper {
             }
         }
 
-        val style = NotificationCompat.MessagingStyle(mePerson)
-            .setConversationTitle(null)
-            .setGroupConversation(false)
-
         val historySnapshot = activeHistory[notifId]?.let { synchronized(it) { it.toList() } }.orEmpty()
-        for (rec in historySnapshot) {
-            style.addMessage(rec.text, rec.timestamp, if (rec.isFromMe) mePerson else senderPerson)
-        }
         val latestVisible = historySnapshot.lastOrNull()?.text ?: latestRawBody
+        val combinedBigText = if (historySnapshot.size > 1) {
+            historySnapshot.joinToString("\n") { rec ->
+                if (rec.isFromMe) "${if (isEn) "You" else "شما"}: ${rec.text}" else rec.text
+            }
+        } else {
+            latestVisible
+        }
+
+        // Use BigTextStyle for single incoming messages (and when locked) so the lock-screen
+        // expand chevron (v) ALWAYS expands smoothly to show the full text without unlocking
+        // (fixes Xiaomi HyperOS / MIUI & Android 12-15 MessagingStyle+Bubble lock-screen expand bug).
+        val useBigTextStyle = historySnapshot.size <= 1 || isDeviceLocked
+        val activeStyle: NotificationCompat.Style = if (useBigTextStyle) {
+            NotificationCompat.BigTextStyle()
+                .setBigContentTitle(displayName)
+                .bigText(combinedBigText)
+        } else {
+            NotificationCompat.MessagingStyle(mePerson)
+                .setConversationTitle(null)
+                .setGroupConversation(false)
+                .also { ms ->
+                    for (rec in historySnapshot) {
+                        ms.addMessage(rec.text, rec.timestamp, if (rec.isFromMe) mePerson else senderPerson)
+                    }
+                }
+        }
 
         val effectiveLockMode = if (settings.notificationPrivacyHideBody && settings.lockScreenNotifMode == "FULL") {
             "MINIMAL"
@@ -375,54 +399,25 @@ object NotificationHelper {
             .setLargeIcon(avatarBitmap)
             .setContentTitle(displayName)
             .setContentText(latestVisible)
-            .setStyle(style)
+            .setStyle(activeStyle)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setShortcutId(shortcutId)
             .setOngoing(false)
             .setAutoCancel(true)
             .setShowWhen(true)
             .setOnlyAlertOnce(silentUpdate)
             .setContentIntent(openPending)
 
-        when (effectiveLockMode) {
-            "HIDDEN" -> {
-                builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            }
-            "SENDER_ONLY" -> {
-                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_amessages)
-                    .setLargeIcon(avatarBitmap)
-                    .setContentTitle(displayName)
-                    .setContentText(if (isEn) "New message" else "پیام جدید دریافت شد")
-                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setOngoing(false)
-                    .setAutoCancel(true)
-                    .setShowWhen(true)
-                    .build()
-                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                builder.setPublicVersion(publicNotif)
-            }
-            "MINIMAL" -> {
-                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_amessages)
-                    .setContentTitle(appTitle)
-                    .setContentText(if (isEn) "You have a new message" else "یک پیام جدید دریافت شد")
-                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setOngoing(false)
-                    .setAutoCancel(true)
-                    .setShowWhen(true)
-                    .build()
-                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                builder.setPublicVersion(publicNotif)
-            }
-            else -> {
-                builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            }
+        // Only attach conversation shortcut when unlocked / using MessagingStyle so OEM lock screens
+        // don't suppress the native BigTextStyle expand chevron.
+        if (!isDeviceLocked && !useBigTextStyle) {
+            builder.setShortcutId(shortcutId)
         }
 
         if (silentUpdate || !settings.notificationSound) builder.setSilent(true)
         if (!silentUpdate && !settings.notificationVibrate) builder.setVibrate(longArrayOf(0L))
+
+        val builtActions = mutableListOf<NotificationCompat.Action>()
 
         if (!silentUpdate) {
             val markReadIntent = Intent(context, NotificationActionReceiver::class.java).apply {
@@ -443,8 +438,10 @@ object NotificationHelper {
             )
                 .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
                 .setShowsUserInterface(false)
+                .setAuthenticationRequired(false)
                 .build()
             builder.addAction(markReadAction)
+            builtActions.add(markReadAction)
         }
 
         if (settings.notificationDirectReplyEnabled) {
@@ -478,9 +475,12 @@ object NotificationHelper {
             )
                 .addRemoteInput(remoteInput)
                 .setAllowGeneratedReplies(true)
+                .setShowsUserInterface(false)
+                .setAuthenticationRequired(false)
                 .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
                 .build()
             builder.addAction(replyAction)
+            builtActions.add(replyAction)
         }
 
         if (!silentUpdate && settings.notificationShowOtpAction && effectiveLockMode == "FULL") {
@@ -498,7 +498,70 @@ object NotificationHelper {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val copyLabel = if (isEn) "Copy OTP $otp" else "کپی رمز $otp"
-                builder.addAction(0, copyLabel, copyPending)
+                val copyAction = NotificationCompat.Action.Builder(0, copyLabel, copyPending)
+                    .setShowsUserInterface(false)
+                    .setAuthenticationRequired(false)
+                    .build()
+                builder.addAction(copyAction)
+                builtActions.add(copyAction)
+            }
+        }
+
+        when (effectiveLockMode) {
+            "HIDDEN" -> {
+                builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            }
+            "SENDER_ONLY" -> {
+                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_amessages)
+                    .setLargeIcon(avatarBitmap)
+                    .setContentTitle(displayName)
+                    .setContentText(if (isEn) "New message" else "پیام جدید دریافت شد")
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                    .build()
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(publicNotif)
+            }
+            "MINIMAL" -> {
+                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_amessages)
+                    .setContentTitle(appTitle)
+                    .setContentText(if (isEn) "You have a new message" else "یک پیام جدید دریافت شد")
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                    .build()
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                builder.setPublicVersion(publicNotif)
+            }
+            else -> {
+                // FULL lock-screen mode: mark VISIBILITY_PUBLIC AND provide an expandable BigTextStyle
+                // publicVersion with non-auth actions so even OEMs that render publicVersion on lock screen
+                // expand smoothly when tapping the downward chevron (v).
+                val expandablePublicBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_amessages)
+                    .setLargeIcon(avatarBitmap)
+                    .setContentTitle(displayName)
+                    .setContentText(latestVisible)
+                    .setStyle(
+                        NotificationCompat.BigTextStyle()
+                            .setBigContentTitle(displayName)
+                            .bigText(combinedBigText)
+                    )
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                for (act in builtActions) {
+                    expandablePublicBuilder.addAction(act)
+                }
+                builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                builder.setPublicVersion(expandablePublicBuilder.build())
             }
         }
 

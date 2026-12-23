@@ -94,6 +94,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -1800,18 +1801,53 @@ fun ConversationScreen(
 
     val listState = rememberLazyListState()
     var scrolledToLatestOnce by remember(address) { mutableStateOf(false) }
+    var lastKnownMsgCount by remember(address) { mutableIntStateOf(0) }
+    var forceScrollToBottomNonce by remember(address) { mutableIntStateOf(0) }
+    var platenCarriageFraction by remember(address) {
+        mutableFloatStateOf(if (settings.language == "en") 0.14f else 0.86f)
+    }
+    var platenContainerTopWindowY by remember { mutableFloatStateOf(0f) }
+    var platenLampOriginWindowY by remember { mutableFloatStateOf(-1f) }
     val lastMsgKey = displayedMessages.lastOrNull()?.let { "${it.id}_${it.date}" }
 
-    LaunchedEffect(lastMsgKey, address) {
+    LaunchedEffect(lastMsgKey, displayedMessages.size, address) {
         if (displayedMessages.isNotEmpty()) {
+            val bottomIndex = displayedMessages.size // bottom anchor spacer item
+            val latestIsSent = displayedMessages.lastOrNull()?.type == Telephony.Sms.MESSAGE_TYPE_SENT
+            val messageAdded = displayedMessages.size > lastKnownMsgCount
             if (!scrolledToLatestOnce) {
-                listState.scrollToItem(displayedMessages.lastIndex)
+                listState.scrollToItem(bottomIndex)
+                delay(60)
+                listState.scrollToItem(bottomIndex)
                 scrolledToLatestOnce = true
+            } else if (messageAdded || latestIsSent) {
+                listState.animateScrollToItem(bottomIndex)
+                delay(120)
+                if (listState.canScrollForward) {
+                    listState.scrollToItem(bottomIndex)
+                }
             } else {
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 if (lastVisible >= (displayedMessages.lastIndex - 3).coerceAtLeast(0)) {
-                    listState.animateScrollToItem(displayedMessages.lastIndex)
+                    listState.animateScrollToItem(bottomIndex)
                 }
+            }
+            lastKnownMsgCount = displayedMessages.size
+        }
+    }
+
+    LaunchedEffect(forceScrollToBottomNonce) {
+        if (forceScrollToBottomNonce > 0) {
+            if (displayedMessages.isNotEmpty()) {
+                listState.animateScrollToItem(displayedMessages.size)
+            }
+            delay(180)
+            if (displayedMessages.isNotEmpty()) {
+                listState.scrollToItem(displayedMessages.size)
+            }
+            delay(300)
+            if (displayedMessages.isNotEmpty() && listState.canScrollForward) {
+                listState.animateScrollToItem(displayedMessages.size)
             }
         }
     }
@@ -2182,6 +2218,9 @@ fun ConversationScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
+                .onGloballyPositioned { coords ->
+                    platenContainerTopWindowY = coords.positionInWindow().y
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         var zoomAccum = 1f
@@ -2210,6 +2249,10 @@ fun ConversationScreen(
                 PlatenPaperBackdrop(
                     isDarkTheme = isDarkTheme,
                     lampOn = settings.platenLampOn,
+                    carriageFraction = platenCarriageFraction,
+                    lampOriginYPx = if (platenLampOriginWindowY > 0f) {
+                        platenLampOriginWindowY - platenContainerTopWindowY
+                    } else -1f,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (customBgBitmap != null) {
@@ -2546,6 +2589,9 @@ fun ConversationScreen(
                             }
                         }
                     }
+                    item(key = "__chat_bottom_anchor__") {
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
                 }
 
@@ -2597,14 +2643,18 @@ fun ConversationScreen(
                         onSend = {
                             val txt = inputField.text.trim()
                             if (txt.isNotEmpty()) {
+                                forceScrollToBottomNonce++
                                 viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
                                     if (ok) {
                                         inputField = TextFieldValue("", TextRange(0))
                                         onConsumeDraft()
+                                        forceScrollToBottomNonce++
                                     }
                                 }
                             }
-                        }
+                        },
+                        onCarriageFractionChange = { platenCarriageFraction = it },
+                        onLampOriginWindowYChange = { platenLampOriginWindowY = it }
                     )
                 } else {
                     VoiceBeamOverlay(
@@ -2642,10 +2692,12 @@ fun ConversationScreen(
                                 val txt = inputField.text.trim()
                                 if (txt.isNotEmpty()) {
                                     SoundEffectsManager.play(context, AmessagesSound.MESSAGE_SENT)
+                                    forceScrollToBottomNonce++
                                     viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
                                         if (ok) {
                                             inputField = TextFieldValue("", TextRange(0))
                                             onConsumeDraft()
+                                            forceScrollToBottomNonce++
                                         }
                                     }
                                 }
@@ -2702,12 +2754,12 @@ fun ConversationScreen(
                 exit = fadeOut(tween(150)) + scaleOut(tween(150)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 78.dp)
+                    .padding(bottom = if (isPlatenMode) 204.dp else 78.dp)
             ) {
                 Surface(
                     onClick = {
                         if (displayedMessages.isNotEmpty()) {
-                            scope.launch { listState.animateScrollToItem(displayedMessages.lastIndex) }
+                            scope.launch { listState.animateScrollToItem(displayedMessages.size) }
                         }
                     },
                     shape = CircleShape,
@@ -3502,7 +3554,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.5" else "نسخه ۱.۹.۵",
+                        text = if (isEn) "Version 1.9.6" else "نسخه ۱.۹.۶",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
