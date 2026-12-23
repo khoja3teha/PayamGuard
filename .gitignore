@@ -1,12 +1,15 @@
+# Build & Gradle
+.gradle/
+build/
+app/build/
+local.properties
 *.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-app/build
+.idea/
+captures/
+.cxx/
+
+# Signing keys & secrets (NEVER commit!)
 *.jks
 *.keystore
+keystore_base64.txt
+*keystore*.txt
