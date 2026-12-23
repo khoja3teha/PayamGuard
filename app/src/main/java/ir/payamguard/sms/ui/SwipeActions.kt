@@ -336,7 +336,7 @@ fun MailSwipeActionsRow(
         }
 
         // Foreground Row Content (moves with physical absoluteOffset — 100% RTL-safe)
-        val rowBg = if (isDark) Color(0xFF0A0A0C) else Color.White
+        val rowBg = LocalAppPaletteTokens.current.canvasBg
         Box(
             modifier = Modifier
                 .fillMaxWidth()

@@ -16,6 +16,7 @@ data class AppSettings(
     val language: String = defaultSystemLanguage(),
     val themeMode: String = "DARK",          // "DARK", "AMOLED", "LIGHT", "SYSTEM"
     val accentColor: String = "PEACH",       // "PEACH", "EMERALD", "OCEAN", "VIOLET", "AMBER", "ROSE"
+    val colorPalette: String = "DEFAULT",    // "DEFAULT" or any of the 20 curated palettes
     val fontFamily: String = "DEFAULT",
     val fontScale: Float = 1.0f,
     val chatFontScale: Float = 1.0f,
@@ -105,6 +106,7 @@ class SettingsPrefs(context: Context) {
         language = prefs.getString("language", sysLang) ?: sysLang,
         themeMode = prefs.getString("theme_mode", "DARK") ?: "DARK",
         accentColor = prefs.getString("accent_color", "PEACH") ?: "PEACH",
+        colorPalette = prefs.getString("color_palette", "DEFAULT") ?: "DEFAULT",
         fontFamily = prefs.getString("font_family", "DEFAULT") ?: "DEFAULT",
         fontScale = prefs.getFloat("font_scale", 1.0f),
         chatFontScale = prefs.getFloat("chat_font_scale", 1.0f),
@@ -180,6 +182,7 @@ class SettingsPrefs(context: Context) {
             .putString("language", s.language)
             .putString("theme_mode", s.themeMode)
             .putString("accent_color", s.accentColor)
+            .putString("color_palette", s.colorPalette)
             .putString("font_family", s.fontFamily)
             .putFloat("font_scale", s.fontScale)
             .putFloat("chat_font_scale", s.chatFontScale)

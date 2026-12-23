@@ -106,12 +106,13 @@ fun SmartRulesCenterScreen(
     val isEn = settings.language == "en"
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    val pageBg = if (isDark) Color(0xFF0A0A0C) else Color(0xFFF3F4F6)
-    val cardBg = if (isDark) Color(0xFF161619) else Color.White
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
-    val innerTrack = if (isDark) Color(0xFF26262B) else Color(0xFFE5E7EB)
-    val textPrimary = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
-    val textMuted = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val palSr = LocalAppPaletteTokens.current
+    val pageBg = palSr.canvasBg
+    val cardBg = palSr.cardBg
+    val cardBorder = palSr.cardBorder
+    val innerTrack = palSr.chipBg
+    val textPrimary = palSr.primaryInk
+    val textMuted = palSr.secondaryInk
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
 
     var selectedType by remember { mutableStateOf("BLOCK_KEYWORD") }

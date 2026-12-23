@@ -94,34 +94,37 @@ import androidx.compose.ui.unit.sp
 
 object BeuiSettingsTokens {
     @Composable
-    fun isDark(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    fun isDark(): Boolean = LocalAppPaletteTokens.current.isDark
 
     @Composable
-    fun canvasBg(): Color = if (isDark()) Color(0xFF09090B) else Color(0xFFF3F4F6)
+    fun canvasBg(): Color = LocalAppPaletteTokens.current.canvasBg
 
     @Composable
-    fun cardBg(): Color = if (isDark()) Color(0xFF141417) else Color(0xFFFFFFFF)
+    fun cardBg(): Color = LocalAppPaletteTokens.current.cardBg
 
     @Composable
-    fun cardBorder(): Color = if (isDark()) Color.White.copy(alpha = 0.065f) else Color.Black.copy(alpha = 0.06f)
+    fun cardBorder(): Color = LocalAppPaletteTokens.current.cardBorder
 
     @Composable
-    fun dividerColor(): Color = if (isDark()) Color.White.copy(alpha = 0.065f) else Color.Black.copy(alpha = 0.06f)
+    fun dividerColor(): Color = LocalAppPaletteTokens.current.dividerColor
 
     @Composable
-    fun iconBadgeBg(): Color = if (isDark()) Color(0xFF202024) else Color(0xFFF1F2F6)
+    fun iconBadgeBg(): Color = LocalAppPaletteTokens.current.chipBg
 
     @Composable
-    fun iconTint(): Color = if (isDark()) Color(0xFFD4D4D8) else Color(0xFF3F3F46)
+    fun iconTint(): Color = LocalAppPaletteTokens.current.primaryInk.copy(alpha = 0.82f)
 
     @Composable
-    fun primaryInk(): Color = if (isDark()) Color(0xFFF4F4F5) else Color(0xFF111827)
+    fun primaryInk(): Color = LocalAppPaletteTokens.current.primaryInk
 
     @Composable
-    fun secondaryInk(): Color = if (isDark()) Color(0xFF71717A) else Color(0xFF6B7280)
+    fun secondaryInk(): Color = LocalAppPaletteTokens.current.secondaryInk
 
     @Composable
-    fun chevronTint(): Color = if (isDark()) Color(0xFF52525B) else Color(0xFF9CA3AF)
+    fun chevronTint(): Color = LocalAppPaletteTokens.current.chevronTint
+
+    @Composable
+    fun activeAccent(): Color = LocalAppPaletteTokens.current.accent
 
     val activeBlue: Color = Color(0xFF0A84FF)
 }
@@ -135,7 +138,7 @@ fun BeuiSwitch(
     val isDark = BeuiSettingsTokens.isDark()
     val haptic = LocalHapticFeedback.current
     val trackColor by animateColorAsState(
-        targetValue = if (checked) BeuiSettingsTokens.activeBlue else if (isDark) Color(0xFF2C2C30) else Color(0xFFD1D5DB),
+        targetValue = if (checked) BeuiSettingsTokens.activeAccent() else if (isDark) Color(0xFF2C2C30) else Color(0xFFD1D5DB),
         animationSpec = tween(200),
         label = "beui_switch_track"
     )
@@ -218,7 +221,7 @@ fun BeuiSettingsSearchBar(
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Normal
                 ),
-                cursorBrush = SolidColor(BeuiSettingsTokens.activeBlue),
+                cursorBrush = SolidColor(BeuiSettingsTokens.activeAccent()),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -269,7 +272,7 @@ fun BeuiIdentityCard(
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
-                        listOf(Color(0xFF2563EB), Color(0xFF0A84FF))
+                        listOf(LocalAppPaletteTokens.current.accent, LocalAppPaletteTokens.current.accentSecondary)
                     )
                 ),
             contentAlignment = Alignment.Center
@@ -508,7 +511,7 @@ fun BeuiSliderRow(
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
-                activeTrackColor = BeuiSettingsTokens.activeBlue,
+                activeTrackColor = BeuiSettingsTokens.activeAccent(),
                 inactiveTrackColor = if (isDark) Color(0xFF2C2C30) else Color(0xFFE5E7EB)
             )
         )
@@ -523,7 +526,7 @@ fun <T> BeuiChipRow(
     onSelect: (T) -> Unit
 ) {
     val isDark = BeuiSettingsTokens.isDark()
-    val unselectedBg = if (isDark) Color(0xFF202024) else Color(0xFFF1F2F6)
+    val unselectedBg = BeuiSettingsTokens.iconBadgeBg()
     val unselectedInk = if (isDark) Color(0xFFD4D4D8) else Color(0xFF374151)
 
     Column(
@@ -549,13 +552,13 @@ fun <T> BeuiChipRow(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) BeuiSettingsTokens.activeBlue else unselectedBg)
+                        .background(if (isSelected) BeuiSettingsTokens.activeAccent() else unselectedBg)
                         .clickable { onSelect(key) }
                         .padding(horizontal = 13.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = label,
-                        color = if (isSelected) Color.White else unselectedInk,
+                        color = if (isSelected) LocalAppPaletteTokens.current.onAccent else unselectedInk,
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1
@@ -587,13 +590,14 @@ fun BeuiAppearancePreviewCard(
     onToggleSmartFilter: (Boolean) -> Unit
 ) {
     val isDark = BeuiSettingsTokens.isDark()
-    val outerBg = if (isDark) Color(0xFF111114) else Color(0xFFFFFFFF)
-    val innerBg = if (isDark) Color(0xFF19191E) else Color(0xFFF3F4F6)
+    val palTokens = LocalAppPaletteTokens.current
+    val outerBg = palTokens.cardBg
+    val innerBg = palTokens.chipBg
     val border = BeuiSettingsTokens.cardBorder()
     val primary = BeuiSettingsTokens.primaryInk()
     val secondary = BeuiSettingsTokens.secondaryInk()
 
-    val targetAccent = resolveBeuiAccentColor(accentKey)
+    val targetAccent = if (palTokens.isCustomPalette) palTokens.accent else resolveBeuiAccentColor(accentKey)
     val accent by animateColorAsState(
         targetValue = targetAccent,
         animationSpec = tween(260),
@@ -605,7 +609,7 @@ fun BeuiAppearancePreviewCard(
     val baseHeights = remember { listOf(0.32f, 0.44f, 0.36f, 0.92f, 0.62f, 0.46f, 0.54f) }
     val barScales = remember { List(7) { Animatable(1f) } }
 
-    LaunchedEffect(accentKey) {
+    LaunchedEffect(accentKey, palTokens.paletteId) {
         barScales.forEachIndexed { idx, anim ->
             launch {
                 delay(idx * 24L)
@@ -825,9 +829,10 @@ fun BeuiThemeSegmentedBar(
     isEnglish: Boolean,
     onSelect: (String) -> Unit
 ) {
-    val isDark = BeuiSettingsTokens.isDark()
-    val trackBg = if (isDark) Color(0xFF141417) else Color(0xFFE5E7EB)
-    val accent by animateColorAsState(resolveBeuiAccentColor(accentKey), tween(220), label = "seg_accent")
+    val palTokens = LocalAppPaletteTokens.current
+    val trackBg = palTokens.cardBg
+    val targetAccent = if (palTokens.isCustomPalette) palTokens.accent else resolveBeuiAccentColor(accentKey)
+    val accent by animateColorAsState(targetAccent, tween(220), label = "seg_accent")
     val onAccent = if (accent.luminance() > 0.62f) Color(0xFF111827) else Color.White
 
     val items = listOf(
@@ -942,7 +947,8 @@ fun BeuiAvatarTileGrid(
     accentKey: String,
     onSelect: (String) -> Unit
 ) {
-    val accent = resolveBeuiAccentColor(accentKey)
+    val palTokens = LocalAppPaletteTokens.current
+    val accent = if (palTokens.isCustomPalette) palTokens.accent else resolveBeuiAccentColor(accentKey)
     val tiles = listOf(
         Triple("CLOVER", "Clover", Pair(Color(0xFF1C1C20), Icons.Default.AutoAwesome)),
         Triple("CAT", "Cat", Pair(Color(0xFFF3F4F6), Icons.Default.Pets)),
@@ -1255,6 +1261,125 @@ fun BeuiNotificationPreviewCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * 2-column Color Palette Picker Grid displaying all 20 curated palettes (+ Classic Default).
+ * Each card displays a sleek 6-shade pill swatch bar, palette name, and active checkmark ring.
+ */
+@Composable
+fun BeuiColorPaletteGrid(
+    selectedPaletteId: String,
+    isEnglish: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val palTokens = LocalAppPaletteTokens.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        appColorPalettes.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { pal ->
+                    val isSelected = pal.id == selectedPaletteId
+                    val highlightColor = if (pal.id == "DEFAULT") {
+                        Color(0xFF0A84FF)
+                    } else {
+                        pal.shades[if (palTokens.isDark) pal.darkAccentIdx else pal.lightAccentIdx]
+                    }
+                    val cardBorderCol = if (isSelected) highlightColor else BeuiSettingsTokens.cardBorder()
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(BeuiSettingsTokens.cardBg())
+                            .border(
+                                width = if (isSelected) 1.8.dp else 0.8.dp,
+                                color = cardBorderCol,
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(pal.id)
+                            }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        // 6-shade horizontal capsule strip matching the reference palette cards
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                        ) {
+                            pal.shades.forEach { shade ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .background(shade)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pal.nameEn,
+                                    color = BeuiSettingsTokens.primaryInk(),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!isEnglish) {
+                                    Text(
+                                        text = pal.nameFa,
+                                        color = BeuiSettingsTokens.secondaryInk(),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (isSelected) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(highlightColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = if (highlightColor.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }

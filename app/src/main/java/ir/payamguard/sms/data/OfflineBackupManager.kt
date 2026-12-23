@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.3")
+                put("appVersion", "1.9.4")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -516,6 +516,7 @@ object OfflineBackupManager {
         put("language", s.language)
         put("themeMode", s.themeMode)
         put("accentColor", s.accentColor)
+        put("colorPalette", s.colorPalette)
         put("fontFamily", s.fontFamily)
         put("fontScale", s.fontScale.toDouble())
         put("chatFontScale", s.chatFontScale.toDouble())
@@ -581,6 +582,7 @@ object OfflineBackupManager {
         language = o.optString("language", fallback.language),
         themeMode = o.optString("themeMode", fallback.themeMode),
         accentColor = o.optString("accentColor", fallback.accentColor),
+        colorPalette = o.optString("colorPalette", fallback.colorPalette),
         fontFamily = o.optString("fontFamily", fallback.fontFamily),
         fontScale = o.optDouble("fontScale", fallback.fontScale.toDouble()).toFloat(),
         chatFontScale = o.optDouble("chatFontScale", fallback.chatFontScale.toDouble()).toFloat(),

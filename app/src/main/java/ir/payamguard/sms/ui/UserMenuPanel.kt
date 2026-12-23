@@ -159,13 +159,14 @@ fun UserMenuPanel(
         BackHandler(enabled = true) { onDismiss() }
     }
 
-    val drawerBg = if (isDark) Color(0xFF141417) else Color.White
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
-    val textPrimary = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
-    val textSecondary = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
-    val iconMuted = if (isDark) Color(0xFFD4D4D8) else Color(0xFF4B5563)
-    val pillBg = if (isDark) Color(0xFF27272A) else Color(0xFFF3F4F6)
+    val palTokens = LocalAppPaletteTokens.current
+    val drawerBg = palTokens.cardBg
+    val cardBorder = palTokens.cardBorder
+    val dividerColor = palTokens.dividerColor
+    val textPrimary = palTokens.primaryInk
+    val textSecondary = palTokens.secondaryInk
+    val iconMuted = palTokens.primaryInk.copy(alpha = 0.80f)
+    val pillBg = palTokens.chipBg
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
 
     val drawerShape = if (isRtl) {
@@ -384,7 +385,7 @@ fun UserMenuPanel(
                         ),
                         label = "user_menu_theme_thumb"
                     )
-                    val trackBg = if (isDark) Color(0xFF27272A) else Color(0xFFF3F4F6)
+                    val trackBg = palTokens.chipBg
                     val thumbBg = if (isDark) Color(0xFF3F3F46) else Color.White
                     val thumbBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
 

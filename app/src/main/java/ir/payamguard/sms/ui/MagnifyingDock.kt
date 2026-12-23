@@ -120,12 +120,9 @@ fun MagnifyingDock(
     val liftPx = with(density) { lift.toPx() }
 
     // Mapped Bencho design tokens -> Amessages theme tokens
-    val paneBg = if (isDark) {
-        Color(0xFF1A1A1E).copy(alpha = barOpacity.coerceIn(0.55f, 0.96f))
-    } else {
-        Color(0xFFFFFFFF).copy(alpha = barOpacity.coerceIn(0.68f, 0.96f))
-    }
-    val inkColor = if (isDark) Color(0xFFF5F5F7) else Color(0xFF111827)
+    val palTokens = LocalAppPaletteTokens.current
+    val paneBg = palTokens.tabBarBg.copy(alpha = barOpacity.coerceIn(if (isDark) 0.58f else 0.72f, 0.96f))
+    val inkColor = palTokens.primaryInk
     val tipBg = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
     val tipText = if (isDark) Color(0xFF111114) else Color.White
     val edgeHi = if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.92f)

@@ -210,27 +210,36 @@ fun AdaptiveHomeTabBar(
 
 @Composable
 private fun rememberTabBarColors(barOpacity: Float): TabBarPalette {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val tokens = LocalAppPaletteTokens.current
     val alpha = barOpacity.coerceIn(0.62f, 0.98f)
-    return if (isDark) {
+    val glowPrimary = if (tokens.isCustomPalette) tokens.accent else CyanGlow
+    val glowSecondary = if (tokens.isCustomPalette) tokens.accentSecondary else VioletGlow
+    val glowMid = if (tokens.isCustomPalette) tokens.accent else IndigoGlow
+    return if (tokens.isDark) {
         TabBarPalette(
             isDark = true,
-            barBg = Color(0xFF131420).copy(alpha = alpha),
-            barBorder = Color.White.copy(alpha = 0.12f),
-            inactiveIcon = Color(0xFF7B8098),
-            activeIcon = Color.White,
-            slotFill = Color(0xFF1D2034).copy(alpha = 0.72f),
-            activeSlotBorder = CyanGlow.copy(alpha = 0.45f)
+            barBg = tokens.tabBarBg.copy(alpha = alpha),
+            barBorder = tokens.cardBorder,
+            inactiveIcon = tokens.secondaryInk,
+            activeIcon = tokens.primaryInk,
+            slotFill = tokens.chipBg.copy(alpha = 0.85f),
+            activeSlotBorder = glowPrimary.copy(alpha = 0.55f),
+            glowPrimary = glowPrimary,
+            glowSecondary = glowSecondary,
+            glowMid = glowMid
         )
     } else {
         TabBarPalette(
             isDark = false,
-            barBg = Color(0xFFFFFFFF).copy(alpha = alpha),
-            barBorder = Color.Black.copy(alpha = 0.09f),
-            inactiveIcon = Color(0xFF6B7280),
-            activeIcon = Color(0xFF0F172A),
-            slotFill = Color(0xFFEEF2FF),
-            activeSlotBorder = IndigoGlow.copy(alpha = 0.45f)
+            barBg = tokens.tabBarBg.copy(alpha = alpha),
+            barBorder = tokens.cardBorder,
+            inactiveIcon = tokens.secondaryInk,
+            activeIcon = tokens.primaryInk,
+            slotFill = tokens.chipBg,
+            activeSlotBorder = glowPrimary.copy(alpha = 0.55f),
+            glowPrimary = glowPrimary,
+            glowSecondary = glowSecondary,
+            glowMid = glowMid
         )
     }
 }
@@ -242,7 +251,10 @@ private data class TabBarPalette(
     val inactiveIcon: Color,
     val activeIcon: Color,
     val slotFill: Color,
-    val activeSlotBorder: Color
+    val activeSlotBorder: Color,
+    val glowPrimary: Color,
+    val glowSecondary: Color,
+    val glowMid: Color
 )
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -270,7 +282,7 @@ private fun Flip3DTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = VioletGlow.copy(alpha = 0.25f)
+                    spotColor = pal.glowSecondary.copy(alpha = 0.25f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -308,8 +320,8 @@ private fun Flip3DTabBar(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        CyanGlow.copy(alpha = 0.36f),
-                                        VioletGlow.copy(alpha = 0.18f),
+                                        pal.glowPrimary.copy(alpha = 0.36f),
+                                        pal.glowSecondary.copy(alpha = 0.18f),
                                         Color.Transparent
                                     ),
                                     center = center,
@@ -336,7 +348,7 @@ private fun Flip3DTabBar(
                                     Modifier
                                         .background(
                                             Brush.linearGradient(
-                                                colors = listOf(VioletGlow, IndigoGlow, CyanGlow)
+                                                colors = listOf(pal.glowSecondary, pal.glowMid, pal.glowPrimary)
                                             )
                                         )
                                         .border(
@@ -411,7 +423,7 @@ private fun GlowTrailTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = CyanGlow.copy(alpha = 0.25f)
+                    spotColor = pal.glowPrimary.copy(alpha = 0.25f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -430,8 +442,8 @@ private fun GlowTrailTabBar(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                CyanGlow.copy(alpha = 0.34f * settleAlpha),
-                                VioletGlow.copy(alpha = 0.16f * settleAlpha),
+                                pal.glowPrimary.copy(alpha = 0.34f * settleAlpha),
+                                pal.glowSecondary.copy(alpha = 0.16f * settleAlpha),
                                 Color.Transparent
                             ),
                             center = Offset(endX, cy),
@@ -443,7 +455,7 @@ private fun GlowTrailTabBar(
                     val boxW = 46.dp.toPx()
                     val boxH = 40.dp.toPx()
                     drawRoundRect(
-                        color = IndigoGlow.copy(alpha = 0.24f * settleAlpha),
+                        color = pal.glowMid.copy(alpha = 0.24f * settleAlpha),
                         topLeft = Offset(endX - boxW / 2f, cy - boxH / 2f),
                         size = Size(boxW, boxH),
                         cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
@@ -460,8 +472,8 @@ private fun GlowTrailTabBar(
                     val trailBrush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            VioletGlow.copy(alpha = 0.55f * glowStrength),
-                            CyanGlow.copy(alpha = 0.92f * glowStrength),
+                            pal.glowSecondary.copy(alpha = 0.55f * glowStrength),
+                            pal.glowPrimary.copy(alpha = 0.92f * glowStrength),
                             IceWhite.copy(alpha = glowStrength)
                         ),
                         start = Offset(tailX, cy),
@@ -489,8 +501,8 @@ private fun GlowTrailTabBar(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0.95f * glowStrength),
-                                CyanGlow.copy(alpha = 0.70f * glowStrength),
-                                VioletGlow.copy(alpha = 0.22f * glowStrength),
+                                pal.glowPrimary.copy(alpha = 0.70f * glowStrength),
+                                pal.glowSecondary.copy(alpha = 0.22f * glowStrength),
                                 Color.Transparent
                             ),
                             center = Offset(headX, cy),
@@ -511,7 +523,7 @@ private fun GlowTrailTabBar(
                     val isActive = idx == activeIdx
                     val iconTint by animateColorAsState(
                         targetValue = if (isActive) {
-                            if (pal.isDark) IceWhite else IndigoGlow
+                            if (pal.isDark) IceWhite else pal.glowMid
                         } else pal.inactiveIcon,
                         animationSpec = tween(220),
                         label = "glow_tint_$idx"
@@ -616,7 +628,7 @@ private fun ParticleGatherTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = CyanGlow.copy(alpha = 0.22f)
+                    spotColor = pal.glowPrimary.copy(alpha = 0.22f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -633,7 +645,7 @@ private fun ParticleGatherTabBar(
                 if (p > 0.65f && p < 0.995f) {
                     val rp = ((p - 0.65f) / 0.35f).coerceIn(0f, 1f)
                     drawCircle(
-                        color = CyanGlow.copy(alpha = (1f - rp) * 0.45f),
+                        color = pal.glowPrimary.copy(alpha = (1f - rp) * 0.45f),
                         radius = (8.dp.toPx() + rp * 18.dp.toPx()),
                         center = Offset(endX, cy),
                         style = Stroke(width = 1.6.dp.toPx())
@@ -666,7 +678,7 @@ private fun ParticleGatherTabBar(
 
                         val alpha = sin(t * PI).toFloat().coerceIn(0f, 1f)
                         val rPx = spec.radiusDp.dp.toPx() * (0.65f + 0.55f * alpha)
-                        val baseCol = if (spec.isCyan) CyanGlow else Color.White
+                        val baseCol = if (spec.isCyan) pal.glowPrimary else Color.White
 
                         drawCircle(
                             color = baseCol.copy(alpha = alpha * 0.35f),
@@ -704,7 +716,7 @@ private fun ParticleGatherTabBar(
                     }
                     val tint by animateColorAsState(
                         targetValue = if (isActive) {
-                            if (pal.isDark) Color.White else IndigoGlow
+                            if (pal.isDark) Color.White else pal.glowMid
                         } else pal.inactiveIcon,
                         animationSpec = tween(220),
                         label = "particle_tint_$idx"
@@ -825,9 +837,9 @@ private fun ElasticStringTabBar(
 
                 val stringBrush = Brush.horizontalGradient(
                     colors = listOf(
-                        VioletGlow.copy(alpha = 0.45f),
-                        CyanGlow.copy(alpha = 0.95f),
-                        VioletGlow.copy(alpha = 0.45f)
+                        pal.glowSecondary.copy(alpha = 0.45f),
+                        pal.glowPrimary.copy(alpha = 0.95f),
+                        pal.glowSecondary.copy(alpha = 0.45f)
                     ),
                     startX = startX,
                     endX = endX
@@ -855,8 +867,8 @@ private fun ElasticStringTabBar(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            CyanGlow.copy(alpha = 0.65f),
-                            VioletGlow.copy(alpha = 0.18f),
+                            pal.glowPrimary.copy(alpha = 0.65f),
+                            pal.glowSecondary.copy(alpha = 0.18f),
                             Color.Transparent
                         ),
                         center = Offset(curBeadX, beadY),
@@ -884,7 +896,7 @@ private fun ElasticStringTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = CyanGlow.copy(alpha = 0.22f)
+                    spotColor = pal.glowPrimary.copy(alpha = 0.22f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -897,7 +909,7 @@ private fun ElasticStringTabBar(
                 val isActive = idx == activeIdx
                 val tint by animateColorAsState(
                     targetValue = if (isActive) {
-                        if (pal.isDark) Color.White else IndigoGlow
+                        if (pal.isDark) Color.White else pal.glowMid
                     } else pal.inactiveIcon,
                     animationSpec = tween(200),
                     label = "string_tint_$idx"
@@ -1003,7 +1015,7 @@ private fun SeesawTiltTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = IndigoGlow.copy(alpha = 0.24f)
+                    spotColor = pal.glowMid.copy(alpha = 0.24f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -1021,7 +1033,7 @@ private fun SeesawTiltTabBar(
                 )
                 val tint by animateColorAsState(
                     targetValue = if (isActive) {
-                        if (pal.isDark) Color.White else IndigoGlow
+                        if (pal.isDark) Color.White else pal.glowMid
                     } else pal.inactiveIcon,
                     animationSpec = tween(200),
                     label = "seesaw_tint_$idx"
@@ -1093,7 +1105,7 @@ private fun SlotReelTabBar(
                     elevation = if (pal.isDark) 20.dp else 12.dp,
                     shape = RoundedCornerShape(26.dp),
                     ambientColor = Color.Black.copy(alpha = 0.5f),
-                    spotColor = CyanGlow.copy(alpha = 0.22f)
+                    spotColor = pal.glowPrimary.copy(alpha = 0.22f)
                 )
                 .clip(RoundedCornerShape(26.dp))
                 .background(pal.barBg)
@@ -1131,7 +1143,7 @@ private fun SlotReelTabBar(
 
                 val tint by animateColorAsState(
                     targetValue = if (isActive) {
-                        if (pal.isDark) Color.White else IndigoGlow
+                        if (pal.isDark) Color.White else pal.glowMid
                     } else pal.inactiveIcon,
                     animationSpec = tween(220),
                     label = "reel_tint_$idx"
@@ -1169,7 +1181,7 @@ private fun SlotReelTabBar(
                                 Icon(
                                     imageVector = iconVec,
                                     contentDescription = if (rIdx == 3) item.label else null,
-                                    tint = if (rIdx == 3) tint else CyanGlow.copy(alpha = 0.75f),
+                                    tint = if (rIdx == 3) tint else pal.glowPrimary.copy(alpha = 0.75f),
                                     modifier = Modifier
                                         .size(24.dp)
                                         .graphicsLayer {

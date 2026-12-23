@@ -135,7 +135,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, TAB_BAR, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
+    HUB, APPEARANCE, COLOR_PALETTES, TAB_BAR, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -297,11 +297,11 @@ fun PayamGuardApp(
                         }
                     }
 
-                    val isDarkCanvas = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                    val palTokensMain = LocalAppPaletteTokens.current
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(if (isDarkCanvas) Color(0xFF0B0B0D) else Color.White)
+                            .background(palTokensMain.canvasBg)
                             .then(if (showAppTour) Modifier.blur(12.dp) else Modifier)
                     ) {
                         if (subView != HomeSubView.LIST && subView != HomeSubView.STARRED && subView != HomeSubView.QUARANTINE && subView != HomeSubView.ARCHIVE) {
@@ -382,6 +382,7 @@ fun PayamGuardApp(
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
                                             SettingsCategory.APPEARANCE -> strings.sectionAppearance
+                                            SettingsCategory.COLOR_PALETTES -> if (settings.language == "en") "Color Palettes" else "پالت‌های رنگی"
                                             SettingsCategory.TAB_BAR -> if (settings.language == "en") "Tab Bar Styles" else "سبک نوار تب پایین"
                                             SettingsCategory.WALLPAPER_BUBBLES -> strings.sectionChatBubbleBg
                                             SettingsCategory.VOICE_TYPING -> strings.sectionVoiceTyping
@@ -432,9 +433,10 @@ fun PayamGuardApp(
                                     } else {
                                         val isEnHdr = settings.language == "en"
                                         val isDarkHdr = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                        val chipBg = if (isDarkHdr) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)
-                                        val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-                                        val headerSurfaceBg = if (isDarkHdr) Color(0xFF121216).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
+                                        val palHdr = LocalAppPaletteTokens.current
+                                        val chipBg = palHdr.chipBg
+                                        val chipBorder = palHdr.cardBorder
+                                        val headerSurfaceBg = palHdr.headerBg.copy(alpha = 0.97f)
                                         val headerBottomCurve = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
                                         val itemCount = when (subView) {
                                             HomeSubView.STARRED -> starredMessages.size
@@ -560,9 +562,10 @@ fun PayamGuardApp(
                                     } else {
                                         if (isEn) "Messages" else "پیام‌ها"
                                     }
-                                    val chipBg = if (isDarkHdr) Color(0xFF1A1A1E) else Color(0xFFF3F4F6)
-                                    val chipBorder = if (isDarkHdr) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-                                    val headerSurfaceBg = if (isDarkHdr) Color(0xFF121216).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
+                                    val palHomeHdr = LocalAppPaletteTokens.current
+                                    val chipBg = palHomeHdr.chipBg
+                                    val chipBorder = palHomeHdr.cardBorder
+                                    val headerSurfaceBg = palHomeHdr.headerBg.copy(alpha = 0.97f)
                                     val headerBottomCurve = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
                                     Surface(
@@ -1436,7 +1439,7 @@ private fun ConversationListScreen(
                 items(secItems, key = { it.normalizedAddress }) { item ->
                     val isSelected = selectedAddresses.contains(item.address)
                     val hasUnread = item.unreadCount > 0
-                    val unreadAccent = Color(0xFF0A84FF)
+                    val unreadAccent = LocalAppPaletteTokens.current.accent
 
                     val leadingActions = listOf(
                         SwipeRowAction(
@@ -1841,7 +1844,8 @@ fun ConversationScreen(
         } else null
     }
 
-    val chatHeaderBg = if (isDarkTheme) Color(0xFF110D0A) else Color.White
+    val palChatTokens = LocalAppPaletteTokens.current
+    val chatHeaderBg = if (palChatTokens.isCustomPalette) palChatTokens.canvasBg else if (isDarkTheme) Color(0xFF110D0A) else Color.White
     val chatBodyBg = chatHeaderBg
     val chatCanvasBg = chatHeaderBg
     val reactionPrefs = remember { context.getSharedPreferences("payamguard_reactions", Context.MODE_PRIVATE) }
@@ -2284,12 +2288,14 @@ fun ConversationScreen(
                                 ),
                             contentAlignment = if (isSent) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
                         ) {
-                            val modernSentBg = if (settings.sentBubbleColor == "PEACH" && (pref?.chatBubbleColor == null || pref.chatBubbleColor == "DEFAULT")) {
-                                Color(0xFFFFBE92)
-                            } else {
-                                effectiveSentColor
+                            val modernSentBg = when {
+                                pref?.chatBubbleColor != null && pref.chatBubbleColor != "DEFAULT" -> effectiveSentColor
+                                palChatTokens.isCustomPalette -> palChatTokens.sentBubbleBg
+                                settings.sentBubbleColor == "PEACH" -> Color(0xFFFFBE92)
+                                else -> effectiveSentColor
                             }
-                            val modernRecvBg = if (isDarkTheme) Color(0xFF251E19) else Color(0xFFF1F5F9)
+                            val modernRecvBg = if (palChatTokens.isCustomPalette) palChatTokens.recvBubbleBg
+                                else if (isDarkTheme) Color(0xFF251E19) else Color(0xFFF1F5F9)
                             val finalBubbleBg = if (isSent) modernSentBg else modernRecvBg
                             val finalBubbleTextColor = if (isSent) {
                                 if (finalBubbleBg.luminance() > 0.50f) Color(0xFF1A120B) else Color.White
@@ -3111,13 +3117,15 @@ private fun CategorizedSettingsScreen(
                     // SECTION 1: GENERAL
                     val showNotifToggle = matches("notifications", "اعلان", "نوتیفیکیشن", strings.notifEnabledTitle)
                     val showAppearance = matches("appearance", "theme", "font", "color", "accent", "ظاهر", "تم", "فونت", "رنگ", strings.sectionAppearance)
+                    val showColorPalettes = matches("palette", "color", "theme", "glacier", "cherry", "mint", "gold", "teal", "violet", "پالت", "رنگ", "تم")
                     val showTabBarStyle = matches("tab", "bar", "dock", "flip", "glow", "particle", "string", "seesaw", "slot", "reel", "تب", "نوار", "داک", "انیمیشن")
+                    val activeColorPalette = findColorPalette(settings.colorPalette)
                     val showLanguage = matches("language", "english", "persian", "زبان", "فارسی", "انگلیسی", strings.languageTitle)
                     val showWallpaper = matches("wallpaper", "bubble", "background", "chat", "پس‌زمینه", "حباب", "گفتگو", strings.sectionChatBubbleBg)
                     val showCalendar = matches("calendar", "date", "jalali", "gregorian", "تقویم", "تاریخ", "شمسی", "میلادی", strings.sectionCalendar)
                     val activeTabStyle = HomeTabBarStyle.fromId(settings.tabBarStyle)
 
-                    if (showNotifToggle || showAppearance || showTabBarStyle || showLanguage || showWallpaper || showCalendar) {
+                    if (showNotifToggle || showAppearance || showColorPalettes || showTabBarStyle || showLanguage || showWallpaper || showCalendar) {
                         BeuiSettingsSectionHeader(if (isEn) "General" else "عمومی")
                         BeuiSettingsGroup {
                             var first = true
@@ -3140,6 +3148,19 @@ private fun CategorizedSettingsScreen(
                                     title = strings.sectionAppearance,
                                     valueText = themeDisplay,
                                     onClick = { onSelectCategory(SettingsCategory.APPEARANCE) }
+                                )
+                            }
+                            if (showColorPalettes) {
+                                if (!first) BeuiRowDivider()
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Palette,
+                                    title = if (isEn) "Color Palettes (20 Themes)" else "پالت‌های رنگی (۲۰ تم)",
+                                    valueText = if (isEn) activeColorPalette.nameEn else activeColorPalette.nameFa,
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.COLOR_PALETTES)
+                                    }
                                 )
                             }
                             if (showTabBarStyle) {
@@ -3387,7 +3408,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.3" else "نسخه ۱.۹.۳",
+                        text = if (isEn) "Version 1.9.4" else "نسخه ۱.۹.۴",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3426,12 +3447,25 @@ private fun CategorizedSettingsScreen(
                         onSelect = { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
                     )
 
-                    // ACCENT circular swatches
-                    BeuiSettingsSectionHeader(if (isEn) "Accent" else "رنگ اصلی")
-                    BeuiAccentSwatchRow(
-                        selectedAccent = settings.accentColor,
-                        onSelect = { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
+                    // COLOR PALETTES (20 curated palettes + Default)
+                    BeuiSettingsSectionHeader(if (isEn) "Color Palettes (20 Themes)" else "پالت‌های رنگی رابط کاربری")
+                    BeuiColorPaletteGrid(
+                        selectedPaletteId = settings.colorPalette,
+                        isEnglish = isEn,
+                        onSelect = { pid ->
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            viewModel.updateSettings { it.copy(colorPalette = pid) }
+                        }
                     )
+
+                    // Classic ACCENT circular swatches (used in Classic Default palette)
+                    if (settings.colorPalette == "DEFAULT") {
+                        BeuiSettingsSectionHeader(if (isEn) "Classic Accent" else "رنگ اصلی (حالت کلاسیک)")
+                        BeuiAccentSwatchRow(
+                            selectedAccent = settings.accentColor,
+                            onSelect = { v -> viewModel.updateSettings { it.copy(accentColor = v) } }
+                        )
+                    }
 
                     // ASSISTANT AVATAR rounded-square tiles (matching APP ICON grid in video 2.mp4)
                     BeuiSettingsSectionHeader(strings.botAvatarTypeTitle)
@@ -3514,6 +3548,46 @@ private fun CategorizedSettingsScreen(
                             settings.unreadBadgeColor
                         ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
                     }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.COLOR_PALETTES -> {
+                    Text(
+                        text = if (isEn) "Pick a color palette to restyle the entire app UI. Works seamlessly with both Light and Dark modes."
+                        else "با انتخاب هر پالت، کل رنگ‌بندی رابط کاربری در حالت تاریک و روشن به‌صورت هماهنگ تغییر می‌کند.",
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 14.dp)
+                    )
+
+                    BeuiAppearancePreviewCard(
+                        appTitle = appDisplayName,
+                        accentKey = settings.accentColor,
+                        isEnglish = isEn,
+                        bubbleCornerDp = settings.bubbleCornerDp,
+                        smartFilterEnabled = settings.smartFilterEnabled,
+                        onToggleSmartFilter = { v -> viewModel.updateSettings { it.copy(smartFilterEnabled = v) } }
+                    )
+
+                    BeuiSettingsSectionHeader(if (isEn) "Mode (Light / Dark)" else "حالت نمایش (روشن / تاریک)")
+                    BeuiThemeSegmentedBar(
+                        selectedTheme = settings.themeMode,
+                        accentKey = settings.accentColor,
+                        isEnglish = isEn,
+                        onSelect = { v -> viewModel.updateSettings { it.copy(themeMode = v) } }
+                    )
+
+                    BeuiSettingsSectionHeader(if (isEn) "Color Palettes" else "پالت‌های رنگی (۲۰ پالت)")
+                    BeuiColorPaletteGrid(
+                        selectedPaletteId = settings.colorPalette,
+                        isEnglish = isEn,
+                        onSelect = { pid ->
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            viewModel.updateSettings { it.copy(colorPalette = pid) }
+                        }
+                    )
+
                     Spacer(Modifier.height(24.dp))
                 }
 

@@ -164,21 +164,22 @@ fun ExpressiveChatComposer(
     onToggleVoice: () -> Unit,
     onSend: () -> Unit
 ) {
-    val pillBg = if (isDarkTheme) Color(0xFF241E1A) else Color(0xFFF3F4F6)
-    val iconTint = if (isDarkTheme) Color(0xFFD6CCC4) else Color(0xFF4B5563)
-    val hintColor = if (isDarkTheme) Color(0xFFA69B92) else Color(0xFF9CA3AF)
-    val textColor = if (isDarkTheme) Color(0xFFF5EFEA) else Color(0xFF111827)
+    val palTokens = LocalAppPaletteTokens.current
+    val pillBg = if (palTokens.isCustomPalette) palTokens.chipBg else if (isDarkTheme) Color(0xFF241E1A) else Color(0xFFF3F4F6)
+    val iconTint = if (palTokens.isCustomPalette) palTokens.primaryInk.copy(alpha = 0.80f) else if (isDarkTheme) Color(0xFFD6CCC4) else Color(0xFF4B5563)
+    val hintColor = if (palTokens.isCustomPalette) palTokens.secondaryInk else if (isDarkTheme) Color(0xFFA69B92) else Color(0xFF9CA3AF)
+    val textColor = if (palTokens.isCustomPalette) palTokens.primaryInk else if (isDarkTheme) Color(0xFFF5EFEA) else Color(0xFF111827)
     val hasText = inputField.text.isNotBlank()
 
     val actionCircleBg = when {
         isVoiceActive -> MaterialTheme.colorScheme.error
-        hasText -> if (isDarkTheme) Color(0xFFFFBE92) else Color(0xFF0A84FF)
-        else -> if (isDarkTheme) Color(0xFF465224) else Color(0xFF4F5D2F)
+        hasText -> if (palTokens.isCustomPalette) palTokens.accent else if (isDarkTheme) Color(0xFFFFBE92) else Color(0xFF0A84FF)
+        else -> if (palTokens.isCustomPalette) palTokens.accent.copy(alpha = 0.22f) else if (isDarkTheme) Color(0xFF465224) else Color(0xFF4F5D2F)
     }
     val actionCircleTint = when {
         isVoiceActive -> Color.White
-        hasText -> if (isDarkTheme) Color(0xFF1A120B) else Color.White
-        else -> Color(0xFFE7F0C8)
+        hasText -> if (palTokens.isCustomPalette) palTokens.onAccent else if (isDarkTheme) Color(0xFF1A120B) else Color.White
+        else -> if (palTokens.isCustomPalette) palTokens.accent else Color(0xFFE7F0C8)
     }
 
     var plusMenuExpanded by remember { mutableStateOf(false) }

@@ -1505,13 +1505,14 @@ fun SmsStatsDashboardScreen(
     var replayTrigger by remember { mutableIntStateOf(0) }
     var selectedDayIndex by remember { mutableIntStateOf(6) }
 
-    val canvasBg = if (isDark) Color(0xFF09090B) else Color(0xFFF3F4F6)
-    val cardBg = if (isDark) Color(0xFF111114) else Color(0xFFFFFFFF)
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.065f) else Color.Black.copy(alpha = 0.06f)
-    val primaryInk = if (isDark) Color(0xFFF4F4F5) else Color(0xFF111827)
-    val secondaryInk = if (isDark) Color(0xFF71717A) else Color(0xFF6B7280)
-    val barInactive = if (isDark) Color(0xFF232327) else Color(0xFFE5E7EB)
-    val circleBg = if (isDark) Color(0xFF16161A) else Color(0xFFFFFFFF)
+    val palStats = LocalAppPaletteTokens.current
+    val canvasBg = palStats.canvasBg
+    val cardBg = palStats.cardBg
+    val cardBorder = palStats.cardBorder
+    val primaryInk = palStats.primaryInk
+    val secondaryInk = palStats.secondaryInk
+    val barInactive = palStats.chipBg
+    val circleBg = palStats.cardBg
 
     // Three signature ring colors from reference design (Pink, Amber, Teal)
     val ringPink = Color(0xFFFF4D79)
