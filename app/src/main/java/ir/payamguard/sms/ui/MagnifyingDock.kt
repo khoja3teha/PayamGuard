@@ -157,9 +157,15 @@ fun MagnifyingDock(
         return bestIdx
     }
 
+    val centerIdx = items.size / 2
+    val activeAccent = if (palTokens.isCustomPalette) palTokens.accent else if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+    val centerGradStart = if (palTokens.isCustomPalette) palTokens.accent else Color(0xFF7C3AED)
+    val centerGradEnd = if (palTokens.isCustomPalette) palTokens.accentSecondary else Color(0xFF6366F1)
+
     Box(
         modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         // ── ONE TIP THAT TRAVELS ──────────────────────────────────────────────
@@ -212,22 +218,23 @@ fun MagnifyingDock(
         // continuously updates magnification and chooses the final icon on lift.
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .onGloballyPositioned { coords ->
                     dockWidthPx = coords.size.width
                     dockRootLeftPx = coords.positionInRoot().x
                 }
                 .shadow(
-                    elevation = if (isDark) 20.dp else 14.dp,
-                    shape = RoundedCornerShape(28.dp),
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.20f)
+                    elevation = if (isDark) 22.dp else 16.dp,
+                    shape = RoundedCornerShape(34.dp),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f),
+                    spotColor = centerGradStart.copy(alpha = if (isDark) 0.30f else 0.22f)
                 )
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(34.dp))
                 .background(paneBg)
                 .drawWithContent {
                     drawContent()
                     val strokePx = 1.dp.toPx()
-                    val cr = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+                    val cr = CornerRadius(34.dp.toPx(), 34.dp.toPx())
                     // 142-degree graded lit rim (bright at light-facing corner, soft sides, far catch)
                     drawRoundRect(
                         brush = Brush.linearGradient(
@@ -282,9 +289,9 @@ fun MagnifyingDock(
                         }
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { i, item ->
                 val isActive = item.key == activeKey
@@ -326,41 +333,51 @@ fun MagnifyingDock(
                     label = "gdock_dot_alpha_$i"
                 )
 
-                Box(
+                val isCenter = i == centerIdx
+                val itemTint = if (isCenter) Color.White else if (isActive) activeAccent else inkColor.copy(alpha = (animOpacity * 0.72f).coerceIn(0.45f, 1f))
+                Column(
                     modifier = Modifier
-                        .size(54.dp)
+                        .weight(1f)
                         .onGloballyPositioned { coords ->
                             itemCentersPx[i] = coords.positionInRoot().x + coords.size.width / 2f
                         },
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // Only the glyph magnifies & lifts — keeping the active dot anchored
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        tint = inkColor.copy(alpha = animOpacity),
+                    Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(36.dp)
                             .graphicsLayer {
                                 scaleX = animScale
                                 scaleY = animScale
                                 translationY = animLiftPx
                             }
-                    )
-
-                    // Running dot: the only persistent mark in the dock
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 2.dp)
-                            .size(4.5.dp)
-                            .graphicsLayer {
-                                scaleX = dotScale
-                                scaleY = dotScale
-                                alpha = dotAlpha
-                            }
-                            .clip(CircleShape)
-                            .background(inkColor)
+                            .then(
+                                if (isCenter) {
+                                    Modifier
+                                        .shadow(if (isActive) 10.dp else 6.dp, CircleShape, ambientColor = centerGradStart.copy(alpha = 0.50f), spotColor = centerGradStart.copy(alpha = 0.60f))
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(centerGradStart, centerGradEnd)))
+                                        .border(if (isActive) 1.4.dp else 0.8.dp, Color.White.copy(alpha = if (isActive) 0.55f else 0.24f), CircleShape)
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = itemTint,
+                            modifier = Modifier.size(if (isCenter) 20.dp else 22.dp)
+                        )
+                    }
+                    Text(
+                        text = item.label,
+                        color = if (isActive) activeAccent else inkColor.copy(alpha = 0.65f),
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

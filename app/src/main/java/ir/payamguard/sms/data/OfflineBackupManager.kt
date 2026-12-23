@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.6")
+                put("appVersion", "1.9.7")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -543,6 +543,8 @@ object OfflineBackupManager {
         put("popupShowOnLockScreen", s.popupShowOnLockScreen)
         put("lockScreenNotifMode", s.lockScreenNotifMode)
         put("floatingBubbleIconEnabled", s.floatingBubbleIconEnabled)
+        put("popupStyle", s.popupStyle)
+        put("popupMascotPosition", s.popupMascotPosition)
         put("notifFilterMode", s.notifFilterMode)
         put("bubblesMode", s.bubblesMode)
         put("swipeRightAction", s.swipeRightAction)
@@ -575,6 +577,17 @@ object OfflineBackupManager {
         put("platenTypeMode", s.platenTypeMode)
         put("platenLampOn", s.platenLampOn)
         put("platenSoundsEnabled", s.platenSoundsEnabled)
+        put("profileAvatarEnabled", s.profileAvatarEnabled)
+        put("profileAvatarShowInHome", s.profileAvatarShowInHome)
+        put("profileAvatarShowInDrawer", s.profileAvatarShowInDrawer)
+        put("profileAvatarCharacter", s.profileAvatarCharacter)
+        put("profileAvatarFeeling", s.profileAvatarFeeling)
+        put("profileAvatarActivity", s.profileAvatarActivity)
+        put("profileAvatarColor", s.profileAvatarColor)
+        put("profileDisplayName", s.profileDisplayName)
+        put("profileAvatarAutoMood", s.profileAvatarAutoMood)
+        put("profileAvatarAutoMoodFromBank", s.profileAvatarAutoMoodFromBank)
+        put("profileAvatarAutoMoodFromChat", s.profileAvatarAutoMoodFromChat)
     }
 
     private fun deserializeSettings(o: JSONObject, fallback: AppSettings): AppSettings = fallback.copy(
@@ -612,6 +625,8 @@ object OfflineBackupManager {
         popupShowOnLockScreen = o.optBoolean("popupShowOnLockScreen", fallback.popupShowOnLockScreen),
         lockScreenNotifMode = o.optString("lockScreenNotifMode", fallback.lockScreenNotifMode),
         floatingBubbleIconEnabled = o.optBoolean("floatingBubbleIconEnabled", fallback.floatingBubbleIconEnabled),
+        popupStyle = o.optString("popupStyle", fallback.popupStyle),
+        popupMascotPosition = o.optString("popupMascotPosition", fallback.popupMascotPosition),
         notifFilterMode = o.optString("notifFilterMode", fallback.notifFilterMode),
         bubblesMode = o.optString("bubblesMode", fallback.bubblesMode),
         swipeRightAction = o.optString("swipeRightAction", fallback.swipeRightAction),
@@ -643,6 +658,17 @@ object OfflineBackupManager {
         soundRespectSilentMode = o.optBoolean("soundRespectSilentMode", fallback.soundRespectSilentMode),
         platenTypeMode = o.optBoolean("platenTypeMode", fallback.platenTypeMode),
         platenLampOn = o.optBoolean("platenLampOn", fallback.platenLampOn),
-        platenSoundsEnabled = o.optBoolean("platenSoundsEnabled", fallback.platenSoundsEnabled)
+        platenSoundsEnabled = o.optBoolean("platenSoundsEnabled", fallback.platenSoundsEnabled),
+        profileAvatarEnabled = o.optBoolean("profileAvatarEnabled", fallback.profileAvatarEnabled),
+        profileAvatarShowInHome = o.optBoolean("profileAvatarShowInHome", fallback.profileAvatarShowInHome),
+        profileAvatarShowInDrawer = o.optBoolean("profileAvatarShowInDrawer", fallback.profileAvatarShowInDrawer),
+        profileAvatarCharacter = o.optString("profileAvatarCharacter", fallback.profileAvatarCharacter),
+        profileAvatarFeeling = o.optString("profileAvatarFeeling", fallback.profileAvatarFeeling),
+        profileAvatarActivity = o.optString("profileAvatarActivity", fallback.profileAvatarActivity),
+        profileAvatarColor = o.optString("profileAvatarColor", fallback.profileAvatarColor),
+        profileDisplayName = o.optString("profileDisplayName", fallback.profileDisplayName),
+        profileAvatarAutoMood = o.optBoolean("profileAvatarAutoMood", fallback.profileAvatarAutoMood),
+        profileAvatarAutoMoodFromBank = o.optBoolean("profileAvatarAutoMoodFromBank", fallback.profileAvatarAutoMoodFromBank),
+        profileAvatarAutoMoodFromChat = o.optBoolean("profileAvatarAutoMoodFromChat", fallback.profileAvatarAutoMoodFromChat)
     )
 }

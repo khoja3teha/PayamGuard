@@ -48,6 +48,8 @@ data class AppSettings(
     val popupShowOnLockScreen: Boolean = false,
     val lockScreenNotifMode: String = "FULL", // "FULL", "SENDER_ONLY", "MINIMAL", "HIDDEN"
     val floatingBubbleIconEnabled: Boolean = false,
+    val popupStyle: String = "CLASSIC",           // "CLASSIC", "MASCOT_ISLAND"
+    val popupMascotPosition: String = "TOP_CENTER", // "TOP_CENTER", "TOP_RIGHT", "TOP_LEFT", "FLOATING" 
     val notifFilterMode: String = "ALL",
     val bubblesMode: String = "ALL",
     // ژست‌های حرکتی، آرشیو و پیش‌نمایش لینک
@@ -85,6 +87,20 @@ data class AppSettings(
     val platenTypeMode: Boolean = false,
     val platenLampOn: Boolean = true,
     val platenSoundsEnabled: Boolean = true,
+    // صفحه خوش‌آمدگویی موج‌دار اولین اجرا
+    val hasSeenWelcomeIntro: Boolean = false,
+    // تنظیمات پروفایل آفلاین و آواتار متحرک (الهام از VISI) + حالت خودکار هوشمند
+    val profileAvatarEnabled: Boolean = true,
+    val profileAvatarShowInHome: Boolean = true,
+    val profileAvatarShowInDrawer: Boolean = true,
+    val profileAvatarCharacter: String = "SPROUT",
+    val profileAvatarFeeling: String = "CALM",
+    val profileAvatarActivity: String = "IDLE",
+    val profileAvatarColor: String = "PERIWINKLE",
+    val profileDisplayName: String = "",
+    val profileAvatarAutoMood: Boolean = false,
+    val profileAvatarAutoMoodFromBank: Boolean = true,
+    val profileAvatarAutoMoodFromChat: Boolean = true,
     // قفل برنامه و رمز عبور (آفلاین با هش SHA-256)
     val appLockEnabled: Boolean = false,
     val appLockPasscodeHash: String = "",
@@ -170,6 +186,18 @@ class SettingsPrefs(context: Context) {
         platenTypeMode = prefs.getBoolean("platen_type_mode", false),
         platenLampOn = prefs.getBoolean("platen_lamp_on", true),
         platenSoundsEnabled = prefs.getBoolean("platen_sounds_enabled", true),
+        hasSeenWelcomeIntro = prefs.getBoolean("has_seen_welcome_intro", false),
+        profileAvatarEnabled = prefs.getBoolean("profile_avatar_enabled", true),
+        profileAvatarShowInHome = prefs.getBoolean("profile_avatar_show_home", true),
+        profileAvatarShowInDrawer = prefs.getBoolean("profile_avatar_show_drawer", true),
+        profileAvatarCharacter = prefs.getString("profile_avatar_character", "SPROUT") ?: "SPROUT",
+        profileAvatarFeeling = prefs.getString("profile_avatar_feeling", "CALM") ?: "CALM",
+        profileAvatarActivity = prefs.getString("profile_avatar_activity", "IDLE") ?: "IDLE",
+        profileAvatarColor = prefs.getString("profile_avatar_color", "PERIWINKLE") ?: "PERIWINKLE",
+        profileDisplayName = prefs.getString("profile_display_name", "") ?: "",
+        profileAvatarAutoMood = prefs.getBoolean("profile_avatar_auto_mood", false),
+        profileAvatarAutoMoodFromBank = prefs.getBoolean("profile_avatar_auto_mood_bank", true),
+        profileAvatarAutoMoodFromChat = prefs.getBoolean("profile_avatar_auto_mood_chat", true),
         appLockEnabled = prefs.getBoolean("app_lock_enabled", false),
         appLockPasscodeHash = prefs.getString("app_lock_hash", "") ?: "",
         appLockSalt = prefs.getString("app_lock_salt", "") ?: "",
@@ -249,6 +277,18 @@ class SettingsPrefs(context: Context) {
             .putBoolean("platen_type_mode", s.platenTypeMode)
             .putBoolean("platen_lamp_on", s.platenLampOn)
             .putBoolean("platen_sounds_enabled", s.platenSoundsEnabled)
+            .putBoolean("has_seen_welcome_intro", s.hasSeenWelcomeIntro)
+            .putBoolean("profile_avatar_enabled", s.profileAvatarEnabled)
+            .putBoolean("profile_avatar_show_home", s.profileAvatarShowInHome)
+            .putBoolean("profile_avatar_show_drawer", s.profileAvatarShowInDrawer)
+            .putString("profile_avatar_character", s.profileAvatarCharacter)
+            .putString("profile_avatar_feeling", s.profileAvatarFeeling)
+            .putString("profile_avatar_activity", s.profileAvatarActivity)
+            .putString("profile_avatar_color", s.profileAvatarColor)
+            .putString("profile_display_name", s.profileDisplayName)
+            .putBoolean("profile_avatar_auto_mood", s.profileAvatarAutoMood)
+            .putBoolean("profile_avatar_auto_mood_bank", s.profileAvatarAutoMoodFromBank)
+            .putBoolean("profile_avatar_auto_mood_chat", s.profileAvatarAutoMoodFromChat)
             .putBoolean("app_lock_enabled", s.appLockEnabled)
             .putString("app_lock_hash", s.appLockPasscodeHash)
             .putString("app_lock_salt", s.appLockSalt)

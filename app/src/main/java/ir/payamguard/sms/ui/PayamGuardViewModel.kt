@@ -21,6 +21,7 @@ import ir.payamguard.sms.data.SettingsPrefs
 import ir.payamguard.sms.data.StarredMessageEntity
 import ir.payamguard.sms.domain.OfflineSmsAgent
 import ir.payamguard.sms.domain.OtpExtractor
+import ir.payamguard.sms.domain.AvatarAutoMoodEngine
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.DeviceContactsHelper
@@ -112,6 +113,9 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _smsStats = MutableStateFlow(SmsAnalyticsStats())
     val smsStats: StateFlow<SmsAnalyticsStats> = _smsStats.asStateFlow()
+
+    private val _autoMoodResult = MutableStateFlow<AvatarAutoMoodEngine.AutoMoodResult?>(null)
+    val autoMoodResult: StateFlow<AvatarAutoMoodEngine.AutoMoodResult?> = _autoMoodResult.asStateFlow()
 
     private val _backupState = MutableStateFlow(BackupUiState())
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
@@ -227,6 +231,46 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 quarantinedLast30DaysCount = qRecent,
                 archivedCount = archEnriched.size,
                 blockedSendersCount = blocked.size
+            )
+
+            // Stage 4: Update offline Auto Mood for VISI Profile Avatar when enabled
+            val curSettings = _settings.value
+            if (curSettings.profileAvatarEnabled && curSettings.profileAvatarAutoMood) {
+                val now = System.currentTimeMillis()
+                val recent = DeviceSmsHelper.loadMessagesSince(context, now - 48L * 3_600_000L, limit = 25)
+                val unreadSum = inboxEnriched.sumOf { it.unreadCount }
+                _autoMoodResult.value = AvatarAutoMoodEngine.analyze(
+                    recentMessages = recent,
+                    blockedAddresses = blocked,
+                    unreadTotal = unreadSum,
+                    includeBank = curSettings.profileAvatarAutoMoodFromBank,
+                    includeChats = curSettings.profileAvatarAutoMoodFromChat,
+                    nowMillis = now
+                )
+            }
+        }
+    }
+
+    fun refreshAutoMoodNow() {
+        val curSettings = _settings.value
+        if (!curSettings.profileAvatarAutoMood) return
+        if (!DeviceSmsHelper.hasReadSmsPermission(context)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val allRules = ruleDao.getAll()
+            val blocked = allRules
+                .filter { it.type == "BLOCK_SENDER" }
+                .map { SpamFilterEngine.normalizePhone(it.pattern) }
+                .toSet()
+            val now = System.currentTimeMillis()
+            val recent = DeviceSmsHelper.loadMessagesSince(context, now - 48L * 3_600_000L, limit = 25)
+            val unreadSum = _conversations.value.sumOf { it.unreadCount }
+            _autoMoodResult.value = AvatarAutoMoodEngine.analyze(
+                recentMessages = recent,
+                blockedAddresses = blocked,
+                unreadTotal = unreadSum,
+                includeBank = curSettings.profileAvatarAutoMoodFromBank,
+                includeChats = curSettings.profileAvatarAutoMoodFromChat,
+                nowMillis = now
             )
         }
     }
@@ -777,9 +821,18 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val updated = transform(_settings.value)
+        val prev = _settings.value
+        val updated = transform(prev)
         _settings.value = updated
         settingsPrefs.save(updated)
+        if (updated.profileAvatarAutoMood && (
+                prev.profileAvatarAutoMood != updated.profileAvatarAutoMood ||
+                prev.profileAvatarAutoMoodFromBank != updated.profileAvatarAutoMoodFromBank ||
+                prev.profileAvatarAutoMoodFromChat != updated.profileAvatarAutoMoodFromChat
+            )
+        ) {
+            refreshAutoMoodNow()
+        }
     }
 
     fun clearAgentChat() {

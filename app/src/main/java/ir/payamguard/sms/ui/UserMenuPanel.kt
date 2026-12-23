@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.payamguard.sms.data.AppSettings
+import ir.payamguard.sms.domain.AvatarAutoMoodEngine
 import androidx.core.content.ContextCompat
 
 data class UserMenuActionItem(
@@ -150,7 +152,10 @@ fun UserMenuPanel(
     themeMode: String,
     isEnglish: Boolean,
     onThemeChange: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    settings: AppSettings = AppSettings(),
+    autoMood: AvatarAutoMoodEngine.AutoMoodResult? = null,
+    onOpenProfileSettings: (() -> Unit)? = null
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -235,29 +240,24 @@ fun UserMenuPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFF6366F1),
-                                            Color(0xFF34D399),
-                                            Color(0xFFEA580C)
-                                        )
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = avatarLetter,
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
+                        ProfileAvatarBadge(
+                            settings = settings,
+                            fallbackInitial = avatarLetter,
+                            size = 54.dp,
+                            enabledForSlot = settings.profileAvatarShowInDrawer,
+                            autoMood = autoMood,
+                            chipBg = pillBg,
+                            borderColor = Color.White.copy(alpha = 0.25f),
+                            iconTint = textPrimary,
+                            modifier = Modifier.then(
+                                if (onOpenProfileSettings != null) {
+                                    Modifier.clickable {
+                                        onDismiss()
+                                        onOpenProfileSettings()
+                                    }
+                                } else Modifier
                             )
-                        }
+                        )
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp)

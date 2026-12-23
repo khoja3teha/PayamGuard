@@ -86,6 +86,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.payamguard.sms.data.AppSettings
+import ir.payamguard.sms.domain.AvatarAutoMoodEngine
 
 /* ══ Beui-style Settings UI Kit ═════════════════════════════════════════════
    Minimal, high-contrast grouped cards, monochrome icon badges, crisp
@@ -246,7 +248,10 @@ fun BeuiIdentityCard(
     title: String,
     badge: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    avatarSettings: AppSettings? = null,
+    autoMood: AvatarAutoMoodEngine.AutoMoodResult? = null,
+    fallbackInitial: String? = null
 ) {
     val isDark = BeuiSettingsTokens.isDark()
     val cardBg = BeuiSettingsTokens.cardBg()
@@ -266,23 +271,33 @@ fun BeuiIdentityCard(
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(LocalAppPaletteTokens.current.accent, LocalAppPaletteTokens.current.accentSecondary)
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Shield,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
+        if (avatarSettings != null && avatarSettings.profileAvatarEnabled) {
+            ProfileAvatarBadge(
+                settings = avatarSettings,
+                fallbackInitial = fallbackInitial,
+                size = 46.dp,
+                enabledForSlot = true,
+                autoMood = autoMood
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(LocalAppPaletteTokens.current.accent, LocalAppPaletteTokens.current.accentSecondary)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Shield,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {

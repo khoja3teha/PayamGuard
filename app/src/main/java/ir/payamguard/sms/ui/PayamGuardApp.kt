@@ -136,7 +136,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, COLOR_PALETTES, TAB_BAR, PLATEN_MODE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
+    HUB, PROFILE, APPEARANCE, COLOR_PALETTES, TAB_BAR, PLATEN_MODE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -161,6 +161,7 @@ fun PayamGuardApp(
     val rules by viewModel.rules.collectAsState()
     val contactPrefs by viewModel.contactPrefs.collectAsState()
     val smsStats by viewModel.smsStats.collectAsState()
+    val autoMood by viewModel.autoMoodResult.collectAsState()
     val appCtx = LocalContext.current
     var savedCardsCount by remember { mutableIntStateOf(BankCardStore.loadCards(appCtx).size) }
     val learnedTokens by viewModel.learnedTokens.collectAsState()
@@ -184,9 +185,17 @@ fun PayamGuardApp(
     var showCommandPalette by remember { mutableStateOf(false) }
     var showSlideMenu by remember { mutableStateOf(false) }
     var showAppTour by remember { mutableStateOf(false) }
+    var showWelcomeIntro by remember { mutableStateOf(false) }
     val tourAnchors = remember { mutableStateMapOf<String, Rect>() }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
+
+    // Trigger first-launch liquid-ripple Welcome Intro once right after user sets default SMS app
+    LaunchedEffect(isDefaultSms, settings.hasSeenWelcomeIntro) {
+        if (isDefaultSms && !settings.hasSeenWelcomeIntro) {
+            showWelcomeIntro = true
+        }
+    }
 
     // Sync offline sound engine config whenever settings update
     LaunchedEffect(settings) {
@@ -382,6 +391,7 @@ fun PayamGuardApp(
                                         HomeSubView.ABOUT -> strings.aboutTitle
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
+                                            SettingsCategory.PROFILE -> if (settings.language == "en") "Profile & Avatar" else "پروفایل و آواتار"
                                             SettingsCategory.APPEARANCE -> strings.sectionAppearance
                                             SettingsCategory.COLOR_PALETTES -> if (settings.language == "en") "Color Palettes" else "پالت‌های رنگی"
                                             SettingsCategory.TAB_BAR -> if (settings.language == "en") "Tab Bar Styles" else "سبک نوار تب پایین"
@@ -558,7 +568,8 @@ fun PayamGuardApp(
                                     val isEn = settings.language == "en"
                                     val isDarkHdr = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                                     val ownerProfileTop = remember { DeviceOwnerProfileLoader.load(appCtx) }
-                                    val ownerInitial = ownerProfileTop.displayName?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
+                                    val resolvedOwnerNameTop = settings.profileDisplayName.ifBlank { ownerProfileTop.displayName ?: "" }
+                                    val ownerInitial = resolvedOwnerNameTop.trim().firstOrNull()?.uppercaseChar()?.toString()
                                     val headerTitle = if (inboxQuickFilter == "UNREAD") {
                                         if (isEn) "Unread" else "خوانده‌نشده"
                                     } else {
@@ -593,43 +604,27 @@ fun PayamGuardApp(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                // آیکون پروفایل بزرگ‌تر با خواندن آفلاین نام کاربر از سیستم
+                                                // آیکون پروفایل ۵۰dp با پشتیبانی از آواتار متحرک آفلاین و تشخیص خودکار احساس
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(50.dp)
                                                         .onGloballyPositioned { tourAnchors["profile_avatar"] = it.boundsInRoot() }
                                                         .clip(CircleShape)
-                                                        .background(
-                                                            if (ownerInitial != null) {
-                                                                Brush.linearGradient(
-                                                                    listOf(Color(0xFF6366F1), Color(0xFF34D399))
-                                                                )
-                                                            } else {
-                                                                SolidColor(chipBg)
-                                                            }
-                                                        )
-                                                        .border(1.dp, chipBorder, CircleShape)
                                                         .clickable {
                                                             SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
                                                             showSlideMenu = true
                                                         },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    if (ownerInitial != null) {
-                                                        Text(
-                                                            text = ownerInitial,
-                                                            color = Color.White,
-                                                            fontSize = 19.sp,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Person,
-                                                            contentDescription = "Profile Menu",
-                                                            tint = MaterialTheme.colorScheme.onBackground,
-                                                            modifier = Modifier.size(25.dp)
-                                                        )
-                                                    }
+                                                    ProfileAvatarBadge(
+                                                        settings = settings,
+                                                        fallbackInitial = ownerInitial,
+                                                        size = 50.dp,
+                                                        enabledForSlot = settings.profileAvatarShowInHome,
+                                                        autoMood = autoMood,
+                                                        chipBg = chipBg,
+                                                        borderColor = chipBorder,
+                                                        iconTint = MaterialTheme.colorScheme.onBackground
+                                                    )
                                                 }
                                                 Text(
                                                     text = headerTitle,
@@ -806,6 +801,10 @@ fun PayamGuardApp(
                                             if (settings.appLockEnabled && settings.appLockPasscodeHash.isNotBlank()) {
                                                 isAppLocked = true
                                             }
+                                        },
+                                        onReplayWelcomeIntro = {
+                                            subView = HomeSubView.LIST
+                                            showWelcomeIntro = true
                                         }
                                     )
                                     HomeSubView.STATS -> SmsStatsDashboardScreen(
@@ -1000,10 +999,17 @@ fun PayamGuardApp(
                     }
 
                     val ownerProfileMenu = remember { DeviceOwnerProfileLoader.load(appCtx) }
+                    val drawerProfileTitle = settings.profileDisplayName.ifBlank { ownerProfileMenu.displayName ?: appTitle }
+                    val drawerProfileSubtitle = if (settings.profileAvatarEnabled && settings.profileAvatarAutoMood && autoMood != null) {
+                        val curMood = autoMood!!
+                        if (settings.language == "en") "Auto · ${curMood.reasonEn}" else "خودکار · ${curMood.reasonFa}"
+                    } else {
+                        ownerProfileMenu.email ?: strings.slidePanelDesc
+                    }
                     UserMenuPanel(
                         visible = showSlideMenu,
-                        title = ownerProfileMenu.displayName ?: appTitle,
-                        subtitle = ownerProfileMenu.email ?: strings.slidePanelDesc,
+                        title = drawerProfileTitle,
+                        subtitle = drawerProfileSubtitle,
                         badgeLabel = if (settings.language == "en") "Offline" else "آفلاین",
                         items = listOf(
                             UserMenuActionItem(
@@ -1062,7 +1068,13 @@ fun PayamGuardApp(
                         onThemeChange = { newMode ->
                             viewModel.updateSettings { it.copy(themeMode = newMode) }
                         },
-                        onDismiss = { showSlideMenu = false }
+                        onDismiss = { showSlideMenu = false },
+                        settings = settings,
+                        autoMood = autoMood,
+                        onOpenProfileSettings = {
+                            settingsCat = SettingsCategory.PROFILE
+                            subView = HomeSubView.SETTINGS
+                        }
                     )
 
                     if (showAppTour) {
@@ -1083,6 +1095,18 @@ fun PayamGuardApp(
                             appTitle = appTitle,
                             isEnglish = settings.language == "en",
                             onRequestDefaultSms = onRequestDefaultSms
+                        )
+                    }
+
+                    if (showWelcomeIntro && isDefaultSms) {
+                        AmessagesWelcomeRippleIntro(
+                            appName = appTitle,
+                            onFinished = {
+                                showWelcomeIntro = false
+                                if (!settings.hasSeenWelcomeIntro) {
+                                    viewModel.updateSettings { it.copy(hasSeenWelcomeIntro = true) }
+                                }
+                            }
                         )
                     }
                 }
@@ -3166,10 +3190,12 @@ private fun CategorizedSettingsScreen(
     onStartPasscodeSetup: () -> Unit = {},
     onStartPasscodeChange: () -> Unit = {},
     onStartPasscodeDisable: () -> Unit = {},
-    onLockNow: () -> Unit = {}
+    onLockNow: () -> Unit = {},
+    onReplayWelcomeIntro: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val autoMood by viewModel.autoMoodResult.collectAsState()
     val isDefaultSms by viewModel.isDefaultSms.collectAsState()
     val isEn = settings.language == "en"
     val isDark = when (settings.themeMode) {
@@ -3235,18 +3261,38 @@ private fun CategorizedSettingsScreen(
                     fun matches(vararg terms: String): Boolean =
                         q.isEmpty() || terms.any { it.lowercase().contains(q) }
 
+                    val settingsOwnerProfile = remember { DeviceOwnerProfileLoader.load(context) }
+                    val resolvedProfileName = settings.profileDisplayName.ifBlank { settingsOwnerProfile.displayName ?: appDisplayName }
+                    val activeVisiChar = VisiCharacter.fromId(settings.profileAvatarCharacter)
+                    val activeVisiFeeling = resolveEffectiveVisiFeeling(settings, autoMood)
                     if (q.isEmpty()) {
                         Spacer(Modifier.height(14.dp))
-                        // Identity card matching Maya Collins [Pro] card in reference
                         BeuiIdentityCard(
-                            title = appDisplayName,
+                            title = resolvedProfileName,
                             badge = if (isEn) "Offline" else "آفلاین",
-                            subtitle = if (isEn) "100% Offline · SMS Privacy Shield" else "کاملاً آفلاین · محافظ هوشمند پیامک",
-                            onClick = { onSelectCategory(SettingsCategory.IDENTITY) }
+                            subtitle = when {
+                                settings.profileAvatarEnabled && settings.profileAvatarAutoMood && autoMood != null -> {
+                                    val m = autoMood!!
+                                    if (isEn) "Auto Mood · ${m.reasonEn}" else "حالت خودکار · ${m.reasonFa}"
+                                }
+                                settings.profileAvatarEnabled -> {
+                                    if (isEn) "Avatar: ${activeVisiChar.titleEn} · ${activeVisiFeeling.titleEn}"
+                                    else "آواتار: ${activeVisiChar.titleFa} · ${activeVisiFeeling.titleFa}"
+                                }
+                                else -> {
+                                    if (isEn) "100% Offline · Tap to customize profile"
+                                    else "کاملاً آفلاین · برای تنظیم پروفایل لمس کنید"
+                                }
+                            },
+                            onClick = { onSelectCategory(SettingsCategory.PROFILE) },
+                            avatarSettings = settings,
+                            autoMood = autoMood,
+                            fallbackInitial = resolvedProfileName.trim().firstOrNull()?.uppercaseChar()?.toString()
                         )
                     }
 
                     // SECTION 1: GENERAL
+                    val showProfileRow = matches("profile", "avatar", "visi", "mood", "auto", "sprout", "sentinel", "پروفایل", "آواتار", "کاراکتر", "احساس", "خودکار")
                     val showNotifToggle = matches("notifications", "اعلان", "نوتیفیکیشن", strings.notifEnabledTitle)
                     val showAppearance = matches("appearance", "theme", "font", "color", "accent", "ظاهر", "تم", "فونت", "رنگ", strings.sectionAppearance)
                     val showColorPalettes = matches("palette", "color", "theme", "glacier", "cherry", "mint", "gold", "teal", "violet", "پالت", "رنگ", "تم")
@@ -3257,11 +3303,28 @@ private fun CategorizedSettingsScreen(
                     val showCalendar = matches("calendar", "date", "jalali", "gregorian", "تقویم", "تاریخ", "شمسی", "میلادی", strings.sectionCalendar)
                     val activeTabStyle = HomeTabBarStyle.fromId(settings.tabBarStyle)
 
-                    if (showNotifToggle || showAppearance || showColorPalettes || showTabBarStyle || showLanguage || showWallpaper || showCalendar) {
+                    if (showProfileRow || showNotifToggle || showAppearance || showColorPalettes || showTabBarStyle || showLanguage || showWallpaper || showCalendar) {
                         BeuiSettingsSectionHeader(if (isEn) "General" else "عمومی")
                         BeuiSettingsGroup {
                             var first = true
+                            if (showProfileRow) {
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Person,
+                                    title = if (isEn) "Profile & Animated Avatar" else "تنظیمات پروفایل و آواتار متحرک",
+                                    valueText = when {
+                                        !settings.profileAvatarEnabled -> if (isEn) "Off" else "خاموش"
+                                        settings.profileAvatarAutoMood -> if (isEn) "Auto" else "خودکار"
+                                        else -> if (isEn) activeVisiChar.titleEn else activeVisiChar.titleFa
+                                    },
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        onSelectCategory(SettingsCategory.PROFILE)
+                                    }
+                                )
+                            }
                             if (showNotifToggle) {
+                                if (!first) BeuiRowDivider()
                                 first = false
                                 BeuiToggleRow(
                                     icon = Icons.Default.Notifications,
@@ -3554,7 +3617,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.6" else "نسخه ۱.۹.۶",
+                        text = if (isEn) "Version 1.9.7" else "نسخه ۱.۹.۷",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3562,6 +3625,171 @@ private fun CategorizedSettingsScreen(
                             .fillMaxWidth()
                             .padding(top = 6.dp, bottom = 24.dp)
                     )
+                }
+
+                SettingsCategory.PROFILE -> {
+                    val ownerProf = remember { DeviceOwnerProfileLoader.load(context) }
+                    var profileNameInput by remember(settings.profileDisplayName) { mutableStateOf(settings.profileDisplayName) }
+                    val currentChar = VisiCharacter.fromId(settings.profileAvatarCharacter)
+                    val effectiveFeeling = resolveEffectiveVisiFeeling(settings, autoMood)
+                    val effectiveActivity = resolveEffectiveVisiActivity(settings, autoMood)
+                    val currentColor = VisiColor.fromId(settings.profileAvatarColor)
+                    val effectiveName = settings.profileDisplayName.ifBlank { ownerProf.displayName ?: appDisplayName }
+
+                    Text(
+                        text = if (isEn) {
+                            "100% offline animated profile avatar. Customize character & color, let Auto Mood read your recent chats & bank alerts locally, or turn it off anytime."
+                        } else {
+                            "آواتار متحرک و کاملاً آفلاین برای پروفایل شما؛ می‌توانید کاراکتر و رنگ آن را انتخاب کنید، تشخیص خودکار احساس از روی چت‌ها و پیامک‌های بانکی را روشن کنید یا هر زمان خواستید خاموشش کنید."
+                        },
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 14.dp)
+                    )
+
+                    ProfileAvatarStudioStage(
+                        settings = settings,
+                        autoMood = autoMood,
+                        displayName = effectiveName,
+                        isEnglish = isEn,
+                        onSelectCharacter = { ch -> viewModel.updateSettings { it.copy(profileAvatarCharacter = ch.id) } }
+                    )
+
+                    BeuiSettingsSectionHeader(if (isEn) "Profile Display" else "نمایش پروفایل")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.AutoAwesome,
+                            title = if (isEn) "Enable Animated Avatar" else "فعال‌سازی آواتار متحرک پروفایل",
+                            subtitle = if (isEn) "Turn off to use the classic initial/icon profile circle" else "با خاموش کردن، دایره پروفایل به حالت کلاسیک (حرف اول یا آیکون) برمی‌گردد",
+                            checked = settings.profileAvatarEnabled
+                        ) { enabled ->
+                            viewModel.updateSettings { it.copy(profileAvatarEnabled = enabled) }
+                            SoundEffectsManager.play(context, if (enabled) AmessagesSound.TOGGLE_ON else AmessagesSound.TOGGLE_OFF)
+                        }
+                        if (settings.profileAvatarEnabled) {
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Home,
+                                title = if (isEn) "Show in Home Header" else "نمایش در هدر صفحه اصلی",
+                                checked = settings.profileAvatarShowInHome
+                            ) { v -> viewModel.updateSettings { it.copy(profileAvatarShowInHome = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Menu,
+                                title = if (isEn) "Show in Slide-out Menu" else "نمایش در منوی کشویی",
+                                checked = settings.profileAvatarShowInDrawer
+                            ) { v -> viewModel.updateSettings { it.copy(profileAvatarShowInDrawer = v) } }
+                        }
+                        BeuiRowDivider(indented = false)
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            OutlinedTextField(
+                                value = profileNameInput,
+                                onValueChange = {
+                                    profileNameInput = it
+                                    viewModel.updateSettings { s -> s.copy(profileDisplayName = it) }
+                                },
+                                label = { Text(if (isEn) "Offline Profile Name" else "نام نمایشی پروفایل (آفلاین)") },
+                                placeholder = { Text(ownerProf.displayName ?: appDisplayName) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    if (settings.profileAvatarEnabled) {
+                        BeuiSettingsSectionHeader(if (isEn) "Smart Auto Mood (100% Offline)" else "تشخیص خودکار احساس (کاملاً آفلاین)")
+                        BeuiSettingsGroup {
+                            BeuiToggleRow(
+                                icon = Icons.Default.AutoFixHigh,
+                                title = if (isEn) "Auto Mood from Recent SMS" else "انتخاب خودکار احساس و فعالیت",
+                                subtitle = if (isEn) "Locally reads recent chats & bank SMS (ignoring spam) to adapt avatar mood" else "خواندن آفلاین آخرین پیام‌ها و پیامک‌های بانکی (بدون اسپم) برای تغییر خودکار حس آواتار",
+                                checked = settings.profileAvatarAutoMood
+                            ) { autoOn ->
+                                viewModel.updateSettings { it.copy(profileAvatarAutoMood = autoOn) }
+                                SoundEffectsManager.play(context, if (autoOn) AmessagesSound.STAR_POP else AmessagesSound.TOGGLE_OFF)
+                            }
+                            if (settings.profileAvatarAutoMood) {
+                                BeuiRowDivider()
+                                BeuiToggleRow(
+                                    icon = Icons.Default.AccountBalance,
+                                    title = if (isEn) "Include Bank Transactions" else "تحلیل پیامک‌های بانکی",
+                                    subtitle = if (isEn) "Salary & deposits -> Delighted · Heavy bills/withdrawals -> Startled" else "واریز و حقوق ← ذوق‌زده · برداشت سنگین یا قسط ← متعجب/خسته · رمز پویا ← کار",
+                                    checked = settings.profileAvatarAutoMoodFromBank
+                                ) { v -> viewModel.updateSettings { it.copy(profileAvatarAutoMoodFromBank = v) } }
+                                BeuiRowDivider()
+                                BeuiToggleRow(
+                                    icon = Icons.Default.ChatBubbleOutline,
+                                    title = if (isEn) "Include Personal Chats" else "تحلیل چت‌ها و گفتگوهای اخیر",
+                                    subtitle = if (isEn) "Detects warm, happy, curious, tired, or tense tones & emojis" else "تشخیص لحن صمیمی، شاد، کنجکاو، خسته یا پرتنش از روی متن و ایموجی‌ها",
+                                    checked = settings.profileAvatarAutoMoodFromChat
+                                ) { v -> viewModel.updateSettings { it.copy(profileAvatarAutoMoodFromChat = v) } }
+                                BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.Refresh,
+                                    title = if (isEn) "Analyze Inbox Now" else "تحلیل مجدد پیام‌های اخیر",
+                                    valueText = autoMood?.let { m -> if (isEn) m.reasonEn else m.reasonFa } ?: (if (isEn) "Tap to scan" else "لمس برای بررسی"),
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        viewModel.refreshAutoMoodNow()
+                                        Toast.makeText(context, if (isEn) "Auto mood updated offline" else "احساس آواتار به‌صورت آفلاین بروزرسانی شد", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Character (7 Types)" else "نوع کاراکتر (۷ مدل)")
+                        ProfileCharacterPickerGrid(
+                            selectedCharacter = currentChar, feeling = effectiveFeeling, activity = effectiveActivity,
+                            color = currentColor, isEnglish = isEn,
+                            onSelect = { ch -> viewModel.updateSettings { it.copy(profileAvatarCharacter = ch.id) } }
+                        )
+
+                        BeuiSettingsSectionHeader(
+                            if (settings.profileAvatarAutoMood) {
+                                if (isEn) "Feeling (Auto Active · Tap to Override)" else "حالت و احساس (خودکار فعال · لمس برای انتخاب دستی)"
+                            } else {
+                                if (isEn) "Feeling / Expression (11 Moods)" else "حالت و احساس (۱۱ حالت)"
+                            }
+                        )
+                        BeuiSettingsGroup {
+                            BeuiChipRow(
+                                title = if (isEn) "Choose Expression" else "انتخاب حالت چهره و واکنش",
+                                options = VisiFeeling.entries.map { f -> f.id to (if (isEn) f.titleEn else f.titleFa) },
+                                selected = effectiveFeeling.id
+                            ) { fid ->
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                viewModel.updateSettings { it.copy(profileAvatarAutoMood = false, profileAvatarFeeling = fid) }
+                            }
+                        }
+
+                        BeuiSettingsSectionHeader(
+                            if (settings.profileAvatarAutoMood) {
+                                if (isEn) "Activity (Auto Active · Tap to Override)" else "فعالیت و حرکت (خودکار فعال · لمس برای انتخاب دستی)"
+                            } else {
+                                if (isEn) "Activity / Motion (5 Modes)" else "فعالیت و حرکت (۵ حالت)"
+                            }
+                        )
+                        BeuiSettingsGroup {
+                            BeuiChipRow(
+                                title = if (isEn) "Animation Behavior" else "رفتار و انیمیشن آواتار",
+                                options = VisiActivity.entries.map { a -> a.id to (if (isEn) a.titleEn else a.titleFa) },
+                                selected = effectiveActivity.id
+                            ) { aid ->
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                viewModel.updateSettings { it.copy(profileAvatarAutoMood = false, profileAvatarActivity = aid) }
+                            }
+                        }
+
+                        BeuiSettingsSectionHeader(if (isEn) "Avatar Glow Color (10 Colors)" else "رنگ و درخشش آواتار (۱۰ رنگ)")
+                        ProfileColorSwatchStrip(
+                            selectedColor = currentColor,
+                            onSelect = { vc -> viewModel.updateSettings { it.copy(profileAvatarColor = vc.id) } }
+                        )
+                    }
+
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 SettingsCategory.APPEARANCE -> {
@@ -4329,13 +4557,53 @@ private fun CategorizedSettingsScreen(
                                 }
                             }
                             if (settings.popupOnIncomingSms) {
-                                BeuiRowDivider()
-                                BeuiToggleRow(
-                                    icon = Icons.Default.ChatBubbleOutline,
-                                    title = if (isEn) "Start as Floating Icon" else "شروع با آیکون شناور (دایره‌ای)",
-                                    subtitle = if (isEn) "Show a draggable floating icon first; tap to expand & reply" else "ابتدا آیکون شناور نمایش داده شود و با لمس آن پنجره پاسخ باز شود",
-                                    checked = settings.floatingBubbleIconEnabled
-                                ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
+                                BeuiRowDivider(indented = false)
+                                BeuiChipRow(
+                                    title = if (isEn) "Popup Style" else "سبک پاپ‌آپ پیامک",
+                                    options = listOf(
+                                        "CLASSIC" to (if (isEn) "Classic" else "کلاسیک (قبلی)"),
+                                        "MASCOT_ISLAND" to (if (isEn) "Cute Mascot Island" else "آواتار بامزه (جزیره هوشمند)")
+                                    ),
+                                    selected = settings.popupStyle
+                                ) { style ->
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                    viewModel.updateSettings { it.copy(popupStyle = style) }
+                                }
+                                if (settings.popupStyle == "MASCOT_ISLAND") {
+                                    BeuiRowDivider(indented = false)
+                                    BeuiChipRow(
+                                        title = if (isEn) "Mascot Position" else "محل ظاهر شدن آواتار",
+                                        options = listOf(
+                                            "TOP_CENTER" to (if (isEn) "Selfie Camera" else "اطراف دوربین سلفی"),
+                                            "TOP_RIGHT" to (if (isEn) "Top Right" else "بالا راست"),
+                                            "TOP_LEFT" to (if (isEn) "Top Left" else "بالا چپ"),
+                                            "FLOATING" to (if (isEn) "Floating Drag" else "شناور (قابل جابه‌جایی)")
+                                        ),
+                                        selected = settings.popupMascotPosition
+                                    ) { pos ->
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        viewModel.updateSettings { it.copy(popupMascotPosition = pos) }
+                                    }
+                                    Text(
+                                        text = if (isEn) {
+                                            "When an SMS arrives, the animated white mascot peeks out with waving hands and mood glow. Tap it to expand & reply, or swipe up to dismiss."
+                                        } else {
+                                            "هنگام دریافت پیامک، آواتار بامزه با دست تکان دادن و هاله رنگی ظاهر می‌شود؛ با لمس آن پنجره پیام و پاسخ سریع باز می‌شود و با سوایپ به بالا بسته می‌شود."
+                                        },
+                                        color = BeuiSettingsTokens.secondaryInk(),
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                } else {
+                                    BeuiRowDivider()
+                                    BeuiToggleRow(
+                                        icon = Icons.Default.ChatBubbleOutline,
+                                        title = if (isEn) "Start as Floating Icon" else "شروع با آیکون شناور (دایره‌ای)",
+                                        subtitle = if (isEn) "Show a draggable floating icon first; tap to expand & reply" else "ابتدا آیکون شناور نمایش داده شود و با لمس آن پنجره پاسخ باز شود",
+                                        checked = settings.floatingBubbleIconEnabled
+                                    ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
+                                }
                             }
                             BeuiRowDivider()
                             BeuiToggleRow(
@@ -4534,6 +4802,16 @@ private fun CategorizedSettingsScreen(
                             title = strings.setDefaultSmsBtn,
                             valueText = if (isDefaultSms) (if (isEn) "Active" else "فعال") else (if (isEn) "Not set" else "تنظیم نشده"),
                             onClick = onRequestDefaultSms
+                        )
+                        BeuiRowDivider()
+                        BeuiNavRow(
+                            icon = Icons.Default.PlayArrow,
+                            title = if (isEn) "Preview Welcome Intro" else "بازپخش صفحه خوش‌آمدگویی (ورودی موج‌دار)",
+                            valueText = if (isEn) "Replay" else "نمایش",
+                            onClick = {
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                onReplayWelcomeIntro()
+                            }
                         )
                     }
                     Spacer(Modifier.height(14.dp))
