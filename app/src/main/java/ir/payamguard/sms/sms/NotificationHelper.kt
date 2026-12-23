@@ -40,6 +40,7 @@ import kotlin.math.abs
 
 object NotificationHelper {
     const val CHANNEL_ID = "payamguard_sms_channel_v6"
+    const val CHANNEL_ID_SHADE = "payamguard_sms_shade_v1"
     const val KEY_TEXT_REPLY = "key_payamguard_text_reply"
 
     private data class NotifMessageRecord(
@@ -68,12 +69,12 @@ object NotificationHelper {
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val headsUpChannel = NotificationChannel(
                 CHANNEL_ID,
-                "پیامک‌های ورودی / Incoming SMS",
+                "پیامک‌های ورودی (بنر سیستم) / Incoming SMS Banner",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "اعلان پیامک‌های جدید، پاسخ سریع در نوار اعلان، کپی رمز پویا و حباب‌های گفتگو"
+                description = "اعلان استاندارد سیستم همراه با بنر بالای صفحه، پاسخ سریع و کپی رمز پویا"
                 enableVibration(true)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -81,9 +82,25 @@ object NotificationHelper {
                     setAllowBubbles(true)
                 }
             }
+            // IMPORTANCE_DEFAULT channel: plays sound/vibration & sits cleanly in status bar/shade
+            // WITHOUT firing Android/HyperOS's competing system Floating Notification banner!
+            val shadeOnlyChannel = NotificationChannel(
+                CHANNEL_ID_SHADE,
+                "پیامک‌های ورودی (بدون بنر مزاحم) / Incoming SMS Shade",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "نمایش اعلان در نوار بالا همراه با صدا و لرزش بدون تداخل با پاپ‌آپ یا آواتار برنامه"
+                enableVibration(true)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setAllowBubbles(false)
+                }
+            }
             val nm = context.getSystemService(NotificationManager::class.java)
             try { nm?.deleteNotificationChannel("payamguard_sms_channel_v5") } catch (_: Exception) {}
-            nm?.createNotificationChannel(channel)
+            nm?.createNotificationChannel(headsUpChannel)
+            nm?.createNotificationChannel(shadeOnlyChannel)
         }
     }
 
@@ -209,6 +226,16 @@ object NotificationHelper {
         val cy = size / 2f - (bounds.top + bounds.bottom) / 2f
         canvas.drawText(initial, cx, cy, textPaint)
         return bmp
+    }
+
+    fun resolveEffectivePopupMode(settings: AppSettings): String {
+        return when (settings.popupStyle) {
+            "MASCOT_ISLAND" -> if (settings.popupOnIncomingSms) "MASCOT_ISLAND" else "SHADE_ONLY"
+            "CLASSIC" -> if (settings.popupOnIncomingSms) "CLASSIC" else "SHADE_ONLY"
+            "SHADE_ONLY" -> "SHADE_ONLY"
+            "SYSTEM_BANNER" -> "SYSTEM_BANNER"
+            else -> if (settings.popupOnIncomingSms) "CLASSIC" else "SYSTEM_BANNER"
+        }
     }
 
     fun showIncomingSmsNotification(
@@ -348,7 +375,15 @@ object NotificationHelper {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val isDeviceLocked = keyguard?.isKeyguardLocked == true
 
-        val overlayPopupHandlesFloating = settings.popupOnIncomingSms && canDrawOverlays(context)
+        val effectivePopupMode = resolveEffectivePopupMode(settings)
+        val overlayActiveNow = !isDeviceLocked &&
+            (effectivePopupMode == "MASCOT_ISLAND" || effectivePopupMode == "CLASSIC") &&
+            canDrawOverlays(context)
+        val suppressSystemHeadsUp = !isDeviceLocked && (overlayActiveNow || effectivePopupMode == "SHADE_ONLY")
+        val activeChannelId = if (suppressSystemHeadsUp) CHANNEL_ID_SHADE else CHANNEL_ID
+        val activePriority = if (suppressSystemHeadsUp) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH
+
+        val overlayPopupHandlesFloating = overlayActiveNow
         val shouldBubble = if (overlayPopupHandlesFloating || isDeviceLocked) {
             false
         } else {
@@ -394,14 +429,14 @@ object NotificationHelper {
             settings.lockScreenNotifMode
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, activeChannelId)
             .setSmallIcon(R.drawable.ic_stat_amessages)
             .setLargeIcon(avatarBitmap)
             .setContentTitle(displayName)
             .setContentText(latestVisible)
             .setStyle(activeStyle)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(activePriority)
             .setOngoing(false)
             .setAutoCancel(true)
             .setShowWhen(true)
@@ -512,7 +547,7 @@ object NotificationHelper {
                 builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
             }
             "SENDER_ONLY" -> {
-                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                val publicNotif = NotificationCompat.Builder(context, activeChannelId)
                     .setSmallIcon(R.drawable.ic_stat_amessages)
                     .setLargeIcon(avatarBitmap)
                     .setContentTitle(displayName)
@@ -526,7 +561,7 @@ object NotificationHelper {
                 builder.setPublicVersion(publicNotif)
             }
             "MINIMAL" -> {
-                val publicNotif = NotificationCompat.Builder(context, CHANNEL_ID)
+                val publicNotif = NotificationCompat.Builder(context, activeChannelId)
                     .setSmallIcon(R.drawable.ic_stat_amessages)
                     .setContentTitle(appTitle)
                     .setContentText(if (isEn) "You have a new message" else "یک پیام جدید دریافت شد")
@@ -542,7 +577,7 @@ object NotificationHelper {
                 // FULL lock-screen mode: mark VISIBILITY_PUBLIC AND provide an expandable BigTextStyle
                 // publicVersion with non-auth actions so even OEMs that render publicVersion on lock screen
                 // expand smoothly when tapping the downward chevron (v).
-                val expandablePublicBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
+                val expandablePublicBuilder = NotificationCompat.Builder(context, activeChannelId)
                     .setSmallIcon(R.drawable.ic_stat_amessages)
                     .setLargeIcon(avatarBitmap)
                     .setContentTitle(displayName)

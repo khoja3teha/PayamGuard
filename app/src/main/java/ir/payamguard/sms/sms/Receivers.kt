@@ -97,20 +97,24 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         )
 
                         val shouldNotify = NotificationHelper.shouldShowNotification(body, settings, contactPref)
-                        if (settings.popupOnIncomingSms && shouldNotify) {
+                        val popupMode = NotificationHelper.resolveEffectivePopupMode(settings)
+                        val wantsOverlay = popupMode == "MASCOT_ISLAND" || popupMode == "CLASSIC"
+                        if (shouldNotify) {
                             val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                             val isLocked = keyguard?.isKeyguardLocked == true
-                            if (!isLocked && NotificationHelper.canDrawOverlays(context)) {
+                            if (!isLocked && wantsOverlay && NotificationHelper.canDrawOverlays(context)) {
                                 FloatingSmsOverlayService.show(
                                     context = context,
                                     address = address,
                                     displayName = displayName,
                                     body = body,
-                                    startAsBubble = settings.floatingBubbleIconEnabled
+                                    startAsBubble = settings.floatingBubbleIconEnabled,
+                                    popupStyle = popupMode,
+                                    mascotPosition = settings.popupMascotPosition
                                 )
                             } else if (isLocked && settings.popupShowOnLockScreen && settings.lockScreenNotifMode != "HIDDEN") {
                                 launchIncomingPopup(context, address, displayName, body, timestamp)
-                            } else if (!isLocked) {
+                            } else if (!isLocked && wantsOverlay) {
                                 launchIncomingPopup(context, address, displayName, body, timestamp)
                             }
                         }

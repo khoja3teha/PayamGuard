@@ -48,7 +48,7 @@ data class AppSettings(
     val popupShowOnLockScreen: Boolean = false,
     val lockScreenNotifMode: String = "FULL", // "FULL", "SENDER_ONLY", "MINIMAL", "HIDDEN"
     val floatingBubbleIconEnabled: Boolean = false,
-    val popupStyle: String = "CLASSIC",           // "CLASSIC", "MASCOT_ISLAND"
+    val popupStyle: String = "SYSTEM_BANNER",     // "SYSTEM_BANNER", "MASCOT_ISLAND", "CLASSIC", "SHADE_ONLY"
     val popupMascotPosition: String = "TOP_CENTER", // "TOP_CENTER", "TOP_RIGHT", "TOP_LEFT", "FLOATING" 
     val notifFilterMode: String = "ALL",
     val bubblesMode: String = "ALL",
@@ -154,6 +154,8 @@ class SettingsPrefs(context: Context) {
         popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", false),
         lockScreenNotifMode = prefs.getString("notif_lock_screen_mode", if (prefs.getBoolean("notif_hide_body", false)) "MINIMAL" else "FULL") ?: "FULL",
         floatingBubbleIconEnabled = prefs.getBoolean("floating_bubble_icon", false),
+        popupStyle = prefs.getString("popup_style", if (prefs.getBoolean("popup_incoming_sms", true)) "CLASSIC" else "SYSTEM_BANNER") ?: "SYSTEM_BANNER",
+        popupMascotPosition = prefs.getString("popup_mascot_position", "TOP_CENTER") ?: "TOP_CENTER",
         notifFilterMode = prefs.getString("notif_filter_mode", "ALL") ?: "ALL",
         bubblesMode = prefs.getString("bubbles_mode", "ALL") ?: "ALL",
         swipeRightAction = prefs.getString("swipe_right", "ARCHIVE") ?: "ARCHIVE",
@@ -245,6 +247,8 @@ class SettingsPrefs(context: Context) {
             .putBoolean("popup_lock_screen", s.popupShowOnLockScreen)
             .putString("notif_lock_screen_mode", s.lockScreenNotifMode)
             .putBoolean("floating_bubble_icon", s.floatingBubbleIconEnabled)
+            .putString("popup_style", s.popupStyle)
+            .putString("popup_mascot_position", s.popupMascotPosition)
             .putString("notif_filter_mode", s.notifFilterMode)
             .putString("bubbles_mode", s.bubblesMode)
             .putString("swipe_right", s.swipeRightAction)

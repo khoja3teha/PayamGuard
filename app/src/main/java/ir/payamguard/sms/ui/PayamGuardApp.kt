@@ -3617,7 +3617,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.7" else "نسخه ۱.۹.۷",
+                        text = if (isEn) "Version 1.9.8" else "نسخه ۱.۹.۸",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -4543,68 +4543,88 @@ private fun CategorizedSettingsScreen(
                             )
                         }
 
-                        BeuiSettingsSectionHeader(if (isEn) "Popup & Floating Icon" else "پاپ‌آپ و آیکون شناور")
+                        val activeAlertMode = NotificationHelper.resolveEffectivePopupMode(settings)
+                        val isOverlayMode = activeAlertMode == "MASCOT_ISLAND" || activeAlertMode == "CLASSIC"
+
+                        BeuiSettingsSectionHeader(if (isEn) "Outside-App Alert & Popup Style" else "نحوه نمایش پیام جدید خارج از برنامه")
                         BeuiSettingsGroup {
-                            BeuiToggleRow(
-                                icon = Icons.Default.OpenInNew,
-                                title = if (isEn) "Floating SMS Popup" else "پاپ‌آپ پاسخ سریع خارج از برنامه",
-                                subtitle = if (isEn) "Reply over videos & apps without opening Amessages" else "پاسخ سریع روی فیلم و برنامه‌های دیگر بدون ورود به برنامه",
-                                checked = settings.popupOnIncomingSms
-                            ) { v ->
-                                viewModel.updateSettings { it.copy(popupOnIncomingSms = v) }
-                                if (v && !NotificationHelper.canDrawOverlays(context)) {
+                            BeuiChipRow(
+                                title = if (isEn) "Choose One Alert Mode (No Overlap)" else "انتخاب حالت نمایش (بدون تداخل)",
+                                options = listOf(
+                                    "SYSTEM_BANNER" to (if (isEn) "System Banner" else "بنر استاندارد سیستم"),
+                                    "MASCOT_ISLAND" to (if (isEn) "Cute Mascot" else "آواتار بامزه (جزیره)"),
+                                    "CLASSIC" to (if (isEn) "Classic Popup" else "پاپ‌آپ کلاسیک / شناور"),
+                                    "SHADE_ONLY" to (if (isEn) "Shade Only" else "فقط در نوار اعلان")
+                                ),
+                                selected = activeAlertMode
+                            ) { mode ->
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                val wantsOverlay = mode == "MASCOT_ISLAND" || mode == "CLASSIC"
+                                viewModel.updateSettings {
+                                    it.copy(
+                                        popupStyle = mode,
+                                        popupOnIncomingSms = wantsOverlay
+                                    )
+                                }
+                                if (wantsOverlay && !NotificationHelper.canDrawOverlays(context)) {
                                     NotificationHelper.openOverlayPermissionSettings(context)
                                 }
                             }
-                            if (settings.popupOnIncomingSms) {
+                            BeuiRowDivider(indented = false)
+                            Text(
+                                text = when (activeAlertMode) {
+                                    "MASCOT_ISLAND" -> if (isEn) {
+                                        "The cute white mascot peeks out around your selfie camera without any duplicate system banner. Tap to expand & reply, swipe up to dismiss."
+                                    } else {
+                                        "آواتار بامزه اطراف دوربین سلفی ظاهر می‌شود و بنر سیستم به‌صورت خودکار مخفی می‌ماند تا تداخلی پیش نیاید. با لمس باز می‌شود و با سوایپ به بالا بسته می‌شود."
+                                    }
+                                    "CLASSIC" -> if (isEn) {
+                                        "Shows the classic floating quick-reply card or draggable bubble without duplicate system banners."
+                                    } else {
+                                        "کارت پاسخ سریع کلاسیک یا آیکون شناور دایره‌ای بدون تداخل با بنر سیستم نمایش داده می‌شود."
+                                    }
+                                    "SHADE_ONLY" -> if (isEn) {
+                                        "No floating banner or popup — new messages stay quietly in the top notification shade."
+                                    } else {
+                                        "بدون هیچ پاپ‌آپ یا بنر شناوری؛ پیام‌های جدید فقط در نوار اعلان بالای گوشی قرار می‌گیرند."
+                                    }
+                                    else -> if (isEn) {
+                                        "Uses Android / HyperOS native floating banner at the top of the screen with Mark as Read & Reply."
+                                    } else {
+                                        "از بنر استاندارد بالای صفحه خود گوشی (Floating notification) همراه با دکمه پاسخ و خوانده شد استفاده می‌کند."
+                                    }
+                                },
+                                color = BeuiSettingsTokens.secondaryInk(),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            )
+
+                            if (activeAlertMode == "MASCOT_ISLAND") {
                                 BeuiRowDivider(indented = false)
                                 BeuiChipRow(
-                                    title = if (isEn) "Popup Style" else "سبک پاپ‌آپ پیامک",
+                                    title = if (isEn) "Mascot Position" else "محل ظاهر شدن آواتار",
                                     options = listOf(
-                                        "CLASSIC" to (if (isEn) "Classic" else "کلاسیک (قبلی)"),
-                                        "MASCOT_ISLAND" to (if (isEn) "Cute Mascot Island" else "آواتار بامزه (جزیره هوشمند)")
+                                        "TOP_CENTER" to (if (isEn) "Selfie Camera" else "اطراف دوربین سلفی"),
+                                        "TOP_RIGHT" to (if (isEn) "Top Right" else "بالا راست"),
+                                        "TOP_LEFT" to (if (isEn) "Top Left" else "بالا چپ"),
+                                        "FLOATING" to (if (isEn) "Floating Drag" else "شناور (قابل جابه‌جایی)")
                                     ),
-                                    selected = settings.popupStyle
-                                ) { style ->
+                                    selected = settings.popupMascotPosition
+                                ) { pos ->
                                     SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
-                                    viewModel.updateSettings { it.copy(popupStyle = style) }
+                                    viewModel.updateSettings { it.copy(popupMascotPosition = pos) }
                                 }
-                                if (settings.popupStyle == "MASCOT_ISLAND") {
-                                    BeuiRowDivider(indented = false)
-                                    BeuiChipRow(
-                                        title = if (isEn) "Mascot Position" else "محل ظاهر شدن آواتار",
-                                        options = listOf(
-                                            "TOP_CENTER" to (if (isEn) "Selfie Camera" else "اطراف دوربین سلفی"),
-                                            "TOP_RIGHT" to (if (isEn) "Top Right" else "بالا راست"),
-                                            "TOP_LEFT" to (if (isEn) "Top Left" else "بالا چپ"),
-                                            "FLOATING" to (if (isEn) "Floating Drag" else "شناور (قابل جابه‌جایی)")
-                                        ),
-                                        selected = settings.popupMascotPosition
-                                    ) { pos ->
-                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
-                                        viewModel.updateSettings { it.copy(popupMascotPosition = pos) }
-                                    }
-                                    Text(
-                                        text = if (isEn) {
-                                            "When an SMS arrives, the animated white mascot peeks out with waving hands and mood glow. Tap it to expand & reply, or swipe up to dismiss."
-                                        } else {
-                                            "هنگام دریافت پیامک، آواتار بامزه با دست تکان دادن و هاله رنگی ظاهر می‌شود؛ با لمس آن پنجره پیام و پاسخ سریع باز می‌شود و با سوایپ به بالا بسته می‌شود."
-                                        },
-                                        color = BeuiSettingsTokens.secondaryInk(),
-                                        fontSize = 12.sp,
-                                        lineHeight = 18.sp,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                } else {
-                                    BeuiRowDivider()
-                                    BeuiToggleRow(
-                                        icon = Icons.Default.ChatBubbleOutline,
-                                        title = if (isEn) "Start as Floating Icon" else "شروع با آیکون شناور (دایره‌ای)",
-                                        subtitle = if (isEn) "Show a draggable floating icon first; tap to expand & reply" else "ابتدا آیکون شناور نمایش داده شود و با لمس آن پنجره پاسخ باز شود",
-                                        checked = settings.floatingBubbleIconEnabled
-                                    ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
-                                }
+                            } else if (activeAlertMode == "CLASSIC") {
+                                BeuiRowDivider()
+                                BeuiToggleRow(
+                                    icon = Icons.Default.ChatBubbleOutline,
+                                    title = if (isEn) "Start as Floating Icon" else "شروع با آیکون شناور (دایره‌ای)",
+                                    subtitle = if (isEn) "Show a draggable floating icon first; tap to expand & reply" else "ابتدا آیکون شناور نمایش داده شود و با لمس آن پنجره پاسخ باز شود",
+                                    checked = settings.floatingBubbleIconEnabled
+                                ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
                             }
+
                             BeuiRowDivider()
                             BeuiToggleRow(
                                 icon = Icons.Default.Lock,
@@ -4612,7 +4632,8 @@ private fun CategorizedSettingsScreen(
                                 subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید روی صفحه قفل",
                                 checked = settings.popupShowOnLockScreen
                             ) { v -> viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) } }
-                            if (settings.popupOnIncomingSms) {
+
+                            if (isOverlayMode) {
                                 BeuiRowDivider()
                                 BeuiNavRow(
                                     icon = if (hasOverlayPerm) Icons.Default.CheckCircle else Icons.Default.Layers,
@@ -4626,15 +4647,21 @@ private fun CategorizedSettingsScreen(
                                 BeuiRowDivider()
                                 BeuiNavRow(
                                     icon = Icons.Default.PlayArrow,
-                                    title = if (isEn) "Test Floating Popup" else "تست پاپ‌آپ و آیکون شناور",
+                                    title = if (activeAlertMode == "MASCOT_ISLAND") {
+                                        if (isEn) "Test Cute Mascot Island" else "تست آواتار بامزه (جزیره هوشمند)"
+                                    } else {
+                                        if (isEn) "Test Classic Floating Popup" else "تست پاپ‌آپ کلاسیک و آیکون شناور"
+                                    },
                                     onClick = {
                                         if (NotificationHelper.canDrawOverlays(context)) {
                                             FloatingSmsOverlayService.show(
                                                 context = context,
                                                 address = "Amessages",
                                                 displayName = if (isEn) "Amessages Test" else "تست Amessages",
-                                                body = if (isEn) "Tap here to reply without leaving your current app!" else "می‌توانید همین‌جا پاسخ دهید یا آن را به آیکون شناور تبدیل کنید!",
-                                                startAsBubble = settings.floatingBubbleIconEnabled
+                                                body = if (isEn) "Tap the mascot to expand & reply! Code: 48291" else "روی آواتار بزنید تا باز شود و پاسخ دهید! کد: 48291",
+                                                startAsBubble = settings.floatingBubbleIconEnabled,
+                                                popupStyle = activeAlertMode,
+                                                mascotPosition = settings.popupMascotPosition
                                             )
                                         } else {
                                             Toast.makeText(

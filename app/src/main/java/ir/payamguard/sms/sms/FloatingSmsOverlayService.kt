@@ -60,6 +60,8 @@ class FloatingSmsOverlayService : Service() {
     private var currentDisplayName: String = ""
     private var currentBody: String = ""
     private var unreadCount: Int = 1
+    private var activePopupStyle: String = "CLASSIC"
+    private var activeMascotPosition: String = "TOP_CENTER" 
 
     private var lastBubbleX: Int = 24
     private var lastBubbleY: Int = 280
@@ -118,7 +120,14 @@ class FloatingSmsOverlayService : Service() {
         currentBody = body
 
         val currentSettings = SettingsPrefs(this).load()
-        isExpanded = if (currentSettings.popupStyle == "MASCOT_ISLAND") {
+        activePopupStyle = intent.getStringExtra(EXTRA_POPUP_STYLE)
+            ?.takeIf { it.isNotBlank() }
+            ?: currentSettings.popupStyle
+        activeMascotPosition = intent.getStringExtra(EXTRA_MASCOT_POSITION)
+            ?.takeIf { it.isNotBlank() }
+            ?: currentSettings.popupMascotPosition
+
+        isExpanded = if (activePopupStyle == "MASCOT_ISLAND") {
             false
         } else {
             !startAsBubble
@@ -239,11 +248,11 @@ class FloatingSmsOverlayService : Service() {
         removeCurrentView()
         val settings = SettingsPrefs(this).load()
         val isEn = settings.language == "en"
-        if (settings.popupStyle == "MASCOT_ISLAND") {
+        if (activePopupStyle == "MASCOT_ISLAND") {
             if (isExpanded) {
-                showMascotExpandedCard(isEn, settings.popupMascotPosition)
+                showMascotExpandedCard(isEn, activeMascotPosition)
             } else {
-                showMascotIslandPill(isEn, settings.popupMascotPosition)
+                showMascotIslandPill(isEn, activeMascotPosition)
             }
         } else {
             if (isExpanded) {
@@ -694,6 +703,12 @@ class FloatingSmsOverlayService : Service() {
         }
         pill.addView(mascotView, LinearLayout.LayoutParams(dp(44), dp(36)))
 
+        // When anchored around the selfie camera (TOP_CENTER), leave a clean dark center gap
+        // so the punch-hole lens sits inside the black island without covering the mascot or text.
+        if (positionMode == "TOP_CENTER") {
+            pill.addView(View(this), LinearLayout.LayoutParams(dp(26), dp(1)))
+        }
+
         val labelCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6), 0, dp(4), 0)
@@ -1073,13 +1088,17 @@ class FloatingSmsOverlayService : Service() {
         const val EXTRA_DISPLAY_NAME = "extra_overlay_display_name"
         const val EXTRA_BODY = "extra_overlay_body"
         const val EXTRA_START_AS_BUBBLE = "extra_overlay_start_as_bubble"
+        const val EXTRA_POPUP_STYLE = "extra_overlay_popup_style"
+        const val EXTRA_MASCOT_POSITION = "extra_overlay_mascot_position"
 
         fun show(
             context: Context,
             address: String,
             displayName: String,
             body: String,
-            startAsBubble: Boolean
+            startAsBubble: Boolean,
+            popupStyle: String = "",
+            mascotPosition: String = ""
         ) {
             try {
                 val intent = Intent(context, FloatingSmsOverlayService::class.java).apply {
@@ -1087,6 +1106,8 @@ class FloatingSmsOverlayService : Service() {
                     putExtra(EXTRA_DISPLAY_NAME, displayName)
                     putExtra(EXTRA_BODY, body)
                     putExtra(EXTRA_START_AS_BUBBLE, startAsBubble)
+                    if (popupStyle.isNotBlank()) putExtra(EXTRA_POPUP_STYLE, popupStyle)
+                    if (mascotPosition.isNotBlank()) putExtra(EXTRA_MASCOT_POSITION, mascotPosition)
                 }
                 context.startService(intent)
             } catch (_: Throwable) {}
