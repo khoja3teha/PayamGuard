@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.4")
+                put("appVersion", "1.9.5")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -572,6 +572,9 @@ object OfflineBackupManager {
         put("soundSendReceiveEnabled", s.soundSendReceiveEnabled)
         put("soundUiClicksEnabled", s.soundUiClicksEnabled)
         put("soundRespectSilentMode", s.soundRespectSilentMode)
+        put("platenTypeMode", s.platenTypeMode)
+        put("platenLampOn", s.platenLampOn)
+        put("platenSoundsEnabled", s.platenSoundsEnabled)
     }
 
     private fun deserializeSettings(o: JSONObject, fallback: AppSettings): AppSettings = fallback.copy(
@@ -637,6 +640,9 @@ object OfflineBackupManager {
         soundEffectsVolume = o.optDouble("soundEffectsVolume", fallback.soundEffectsVolume.toDouble()).toFloat(),
         soundSendReceiveEnabled = o.optBoolean("soundSendReceiveEnabled", fallback.soundSendReceiveEnabled),
         soundUiClicksEnabled = o.optBoolean("soundUiClicksEnabled", fallback.soundUiClicksEnabled),
-        soundRespectSilentMode = o.optBoolean("soundRespectSilentMode", fallback.soundRespectSilentMode)
+        soundRespectSilentMode = o.optBoolean("soundRespectSilentMode", fallback.soundRespectSilentMode),
+        platenTypeMode = o.optBoolean("platenTypeMode", fallback.platenTypeMode),
+        platenLampOn = o.optBoolean("platenLampOn", fallback.platenLampOn),
+        platenSoundsEnabled = o.optBoolean("platenSoundsEnabled", fallback.platenSoundsEnabled)
     )
 }

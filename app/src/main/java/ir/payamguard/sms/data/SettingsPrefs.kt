@@ -81,6 +81,10 @@ data class AppSettings(
     val soundSendReceiveEnabled: Boolean = true,
     val soundUiClicksEnabled: Boolean = true,
     val soundRespectSilentMode: Boolean = true,
+    // حالت تایپ ماشین تحریر Platen (آفلاین)
+    val platenTypeMode: Boolean = false,
+    val platenLampOn: Boolean = true,
+    val platenSoundsEnabled: Boolean = true,
     // قفل برنامه و رمز عبور (آفلاین با هش SHA-256)
     val appLockEnabled: Boolean = false,
     val appLockPasscodeHash: String = "",
@@ -163,6 +167,9 @@ class SettingsPrefs(context: Context) {
         soundSendReceiveEnabled = prefs.getBoolean("sound_fx_send_recv", true),
         soundUiClicksEnabled = prefs.getBoolean("sound_fx_ui_clicks", true),
         soundRespectSilentMode = prefs.getBoolean("sound_fx_respect_silent", true),
+        platenTypeMode = prefs.getBoolean("platen_type_mode", false),
+        platenLampOn = prefs.getBoolean("platen_lamp_on", true),
+        platenSoundsEnabled = prefs.getBoolean("platen_sounds_enabled", true),
         appLockEnabled = prefs.getBoolean("app_lock_enabled", false),
         appLockPasscodeHash = prefs.getString("app_lock_hash", "") ?: "",
         appLockSalt = prefs.getString("app_lock_salt", "") ?: "",
@@ -239,6 +246,9 @@ class SettingsPrefs(context: Context) {
             .putBoolean("sound_fx_send_recv", s.soundSendReceiveEnabled)
             .putBoolean("sound_fx_ui_clicks", s.soundUiClicksEnabled)
             .putBoolean("sound_fx_respect_silent", s.soundRespectSilentMode)
+            .putBoolean("platen_type_mode", s.platenTypeMode)
+            .putBoolean("platen_lamp_on", s.platenLampOn)
+            .putBoolean("platen_sounds_enabled", s.platenSoundsEnabled)
             .putBoolean("app_lock_enabled", s.appLockEnabled)
             .putString("app_lock_hash", s.appLockPasscodeHash)
             .putString("app_lock_salt", s.appLockSalt)

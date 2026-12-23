@@ -135,7 +135,7 @@ private enum class HomeSubView {
 }
 
 private enum class SettingsCategory {
-    HUB, APPEARANCE, COLOR_PALETTES, TAB_BAR, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
+    HUB, APPEARANCE, COLOR_PALETTES, TAB_BAR, PLATEN_MODE, WALLPAPER_BUBBLES, VOICE_TYPING, NOTIFICATIONS, CALENDAR, ANTISPAM, GESTURES, IDENTITY, SOUNDS, APP_LOCK, BACKUP_RESTORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -384,6 +384,7 @@ fun PayamGuardApp(
                                             SettingsCategory.APPEARANCE -> strings.sectionAppearance
                                             SettingsCategory.COLOR_PALETTES -> if (settings.language == "en") "Color Palettes" else "پالت‌های رنگی"
                                             SettingsCategory.TAB_BAR -> if (settings.language == "en") "Tab Bar Styles" else "سبک نوار تب پایین"
+                                            SettingsCategory.PLATEN_MODE -> if (settings.language == "en") "Platen Type Mode" else "حالت تایپ Platen"
                                             SettingsCategory.WALLPAPER_BUBBLES -> strings.sectionChatBubbleBg
                                             SettingsCategory.VOICE_TYPING -> strings.sectionVoiceTyping
                                             SettingsCategory.NOTIFICATIONS -> strings.sectionNotifications
@@ -1845,7 +1846,16 @@ fun ConversationScreen(
     }
 
     val palChatTokens = LocalAppPaletteTokens.current
-    val chatHeaderBg = if (palChatTokens.isCustomPalette) palChatTokens.canvasBg else if (isDarkTheme) Color(0xFF110D0A) else Color.White
+    val isPlatenMode = settings.platenTypeMode
+    val chatHeaderBg = when {
+        isPlatenMode && settings.platenLampOn && isDarkTheme -> Color(0xFF1A1B1E)
+        isPlatenMode && settings.platenLampOn -> Color(0xFF26272A)
+        isPlatenMode && isDarkTheme -> Color(0xFF35373B)
+        isPlatenMode -> Color(0xFFE3DFD6)
+        palChatTokens.isCustomPalette -> palChatTokens.canvasBg
+        isDarkTheme -> Color(0xFF110D0A)
+        else -> Color.White
+    }
     val chatBodyBg = chatHeaderBg
     val chatCanvasBg = chatHeaderBg
     val reactionPrefs = remember { context.getSharedPreferences("payamguard_reactions", Context.MODE_PRIVATE) }
@@ -2108,6 +2118,27 @@ fun ConversationScreen(
                                 onClick = { topMenuExpanded = false; showChatSearchBar = true }
                             )
                             DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (settings.language == "en") {
+                                            if (settings.platenTypeMode) "Platen Type Mode: ON" else "Platen Type Mode: OFF"
+                                        } else {
+                                            if (settings.platenTypeMode) "حالت تایپ Platen: فعال" else "حالت تایپ Platen: خاموش"
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Keyboard, null) },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    val next = !settings.platenTypeMode
+                                    viewModel.updateSettings { it.copy(platenTypeMode = next) }
+                                    SoundEffectsManager.play(
+                                        context,
+                                        if (next) AmessagesSound.PLATEN_BELL_DING else AmessagesSound.TOGGLE_OFF
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(strings.chatThemeAction) },
                                 leadingIcon = { Icon(Icons.Default.Palette, null) },
                                 onClick = { topMenuExpanded = false; showChatThemeDialog = true }
@@ -2175,7 +2206,13 @@ fun ConversationScreen(
                     }
                 }
         ) {
-            if (customBgBitmap != null) {
+            if (isPlatenMode) {
+                PlatenPaperBackdrop(
+                    isDarkTheme = isDarkTheme,
+                    lampOn = settings.platenLampOn,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (customBgBitmap != null) {
                 Image(
                     bitmap = customBgBitmap.asImageBitmap(),
                     contentDescription = null,
@@ -2196,7 +2233,7 @@ fun ConversationScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .background(
-                            if (customBgBitmap != null || settings.chatBgMode != "NONE") Color.Transparent
+                            if (isPlatenMode || customBgBitmap != null || settings.chatBgMode != "NONE") Color.Transparent
                             else chatBodyBg
                         )
                 ) {
@@ -2289,13 +2326,20 @@ fun ConversationScreen(
                             contentAlignment = if (isSent) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
                         ) {
                             val modernSentBg = when {
+                                isPlatenMode && (settings.platenLampOn || isDarkTheme) -> Color(0xFF2D2E33).copy(alpha = 0.90f)
+                                isPlatenMode -> Color(0xFFD9D4C9)
                                 pref?.chatBubbleColor != null && pref.chatBubbleColor != "DEFAULT" -> effectiveSentColor
                                 palChatTokens.isCustomPalette -> palChatTokens.sentBubbleBg
                                 settings.sentBubbleColor == "PEACH" -> Color(0xFFFFBE92)
                                 else -> effectiveSentColor
                             }
-                            val modernRecvBg = if (palChatTokens.isCustomPalette) palChatTokens.recvBubbleBg
-                                else if (isDarkTheme) Color(0xFF251E19) else Color(0xFFF1F5F9)
+                            val modernRecvBg = when {
+                                isPlatenMode && (settings.platenLampOn || isDarkTheme) -> Color(0xFF232428).copy(alpha = 0.84f)
+                                isPlatenMode -> Color(0xFFE3DFD6)
+                                palChatTokens.isCustomPalette -> palChatTokens.recvBubbleBg
+                                isDarkTheme -> Color(0xFF251E19)
+                                else -> Color(0xFFF1F5F9)
+                            }
                             val finalBubbleBg = if (isSent) modernSentBg else modernRecvBg
                             val finalBubbleTextColor = if (isSent) {
                                 if (finalBubbleBg.luminance() > 0.50f) Color(0xFF1A120B) else Color.White
@@ -2527,19 +2571,18 @@ fun ConversationScreen(
                     }
                 }
 
-                // نوار تایپ Expressive مطابق تصویر ۱ و ۶ با VoiceBeam + دکمه کارت بانکی + استیکر/ایموجی + تایپ صوتی/ارسال
-                VoiceBeamOverlay(
-                    level = voiceRms,
-                    active = isVoiceActive,
-                    colorVariant = settings.voiceBeamVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ExpressiveChatComposer(
+                // نوار تایپ Platen Type Mode یا نوار تایپ Expressive
+                if (isPlatenMode) {
+                    PlatenTypewriterComposer(
                         inputField = inputField,
                         onInputChange = { inputField = it },
                         hint = strings.messageInputHint,
                         isDarkTheme = isDarkTheme,
                         isEnglish = settings.language == "en",
+                        lampOn = settings.platenLampOn,
+                        onToggleLamp = {
+                            viewModel.updateSettings { it.copy(platenLampOn = !it.platenLampOn) }
+                        },
                         showEmojiPicker = showEmojiPicker,
                         isVoiceActive = isVoiceActive,
                         onToggleEmoji = {
@@ -2550,20 +2593,11 @@ fun ConversationScreen(
                             showEmojiPicker = false
                             showCardPickerDialog = true
                         },
-                        onOpenSearchInChat = {
-                            showEmojiPicker = false
-                            showChatSearchBar = true
-                        },
-                        onOpenChatTheme = {
-                            showEmojiPicker = false
-                            showChatThemeDialog = true
-                        },
                         onToggleVoice = { startOrOpenVoiceMode() },
                         onSend = {
                             val txt = inputField.text.trim()
                             if (txt.isNotEmpty()) {
-                                SoundEffectsManager.play(context, AmessagesSound.MESSAGE_SENT)
-                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
                                     if (ok) {
                                         inputField = TextFieldValue("", TextRange(0))
                                         onConsumeDraft()
@@ -2572,6 +2606,52 @@ fun ConversationScreen(
                             }
                         }
                     )
+                } else {
+                    VoiceBeamOverlay(
+                        level = voiceRms,
+                        active = isVoiceActive,
+                        colorVariant = settings.voiceBeamVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ExpressiveChatComposer(
+                            inputField = inputField,
+                            onInputChange = { inputField = it },
+                            hint = strings.messageInputHint,
+                            isDarkTheme = isDarkTheme,
+                            isEnglish = settings.language == "en",
+                            showEmojiPicker = showEmojiPicker,
+                            isVoiceActive = isVoiceActive,
+                            onToggleEmoji = {
+                                showEmojiPicker = !showEmojiPicker
+                                if (showEmojiPicker) keyboardController?.hide()
+                            },
+                            onOpenCardPicker = {
+                                showEmojiPicker = false
+                                showCardPickerDialog = true
+                            },
+                            onOpenSearchInChat = {
+                                showEmojiPicker = false
+                                showChatSearchBar = true
+                            },
+                            onOpenChatTheme = {
+                                showEmojiPicker = false
+                                showChatThemeDialog = true
+                            },
+                            onToggleVoice = { startOrOpenVoiceMode() },
+                            onSend = {
+                                val txt = inputField.text.trim()
+                                if (txt.isNotEmpty()) {
+                                    SoundEffectsManager.play(context, AmessagesSound.MESSAGE_SENT)
+                                    viewModel.sendSms(address, txt, pref?.groupMembers ?: "") { ok ->
+                                        if (ok) {
+                                            inputField = TextFieldValue("", TextRange(0))
+                                            onConsumeDraft()
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
 
                 // پنل ایموجی، استیکر، شکلک و پاسخ سریع مطابق تصویر ۶
@@ -3283,16 +3363,30 @@ private fun CategorizedSettingsScreen(
                     }
 
                     // SECTION 3: EXPERIENCE
+                    val showPlaten = matches("platen", "type", "typewriter", "lamp", "light", "پلاتن", "ماشین تحریر", "تایپ", "چراغ")
                     val showDarkToggle = matches("dark", "mode", "تاریک", "حالت شب", strings.darkModeLabel)
                     val showSounds = matches("sound", "audio", "effect", "click", "volume", "صدا", "صوتی", "افکت", "کلیک")
                     val showVoice = matches("voice", "mic", "glow", "beam", "orb", "صوتی", "میکروفون", "نور", strings.sectionVoiceTyping)
                     val showGestures = matches("gesture", "swipe", "archive", "ژست", "سوایپ", "آرشیو", strings.sectionGestures)
 
-                    if (showDarkToggle || showSounds || showVoice || showGestures) {
+                    if (showPlaten || showDarkToggle || showSounds || showVoice || showGestures) {
                         BeuiSettingsSectionHeader(if (isEn) "Experience" else "امکانات و تجربه")
                         BeuiSettingsGroup {
                             var first = true
+                            if (showPlaten) {
+                                first = false
+                                BeuiNavRow(
+                                    icon = Icons.Default.Keyboard,
+                                    title = if (isEn) "Platen Type Mode" else "حالت تایپ Platen (ماشین تحریر)",
+                                    valueText = if (settings.platenTypeMode) (if (isEn) "On" else "فعال") else (if (isEn) "Off" else "خاموش"),
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.PLATEN_KEY_CLICK)
+                                        onSelectCategory(SettingsCategory.PLATEN_MODE)
+                                    }
+                                )
+                            }
                             if (showDarkToggle) {
+                                if (!first) BeuiRowDivider()
                                 first = false
                                 BeuiToggleRow(
                                     icon = Icons.Default.Contrast,
@@ -3408,7 +3502,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.4" else "نسخه ۱.۹.۴",
+                        text = if (isEn) "Version 1.9.5" else "نسخه ۱.۹.۵",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3768,6 +3862,68 @@ private fun CategorizedSettingsScreen(
                             0.25f..1.0f
                         ) { v -> viewModel.updateSettings { it.copy(tabBarOpacity = v) } }
                     }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                SettingsCategory.PLATEN_MODE -> {
+                    Text(
+                        text = if (isEn) {
+                            "Transform your chat screen into a tactile mechanical typewriter with a sliding reading lamp and crisp keystroke clicks."
+                        } else {
+                            "صفحه چت را به یک ماشین تحریر مکانیکی با چراغ مطالعه متحرک روی ارابه و صدای واقعی کلیدها و زنگ ارسال تبدیل کنید."
+                        },
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 14.dp)
+                    )
+
+                    PlatenLivePreviewStage(
+                        isDarkTheme = isDark,
+                        isEnglish = isEn,
+                        lampOn = settings.platenLampOn,
+                        onToggleLamp = {
+                            viewModel.updateSettings { it.copy(platenLampOn = !it.platenLampOn) }
+                        }
+                    )
+
+                    BeuiSettingsSectionHeader(if (isEn) "Platen Controls" else "تنظیمات Platen Type Mode")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.Keyboard,
+                            title = if (isEn) "Enable Platen Type Mode" else "فعال‌سازی Platen Type Mode",
+                            subtitle = if (isEn) "Use the mechanical typewriter deck in all conversations" else "استفاده از حالت ماشین تحریر و چراغ مطالعه در صفحه گفتگوها",
+                            checked = settings.platenTypeMode
+                        ) { enabled ->
+                            viewModel.updateSettings { it.copy(platenTypeMode = enabled) }
+                            SoundEffectsManager.play(
+                                context,
+                                if (enabled) AmessagesSound.PLATEN_BELL_DING else AmessagesSound.TOGGLE_OFF,
+                                forcePreview = true
+                            )
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.Lightbulb,
+                            title = if (isEn) "Carriage Reading Lamp" else "چراغ مطالعه روی ارابه",
+                            subtitle = if (isEn) "Warm spotlight cone illuminating your active typing line" else "نور گرم موضعی برای روشن کردن خط تایپ در تاریکی",
+                            checked = settings.platenLampOn
+                        ) { on ->
+                            viewModel.updateSettings { it.copy(platenLampOn = on) }
+                            SoundEffectsManager.play(context, AmessagesSound.PLATEN_LAMP_SWITCH, forcePreview = true)
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            title = if (isEn) "Mechanical Typewriter Sounds" else "صدای مکانیکی کلیدها و زنگ ارسال",
+                            subtitle = if (isEn) "Offline key clacks, spacebar thump, lamp click & bell ding" else "صدای آفلاین کلیدهای ماشین تحریر، سوییچ چراغ و زنگ ارسال",
+                            checked = settings.platenSoundsEnabled
+                        ) { on ->
+                            viewModel.updateSettings { it.copy(platenSoundsEnabled = on) }
+                            if (on) SoundEffectsManager.play(context, AmessagesSound.PLATEN_KEY_CLICK, forcePreview = true)
+                        }
+                    }
+
                     Spacer(Modifier.height(24.dp))
                 }
 
