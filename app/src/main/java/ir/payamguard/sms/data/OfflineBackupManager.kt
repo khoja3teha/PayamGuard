@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.8")
+                put("appVersion", "1.9.9")
                 put("createdAt", System.currentTimeMillis())
             }
 

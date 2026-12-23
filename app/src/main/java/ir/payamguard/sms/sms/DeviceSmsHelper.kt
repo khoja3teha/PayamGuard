@@ -424,6 +424,28 @@ object DeviceSmsHelper {
         }
     }
 
+
+    fun deleteLatestMessageMatching(
+        context: Context,
+        targetAddress: String,
+        body: String,
+        timestamp: Long = 0L
+    ): Boolean {
+        if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return false
+        val msgs = loadMessagesForAddress(context, targetAddress)
+        if (msgs.isEmpty()) return false
+        val trimmedBody = body.trim()
+        val exactMatch = msgs
+            .asReversed()
+            .firstOrNull { m ->
+                m.body.trim() == trimmedBody &&
+                    (timestamp <= 0L || kotlin.math.abs(m.date - timestamp) <= 120_000L)
+            }
+            ?: msgs.asReversed().firstOrNull { m -> m.body.trim() == trimmedBody }
+            ?: msgs.lastOrNull()
+        return if (exactMatch != null) deleteMessageById(context, exactMatch.id) else false
+    }
+
     fun deleteMessagesByAddress(context: Context, targetAddress: String): Int {
         if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return 0
         val msgs = loadMessagesForAddress(context, targetAddress)

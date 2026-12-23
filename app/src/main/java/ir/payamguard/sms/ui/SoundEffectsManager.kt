@@ -30,7 +30,10 @@ enum class AmessagesSound {
     PLATEN_SPACE_CLACK,
     PLATEN_BACKSPACE,
     PLATEN_LAMP_SWITCH,
-    PLATEN_BELL_DING
+    PLATEN_BELL_DING,
+    MASCOT_POKE,
+    MASCOT_CHOMP,
+    MASCOT_HAPPY_JUMP
 }
 
 object SoundEffectsManager {
@@ -318,6 +321,51 @@ object SoundEffectsManager {
                     val h3 = 0.22 * sin(2.0 * PI * 7120.0 * t) * env3
                     val tail = (1.0 - (t / dur) * 0.15)
                     (h1 + h2 + h3) * attack * tail * 0.72
+                }
+            )
+            // Playful tiny boop when poking the notch mascot
+            AmessagesSound.MASCOT_POKE -> genTone(
+                durationMs = 68,
+                amp = 0.36,
+                fn = { t, dur, _ ->
+                    val p = t / dur
+                    val f = 480.0 + 420.0 * sin(PI * p)
+                    val env = sin(PI * p) * exp(-t * 22.0)
+                    sin(2.0 * PI * f * t) * env
+                }
+            )
+            // Crisp playful double-chomp when the mascot eats a deleted SMS
+            AmessagesSound.MASCOT_CHOMP -> genTone(
+                durationMs = 240,
+                amp = 0.48,
+                fn = { t, _, idx ->
+                    val bite1 = if (t < 0.085) {
+                        val env = exp(-t * 48.0)
+                        (mechNoise(idx, 51) * 0.65 + sin(2.0 * PI * (340.0 - 150.0 * (t / 0.085)) * t) * 0.55) * env
+                    } else 0.0
+                    val bite2 = if (t >= 0.115 && t < 0.21) {
+                        val lt = t - 0.115
+                        val env = exp(-lt * 46.0)
+                        (mechNoise(idx, 89) * 0.65 + sin(2.0 * PI * (390.0 - 170.0 * (lt / 0.095)) * lt) * 0.55) * env
+                    } else 0.0
+                    (bite1 + bite2).coerceIn(-1.0, 1.0)
+                }
+            )
+            // Bubbly upbeat two-note chirp when mascot does a happy celebration jump
+            AmessagesSound.MASCOT_HAPPY_JUMP -> genTone(
+                durationMs = 195,
+                amp = 0.40,
+                fn = { t, dur, _ ->
+                    val n1 = if (t < 0.09) {
+                        val p = t / 0.09
+                        sin(2.0 * PI * (587.33 + 140.0 * p) * t) * sin(PI * p) * exp(-t * 16.0)
+                    } else 0.0
+                    val n2 = if (t >= 0.075) {
+                        val lt = t - 0.075
+                        val p = (lt / (dur - 0.075)).coerceIn(0.0, 1.0)
+                        (sin(2.0 * PI * 987.77 * lt) + 0.30 * sin(2.0 * PI * 1479.98 * lt)) * sin(PI * p) * exp(-lt * 14.0)
+                    } else 0.0
+                    (n1 + n2).coerceIn(-1.0, 1.0)
                 }
             )
         }

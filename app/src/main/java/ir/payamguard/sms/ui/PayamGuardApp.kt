@@ -3617,7 +3617,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.8" else "نسخه ۱.۹.۸",
+                        text = if (isEn) "Version 1.9.9" else "نسخه ۱.۹.۹",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -4574,9 +4574,9 @@ private fun CategorizedSettingsScreen(
                             Text(
                                 text = when (activeAlertMode) {
                                     "MASCOT_ISLAND" -> if (isEn) {
-                                        "The cute white mascot peeks out around your selfie camera without any duplicate system banner. Tap to expand & reply, swipe up to dismiss."
+                                        "Waves from your selfie camera without duplicate system banners. Tap to reply (watches you type & jumps on send), hold & drag a message into its open mouth to eat & delete it, or poke it repeatedly!"
                                     } else {
-                                        "آواتار بامزه اطراف دوربین سلفی ظاهر می‌شود و بنر سیستم به‌صورت خودکار مخفی می‌ماند تا تداخلی پیش نیاید. با لمس باز می‌شود و با سوایپ به بالا بسته می‌شود."
+                                        "اطراف دوربین سلفی دست تکان می‌دهد (بدون بنر مزاحم سیستم). با لمس باز می‌شود، موقع تایپ نگاهت می‌کند و با ارسال می‌پرد؛ اگر پیام را نگه داری و بکشی توی دهنش، دهنش باز می‌شود و آن را می‌خورد و حذف می‌کند! با چند ضربه پشت‌سرهم هم عصبانی و گیج می‌شود."
                                     }
                                     "CLASSIC" -> if (isEn) {
                                         "Shows the classic floating quick-reply card or draggable bubble without duplicate system banners."
@@ -4658,7 +4658,7 @@ private fun CategorizedSettingsScreen(
                                                 context = context,
                                                 address = "Amessages",
                                                 displayName = if (isEn) "Amessages Test" else "تست Amessages",
-                                                body = if (isEn) "Tap the mascot to expand & reply! Code: 48291" else "روی آواتار بزنید تا باز شود و پاسخ دهید! کد: 48291",
+                                                body = if (isEn) "Tap to expand! Type a reply, poke me 6x, or hold & drag this message into my mouth to eat it! Code: 48291" else "روی آواتار بزنید! همین‌جا پاسخ دهید، ۶ بار سیخونک بزنید، یا این پیام را نگه دارید و بکشید توی دهنش تا بخوره و حذف شه! کد: 48291",
                                                 startAsBubble = settings.floatingBubbleIconEnabled,
                                                 popupStyle = activeAlertMode,
                                                 mascotPosition = settings.popupMascotPosition

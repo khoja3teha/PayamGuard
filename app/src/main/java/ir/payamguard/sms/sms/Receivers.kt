@@ -110,7 +110,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                                     body = body,
                                     startAsBubble = settings.floatingBubbleIconEnabled,
                                     popupStyle = popupMode,
-                                    mascotPosition = settings.popupMascotPosition
+                                    mascotPosition = settings.popupMascotPosition,
+                                    timestamp = timestamp
                                 )
                             } else if (isLocked && settings.popupShowOnLockScreen && settings.lockScreenNotifMode != "HIDDEN") {
                                 launchIncomingPopup(context, address, displayName, body, timestamp)
