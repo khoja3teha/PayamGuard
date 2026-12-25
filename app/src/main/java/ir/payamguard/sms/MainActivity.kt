@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.DeviceSmsHelper
+import ir.payamguard.sms.sms.FloatingSmsOverlayService
 import ir.payamguard.sms.sms.NotificationHelper
 import ir.payamguard.sms.ui.PayamGuardApp
 import ir.payamguard.sms.ui.PayamGuardViewModel
@@ -40,6 +41,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NotificationHelper.ensureChannel(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.decorView.setOnApplyWindowInsetsListener { v, insets ->
+                FloatingSmsOverlayService.cacheDisplayCutout(
+                    context = this,
+                    insets = insets,
+                    screenWidth = resources.displayMetrics.widthPixels
+                )
+                v.onApplyWindowInsets(insets)
+            }
+        }
         requestMissingPermissionsOnly()
         handleIncomingIntent(intent)
 
@@ -72,6 +83,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         NotificationHelper.cancelAllNotifications(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.decorView.rootWindowInsets?.let { insets ->
+                FloatingSmsOverlayService.cacheDisplayCutout(
+                    context = this,
+                    insets = insets,
+                    screenWidth = resources.displayMetrics.widthPixels
+                )
+            }
+        }
         viewModel.refreshAll()
     }
 

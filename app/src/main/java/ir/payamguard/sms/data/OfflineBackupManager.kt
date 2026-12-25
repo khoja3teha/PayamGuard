@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "2.0.0")
+                put("appVersion", "2.0.3")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -522,6 +522,14 @@ object OfflineBackupManager {
         put("chatFontScale", s.chatFontScale.toDouble())
         put("tabBarOpacity", s.tabBarOpacity.toDouble())
         put("tabBarStyle", s.tabBarStyle)
+        put("tabBarIconPack", s.tabBarIconPack)
+        put("inboxSortOrder", s.inboxSortOrder)
+        put("autoCleanOtpEnabled", s.autoCleanOtpEnabled)
+        put("autoCleanOtpHours", s.autoCleanOtpHours)
+        put("autoCleanQuarantineDays", s.autoCleanQuarantineDays)
+        put("trashRetentionDays", s.trashRetentionDays)
+        put("cleanerProtectBank", s.cleanerProtectBank)
+        put("cleanerProtectContacts", s.cleanerProtectContacts)
         put("iconSizeDp", s.iconSizeDp.toDouble())
         put("bubbleCornerDp", s.bubbleCornerDp.toDouble())
         put("showInboxCardBorder", s.showInboxCardBorder)
@@ -605,6 +613,14 @@ object OfflineBackupManager {
         chatFontScale = o.optDouble("chatFontScale", fallback.chatFontScale.toDouble()).toFloat(),
         tabBarOpacity = o.optDouble("tabBarOpacity", fallback.tabBarOpacity.toDouble()).toFloat(),
         tabBarStyle = o.optString("tabBarStyle", fallback.tabBarStyle),
+        tabBarIconPack = o.optString("tabBarIconPack", fallback.tabBarIconPack),
+        inboxSortOrder = o.optString("inboxSortOrder", fallback.inboxSortOrder),
+        autoCleanOtpEnabled = o.optBoolean("autoCleanOtpEnabled", fallback.autoCleanOtpEnabled),
+        autoCleanOtpHours = o.optInt("autoCleanOtpHours", fallback.autoCleanOtpHours),
+        autoCleanQuarantineDays = o.optInt("autoCleanQuarantineDays", fallback.autoCleanQuarantineDays),
+        trashRetentionDays = o.optInt("trashRetentionDays", fallback.trashRetentionDays),
+        cleanerProtectBank = o.optBoolean("cleanerProtectBank", fallback.cleanerProtectBank),
+        cleanerProtectContacts = o.optBoolean("cleanerProtectContacts", fallback.cleanerProtectContacts),
         iconSizeDp = o.optDouble("iconSizeDp", fallback.iconSizeDp.toDouble()).toFloat(),
         bubbleCornerDp = o.optDouble("bubbleCornerDp", fallback.bubbleCornerDp.toDouble()).toFloat(),
         showInboxCardBorder = o.optBoolean("showInboxCardBorder", fallback.showInboxCardBorder),

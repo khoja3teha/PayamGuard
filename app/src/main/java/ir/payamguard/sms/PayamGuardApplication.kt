@@ -4,7 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import ir.payamguard.sms.domain.SpamFilterEngine
+import ir.payamguard.sms.sms.FloatingSmsOverlayService
 import ir.payamguard.sms.sms.NotificationHelper
+import ir.payamguard.sms.sms.ScheduledSmsScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -67,6 +72,9 @@ class PayamGuardApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         NotificationHelper.ensureChannel(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            try { ScheduledSmsScheduler.rescheduleAllPending(applicationContext) } catch (_: Throwable) {}
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {
@@ -77,6 +85,7 @@ class PayamGuardApplication : Application() {
             override fun onActivityResumed(activity: Activity) {
                 if (activity is MainActivity) {
                     NotificationHelper.cancelAllNotifications(activity)
+                    FloatingSmsOverlayService.clearPendingQueue()
                 }
             }
             override fun onActivityPaused(activity: Activity) {}

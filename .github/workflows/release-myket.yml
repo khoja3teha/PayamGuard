@@ -62,11 +62,11 @@ jobs:
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           fi
-          cp "$APK_PATH" "Amessages-v2.0.0-myket-release.apk"
+          cp "$APK_PATH" "Amessages-v2.0.3-myket-release.apk"
 
       - name: Upload Signed Myket APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Amessages-Myket-Release-APK
-          path: Amessages-v2.0.0-myket-release.apk
+          path: Amessages-v2.0.3-myket-release.apk
           retention-days: 30

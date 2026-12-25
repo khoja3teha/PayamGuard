@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -21,6 +22,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
@@ -68,8 +70,10 @@ class FloatingSmsOverlayService : Service() {
     private var currentBody: String = ""
     private var currentTimestamp: Long = 0L
     private var unreadCount: Int = 1
+    private var currentQueueIndex: Int = 0
+    private var onLiveQueueUpdate: (() -> Unit)? = null
     private var activePopupStyle: String = "CLASSIC"
-    private var activeMascotPosition: String = "TOP_CENTER" 
+    private var activeMascotPosition: String = "TOP_CENTER"
 
     private var lastBubbleX: Int = 24
     private var lastBubbleY: Int = 280
@@ -99,6 +103,21 @@ class FloatingSmsOverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }
 
+    private fun syncCurrentFieldsFromQueue() {
+        if (pendingQueue.isEmpty()) {
+            unreadCount = 0
+            currentQueueIndex = 0
+            return
+        }
+        currentQueueIndex = currentQueueIndex.coerceIn(0, pendingQueue.lastIndex)
+        val item = pendingQueue[currentQueueIndex]
+        currentAddress = item.address
+        currentDisplayName = item.displayName
+        currentBody = item.body
+        currentTimestamp = item.timestamp
+        unreadCount = pendingQueue.size
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
             stopSelf()
@@ -110,34 +129,140 @@ class FloatingSmsOverlayService : Service() {
             return START_NOT_STICKY
         }
 
-        val addr = intent.getStringExtra(EXTRA_ADDRESS).orEmpty()
-        val name = intent.getStringExtra(EXTRA_DISPLAY_NAME).orEmpty().ifBlank { addr }
-        val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
-        val msgTs = intent.getLongExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
-        val startAsBubble = intent.getBooleanExtra(EXTRA_START_AS_BUBBLE, false)
-
-        if (addr.isBlank() && body.isBlank()) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        if (currentAddress.isNotBlank() && rootView != null) {
-            unreadCount++
-        } else {
-            unreadCount = 1
-        }
-        currentAddress = addr
-        currentDisplayName = name
-        currentBody = body
-        currentTimestamp = msgTs
-
         val currentSettings = SettingsPrefs(this).load()
+        val isEn = currentSettings.language == "en"
         activePopupStyle = intent.getStringExtra(EXTRA_POPUP_STYLE)
             ?.takeIf { it.isNotBlank() }
             ?: currentSettings.popupStyle
         activeMascotPosition = intent.getStringExtra(EXTRA_MASCOT_POSITION)
             ?.takeIf { it.isNotBlank() }
             ?: currentSettings.popupMascotPosition
+
+        val startAsBubble = intent.getBooleanExtra(EXTRA_START_AS_BUBBLE, false)
+        val isDemoStack = intent.getBooleanExtra(EXTRA_DEMO_STACK, false)
+
+        if (isDemoStack) {
+            pendingQueue.clear()
+            val now = System.currentTimeMillis()
+            if (isEn) {
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "Amessages Demo",
+                        body = "Swipe left/right to flip between 3 messages, type a reply, or drag this card into my mouth to eat & delete it!",
+                        timestamp = now,
+                        isTest = true
+                    )
+                )
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "Bank OTP",
+                        body = "Verification code: 48291. Tap Copy OTP or swipe to check the next alert.",
+                        timestamp = now - 35_000L,
+                        isTest = true
+                    )
+                )
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "Bank Alert",
+                        body = "Withdrawal alert: 2,500,000 IRR from card **4821. Tap Mark Read or feed me to delete!",
+                        timestamp = now - 90_000L,
+                        isTest = true
+                    )
+                )
+            } else {
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "تست Amessages",
+                        body = "کارت را به چپ و راست بکشید تا بین ۳ پیام ورق بزنید؛ با «خوانده شد» یا «خوردن و حذف» خودکار می‌رود سراغ پیام بعدی!",
+                        timestamp = now,
+                        isTest = true
+                    )
+                )
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "بانک ملی (تست)",
+                        body = "ورود به بام · رمز پویا: 48291 (تست حالت پیام بانکی و کپی سریع رمز)",
+                        timestamp = now - 35_000L,
+                        isTest = true
+                    )
+                )
+                pendingQueue.add(
+                    OverlaySmsItem(
+                        uid = nextUid++,
+                        address = "Amessages",
+                        displayName = "هشدار بانکی (تست)",
+                        body = "برداشت از حساب به مبلغ ۲,۵۰۰,۰۰۰ ریال. برای تست حذف، پیام را نگه دارید و بکشید توی دهن آواتار!",
+                        timestamp = now - 90_000L,
+                        isTest = true
+                    )
+                )
+            }
+            currentQueueIndex = 0
+            syncCurrentFieldsFromQueue()
+            isExpanded = if (activePopupStyle == "MASCOT_ISLAND") false else !startAsBubble
+            renderCurrentState()
+            return START_NOT_STICKY
+        }
+
+        val addr = intent.getStringExtra(EXTRA_ADDRESS).orEmpty()
+        val name = intent.getStringExtra(EXTRA_DISPLAY_NAME).orEmpty().ifBlank { addr }
+        val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        val msgTs = intent.getLongExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
+
+        if (addr.isBlank() && body.isBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        // Prune test items and stale items older than 12 hours
+        val now = System.currentTimeMillis()
+        pendingQueue.removeAll { it.isTest || (now - it.timestamp) > 12L * 3_600_000L }
+
+        // Avoid duplicate insertion for identical SMS delivered rapidly
+        val isDuplicate = pendingQueue.any {
+            it.address == addr && it.body == body && abs(it.timestamp - msgTs) < 5_000L
+        }
+        val wasAlreadyExpandedMascot = rootView != null && isExpanded && activePopupStyle == "MASCOT_ISLAND"
+
+        if (!isDuplicate) {
+            pendingQueue.add(
+                0,
+                OverlaySmsItem(
+                    uid = nextUid++,
+                    address = addr,
+                    displayName = name,
+                    body = body,
+                    timestamp = msgTs,
+                    isTest = addr == "Amessages"
+                )
+            )
+            if (pendingQueue.size > 20) {
+                pendingQueue.subList(20, pendingQueue.size).clear()
+            }
+            if (wasAlreadyExpandedMascot) {
+                // Keep user's active card uninterrupted while updating the page counter live
+                currentQueueIndex = (currentQueueIndex + 1).coerceIn(0, pendingQueue.lastIndex)
+            } else {
+                currentQueueIndex = 0
+            }
+        }
+
+        syncCurrentFieldsFromQueue()
+
+        if (wasAlreadyExpandedMascot && onLiveQueueUpdate != null) {
+            onLiveQueueUpdate?.invoke()
+            return START_NOT_STICKY
+        }
 
         isExpanded = if (activePopupStyle == "MASCOT_ISLAND") {
             false
@@ -240,6 +365,7 @@ class FloatingSmsOverlayService : Service() {
         pendingMascotRunnable = null
         sleepyRunnable?.let { mainHandler.removeCallbacks(it) }
         sleepyRunnable = null
+        onLiveQueueUpdate = null
         hideDismissTarget()
         rootView?.let { v ->
             try {
@@ -691,23 +817,120 @@ class FloatingSmsOverlayService : Service() {
     }
 
 
+    private data class TopCutoutInfo(
+        val hasTopCutout: Boolean,
+        val knownNoCutout: Boolean,
+        val rect: Rect,
+        val screenWidth: Int,
+        val isCentered: Boolean,
+        val isOnLeft: Boolean,
+        val isOnRight: Boolean
+    )
+
+    private fun resolveTopCutoutInfo(): TopCutoutInfo {
+        val screenW = resources.displayMetrics.widthPixels
+        var detectedRect: Rect? = null
+        var liveChecked = false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
+                if (cutout != null) {
+                    liveChecked = true
+                    val topRect = cutout.boundingRectTop
+                    if (!topRect.isEmpty) {
+                        detectedRect = Rect(topRect)
+                    }
+                }
+            } catch (_: Throwable) {}
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                @Suppress("DEPRECATION")
+                val cutout = windowManager.defaultDisplay?.cutout
+                if (cutout != null) {
+                    liveChecked = true
+                    val topRect = cutout.boundingRectTop
+                    if (!topRect.isEmpty) {
+                        detectedRect = Rect(topRect)
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        if (detectedRect != null) {
+            saveCutoutRectToPrefs(this, detectedRect, screenW)
+        } else {
+            val prefs = getSharedPreferences(CUTOUT_PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_CUTOUT_CHECKED, false) && prefs.getInt(KEY_CUTOUT_SCREEN_W, 0) == screenW) {
+                liveChecked = true
+                val l = prefs.getInt(KEY_CUTOUT_LEFT, 0)
+                val t = prefs.getInt(KEY_CUTOUT_TOP, 0)
+                val r = prefs.getInt(KEY_CUTOUT_RIGHT, 0)
+                val b = prefs.getInt(KEY_CUTOUT_BOTTOM, 0)
+                if (r > l && b > t) {
+                    detectedRect = Rect(l, t, r, b)
+                }
+            }
+        }
+
+        val rect = detectedRect ?: Rect()
+        val hasCutout = !rect.isEmpty
+        val centerX = (rect.left + rect.right) / 2
+        val centered = hasCutout && abs(centerX - screenW / 2) <= (screenW * 0.14f).toInt()
+        val onLeft = hasCutout && !centered && centerX < screenW / 2
+        val onRight = hasCutout && !centered && centerX > screenW / 2
+
+        return TopCutoutInfo(
+            hasTopCutout = hasCutout,
+            knownNoCutout = liveChecked && !hasCutout,
+            rect = rect,
+            screenWidth = screenW,
+            isCentered = centered,
+            isOnLeft = onLeft,
+            isOnRight = onRight
+        )
+    }
+
     private fun showMascotIslandPill(isEn: Boolean, positionMode: String) {
+        if (pendingQueue.isEmpty()) {
+            stopSelf()
+            return
+        }
+        syncCurrentFieldsFromQueue()
         val mood = detectMascotMood(currentBody)
         val isFloating = positionMode == "FLOATING"
+        val totalQueued = pendingQueue.size
+        val otp = OtpExtractor.extractOtp(currentBody)
+        val cutout = resolveTopCutoutInfo()
+        val screenW = resources.displayMetrics.widthPixels
+
+        // When positioned around the selfie camera (TOP_CENTER) on any punch-hole/notch phone
+        // (such as Poco X6 Pro), build a symmetric 3-zone wide Dynamic Island:
+        //   [ Left Wing: Mascot + Badge ]  [ Pure Black Camera Dead-Zone ]  [ Right Wing: Sender + Hint ]
+        // Because Left Wing width == Right Wing width and the pill centers on the physical camera lens,
+        // NOT A SINGLE PIXEL of text or mascot can ever fall behind the punch-hole camera!
+        val useSplitCutoutIsland = (positionMode == "TOP_CENTER") && (cutout.isCentered || !cutout.knownNoCutout)
+
+        val strokeCol = when (mood) {
+            PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6610B981")
+            PopupMascotView.Mood.ALERT -> Color.parseColor("#77F59E0B")
+            PopupMascotView.Mood.NORMAL -> Color.parseColor("#5538BDF8")
+        }
+        val accentTextCol = when (mood) {
+            PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6EE7B7")
+            PopupMascotView.Mood.ALERT -> Color.parseColor("#FCD34D")
+            PopupMascotView.Mood.NORMAL -> Color.parseColor("#93C5FD")
+        }
 
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(5), dp(12), dp(5))
+            // Force physical LTR so Left Wing -> Camera Dead-Zone -> Right Wing always matches hardware coordinates
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#F50B0D12"))
-                val strokeCol = when (mood) {
-                    PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6610B981")
-                    PopupMascotView.Mood.ALERT -> Color.parseColor("#77F59E0B")
-                    PopupMascotView.Mood.NORMAL -> Color.parseColor("#5538BDF8")
-                }
+                setColor(Color.parseColor("#FA06070A"))
                 setStroke(dp(1), strokeCol)
             }
             elevation = dp(14).toFloat()
@@ -718,9 +941,7 @@ class FloatingSmsOverlayService : Service() {
             this.showCornerBadge = true
             this.action = PopupMascotView.Action.WAVING_HELLO
         }
-        pill.addView(mascotView, LinearLayout.LayoutParams(dp(48), dp(40)))
 
-        // Calm down from initial enthusiastic wave to gentle idle after 2.4s
         val settleWave = Runnable {
             if (mascotView.action == PopupMascotView.Action.WAVING_HELLO) {
                 mascotView.action = PopupMascotView.Action.IDLE
@@ -729,66 +950,187 @@ class FloatingSmsOverlayService : Service() {
         pendingMascotRunnable = settleWave
         mainHandler.postDelayed(settleWave, 2400L)
 
-        // Clean dark center notch bridge around the selfie camera lens in TOP_CENTER mode
-        if (positionMode == "TOP_CENTER") {
-            pill.addView(View(this), LinearLayout.LayoutParams(dp(26), dp(1)))
-        }
+        var cameraDeadZoneView: View? = null
+        var computedPillWidth = WindowManager.LayoutParams.WRAP_CONTENT
+        var computedPillX = 0
+        var computedPillY = dp(8)
 
-        val labelCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), 0, dp(4), 0)
-        }
-        val senderTv = TextView(this).apply {
-            text = currentDisplayName
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            maxWidth = dp(132)
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val hintTv = TextView(this).apply {
-            val otp = OtpExtractor.extractOtp(currentBody)
-            text = when {
-                otp != null -> if (isEn) "OTP · $otp" else "رمز پویا · $otp"
-                unreadCount > 1 -> if (isEn) "$unreadCount new messages" else "$unreadCount پیام جدید"
-                else -> if (isEn) "Tap to read & reply" else "لمس برای خواندن و پاسخ"
+        if (useSplitCutoutIsland) {
+            val deadZoneW = if (cutout.isCentered) {
+                maxOf(cutout.rect.width() + dp(18), dp(44))
+            } else {
+                dp(44)
             }
-            setTextColor(
-                when (mood) {
-                    PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6EE7B7")
-                    PopupMascotView.Mood.ALERT -> Color.parseColor("#FCD34D")
-                    PopupMascotView.Mood.NORMAL -> Color.parseColor("#93C5FD")
-                }
-            )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            maxLines = 1
-            maxWidth = dp(132)
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        labelCol.addView(senderTv)
-        labelCol.addView(hintTv)
-        pill.addView(labelCol)
+            val cutoutCenterX = if (cutout.isCentered) {
+                (cutout.rect.left + cutout.rect.right) / 2
+            } else {
+                screenW / 2
+            }
+            val availHalfW = minOf(cutoutCenterX, screenW - cutoutCenterX) - dp(8)
+            val padSide = dp(10)
+            val wingW = (availHalfW - deadZoneW / 2 - padSide).coerceIn(dp(96), dp(142))
+            computedPillWidth = padSide * 2 + wingW * 2 + deadZoneW
+            computedPillX = (cutoutCenterX - computedPillWidth / 2)
+                .coerceIn(dp(6), (screenW - computedPillWidth - dp(6)).coerceAtLeast(dp(6)))
 
-        if (unreadCount > 1) {
-            val countPill = TextView(this).apply {
-                text = if (unreadCount > 9) "9+" else unreadCount.toString()
-                setTextColor(Color.WHITE)
+            // Vertically hug & wrap the physical selfie camera lens smoothly
+            computedPillY = dp(4)
+            val minIslandH = if (cutout.isCentered) {
+                maxOf(dp(44), cutout.rect.bottom - computedPillY + dp(8))
+            } else {
+                dp(46)
+            }
+            pill.minimumHeight = minIslandH
+            pill.setPadding(padSide, dp(4), padSide, dp(4))
+
+            // ── LEFT WING (strictly left of the camera punch-hole) ──
+            val leftWing = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            leftWing.addView(mascotView, LinearLayout.LayoutParams(dp(46), dp(38)))
+
+            val statusChipText = when {
+                totalQueued > 1 -> if (isEn) "$totalQueued msgs" else "$totalQueued پیام"
+                otp != null -> if (isEn) "OTP" else "رمز پویا"
+                mood == PopupMascotView.Mood.ALERT -> if (isEn) "Alert" else "هشدار"
+                mood == PopupMascotView.Mood.SUCCESS -> if (isEn) "Bank" else "بانکی"
+                else -> if (isEn) "New" else "پیام جدید"
+            }
+            val statusChipBg = when {
+                totalQueued > 1 -> Color.parseColor("#DC2626")
+                mood == PopupMascotView.Mood.SUCCESS -> Color.parseColor("#2410B981")
+                mood == PopupMascotView.Mood.ALERT -> Color.parseColor("#29F59E0B")
+                else -> Color.parseColor("#2438BDF8")
+            }
+            val statusChipFg = if (totalQueued > 1) Color.WHITE else accentTextCol
+
+            val leftChipTv = TextView(this).apply {
+                text = statusChipText
+                setTextColor(statusChipFg)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(8), dp(3), dp(8), dp(3))
                 background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#EF4444"))
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(999).toFloat()
+                    setColor(statusChipBg)
                 }
             }
-            pill.addView(countPill, LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                marginStart = dp(4)
-            })
+            leftWing.addView(
+                leftChipTv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                }
+            )
+            pill.addView(leftWing, LinearLayout.LayoutParams(wingW, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            // ── CENTER DEAD-ZONE (pure black bridge directly over the selfie camera lens) ──
+            val deadZone = View(this)
+            cameraDeadZoneView = deadZone
+            pill.addView(deadZone, LinearLayout.LayoutParams(deadZoneW, dp(1)))
+
+            // ── RIGHT WING (strictly right of the camera punch-hole: 100% readable text) ──
+            val rightWing = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            val textGravity = if (isEn) Gravity.START else Gravity.END
+            val textAlign = if (isEn) View.TEXT_ALIGNMENT_VIEW_START else View.TEXT_ALIGNMENT_VIEW_END
+
+            val senderTv = TextView(this).apply {
+                text = currentDisplayName
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = textGravity
+                textAlignment = textAlign
+            }
+            val hintTv = TextView(this).apply {
+                text = when {
+                    otp != null -> if (isEn) "Code: $otp" else "کد: $otp"
+                    totalQueued > 1 -> if (isEn) "Tap to flip" else "لمس و ورق زدن"
+                    else -> if (isEn) "Tap to read" else "لمس برای پاسخ"
+                }
+                setTextColor(accentTextCol)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = textGravity
+                textAlignment = textAlign
+            }
+            rightWing.addView(senderTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            rightWing.addView(hintTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            pill.addView(rightWing, LinearLayout.LayoutParams(wingW, LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else {
+            // Standard compact pill for TOP_LEFT, TOP_RIGHT, FLOATING, or confirmed notchless/off-center screens
+            pill.setPadding(dp(10), dp(5), dp(12), dp(5))
+            pill.addView(mascotView, LinearLayout.LayoutParams(dp(48), dp(40)))
+
+            val labelCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(6), 0, dp(4), 0)
+            }
+            val senderTv = TextView(this).apply {
+                text = currentDisplayName
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                maxWidth = dp(132)
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }
+            val hintTv = TextView(this).apply {
+                text = when {
+                    otp != null && totalQueued <= 1 -> if (isEn) "OTP · $otp" else "رمز پویا · $otp"
+                    totalQueued > 1 -> if (isEn) "$totalQueued messages · tap to flip" else "$totalQueued پیام جدید · لمس برای ورق زدن"
+                    else -> if (isEn) "Tap to read & reply" else "لمس برای خواندن و پاسخ"
+                }
+                setTextColor(accentTextCol)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                maxLines = 1
+                maxWidth = dp(142)
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.START
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }
+            labelCol.addView(senderTv)
+            labelCol.addView(hintTv)
+            pill.addView(labelCol)
+
+            if (totalQueued > 1) {
+                val countPill = TextView(this).apply {
+                    text = if (totalQueued > 9) "9+" else totalQueued.toString()
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#EF4444"))
+                    }
+                }
+                pill.addView(countPill, LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                    marginStart = dp(4)
+                })
+            }
         }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            computedPillWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -797,11 +1139,56 @@ class FloatingSmsOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            when (positionMode) {
-                "TOP_RIGHT" -> { gravity = Gravity.TOP or Gravity.END; x = dp(12); y = dp(36) }
-                "TOP_LEFT" -> { gravity = Gravity.TOP or Gravity.START; x = dp(12); y = dp(36) }
-                "FLOATING" -> { gravity = Gravity.TOP or Gravity.START; x = lastBubbleX; y = lastBubbleY }
-                else -> { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = dp(8) }
+            when {
+                useSplitCutoutIsland -> {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = computedPillX
+                    y = computedPillY
+                }
+                positionMode == "TOP_RIGHT" -> {
+                    gravity = Gravity.TOP or Gravity.END
+                    x = dp(12)
+                    y = if (cutout.isOnRight) maxOf(dp(36), cutout.rect.bottom + dp(8)) else dp(36)
+                }
+                positionMode == "TOP_LEFT" -> {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = dp(12)
+                    y = if (cutout.isOnLeft) maxOf(dp(36), cutout.rect.bottom + dp(8)) else dp(36)
+                }
+                positionMode == "FLOATING" -> {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = lastBubbleX
+                    y = lastBubbleY
+                }
+                else -> {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    x = 0
+                    y = dp(8)
+                }
+            }
+        }
+
+        // Capture & refine exact DisplayCutout insets live when attached on Android 9+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pill.setOnApplyWindowInsetsListener { v, insets ->
+                cacheDisplayCutout(this@FloatingSmsOverlayService, insets, screenW)
+                val dz = cameraDeadZoneView
+                if (useSplitCutoutIsland && dz != null) {
+                    val topRect = extractTopCutoutRect(insets)
+                    if (!topRect.isEmpty) {
+                        val neededDeadZone = maxOf(topRect.width() + dp(18), dp(44))
+                        val curLp = dz.layoutParams
+                        if (curLp != null && neededDeadZone > curLp.width + dp(2)) {
+                            curLp.width = neededDeadZone
+                            dz.layoutParams = curLp
+                        }
+                        val minH = maxOf(dp(44), topRect.bottom - computedPillY + dp(8))
+                        if (pill.minimumHeight < minH) {
+                            pill.minimumHeight = minH
+                        }
+                    }
+                }
+                v.onApplyWindowInsets(insets)
             }
         }
 
@@ -842,12 +1229,14 @@ class FloatingSmsOverlayService : Service() {
                         val dropToDismiss = moved && updateDismissHover(event.rawX, event.rawY)
                         hideDismissTarget()
                         if (dropToDismiss) {
-                            removeCurrentView(); stopSelf()
+                            clearPendingQueue()
+                            removeCurrentView()
+                            stopSelf()
                         } else if (!moved) {
                             SoundEffectsManager.play(this@FloatingSmsOverlayService, AmessagesSound.TAP_SOFT)
-                            isExpanded = true; renderCurrentState()
+                            isExpanded = true
+                            renderCurrentState()
                         } else {
-                            val screenW = resources.displayMetrics.widthPixels
                             params.x = if (params.x + pill.width / 2 < screenW / 2) dp(12) else (screenW - pill.width - dp(12)).coerceAtLeast(dp(12))
                             lastBubbleX = params.x
                             try { windowManager.updateViewLayout(pill, params) } catch (_: Throwable) {}
@@ -863,11 +1252,15 @@ class FloatingSmsOverlayService : Service() {
                                 .scaleY(0.70f)
                                 .alpha(0f)
                                 .setDuration(240)
-                                .withEndAction { removeCurrentView(); stopSelf() }
+                                .withEndAction {
+                                    removeCurrentView()
+                                    stopSelf()
+                                }
                                 .start()
                         } else {
                             SoundEffectsManager.play(this@FloatingSmsOverlayService, AmessagesSound.TAP_SOFT)
-                            isExpanded = true; renderCurrentState()
+                            isExpanded = true
+                            renderCurrentState()
                         }
                     }
                     true
@@ -876,7 +1269,6 @@ class FloatingSmsOverlayService : Service() {
             }
         }
 
-        // Spring pop-out entrance from the selfie camera notch
         pill.scaleX = 0.65f
         pill.scaleY = 0.55f
         pill.translationY = -dp(18).toFloat()
@@ -899,7 +1291,12 @@ class FloatingSmsOverlayService : Service() {
     }
 
     private fun showMascotExpandedCard(isEn: Boolean, positionMode: String) {
-        val mood = detectMascotMood(currentBody)
+        if (pendingQueue.isEmpty()) {
+            stopSelf()
+            return
+        }
+        syncCurrentFieldsFromQueue()
+
         val screenW = resources.displayMetrics.widthPixels
         val cardWidth = (screenW - dp(20)).coerceAtMost(dp(408))
 
@@ -908,7 +1305,11 @@ class FloatingSmsOverlayService : Service() {
             clipChildren = false
             clipToPadding = false
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply {
+            elevation = dp(18).toFloat()
+        }
+
+        fun applyCardMoodBorder(mood: PopupMascotView.Mood) {
+            card.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(28).toFloat()
                 setColor(Color.parseColor("#FA0B0D12"))
@@ -919,13 +1320,15 @@ class FloatingSmsOverlayService : Service() {
                 }
                 setStroke(dp(1), borderCol)
             }
-            elevation = dp(18).toFloat()
         }
 
-        var isFinishing = false
+        var isActionBusy = false
         var pokeCount = 0
         var lastPokeMs = 0L
+        var defaultStatusText = ""
+        var defaultStatusColor = Color.parseColor("#93C5FD")
 
+        // 1. Header Row: Animated Mascot + Aligned Sender/Status + Minimize + Close All (✕)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -933,7 +1336,6 @@ class FloatingSmsOverlayService : Service() {
             clipToPadding = false
         }
 
-        // Interactive Notch Companion with mouth-eat target ring & poke reactions
         val mascotHolder = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
@@ -943,7 +1345,7 @@ class FloatingSmsOverlayService : Service() {
             }
         }
         val mascot = PopupMascotView(this).apply {
-            this.mood = mood
+            this.mood = detectMascotMood(currentBody)
             this.showCornerBadge = true
             this.action = PopupMascotView.Action.WAVING_HELLO
         }
@@ -952,41 +1354,33 @@ class FloatingSmsOverlayService : Service() {
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
             setPadding(dp(8), 0, dp(8), 0)
         }
         val nameTv = TextView(this).apply {
-            text = currentDisplayName
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }
-        val defaultStatusText = when (mood) {
-            PopupMascotView.Mood.SUCCESS -> if (isEn) "OTP / Good Bank News" else "رمز پویا / خبر خوب بانکی"
-            PopupMascotView.Mood.ALERT -> if (isEn) "Important Alert" else "پیام مهم / هشدار"
-            PopupMascotView.Mood.NORMAL -> if (isEn) "New SMS · Quick Reply" else "پیامک جدید · پاسخ سریع"
-        }
-        val defaultStatusColor = when (mood) {
-            PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6EE7B7")
-            PopupMascotView.Mood.ALERT -> Color.parseColor("#FCD34D")
-            PopupMascotView.Mood.NORMAL -> Color.parseColor("#93C5FD")
+            gravity = Gravity.START
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
         val statusTv = TextView(this).apply {
-            text = defaultStatusText
-            setTextColor(defaultStatusColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.START
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
-        titleCol.addView(nameTv)
-        titleCol.addView(statusTv)
+        titleCol.addView(nameTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        titleCol.addView(statusTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         header.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         fun scheduleSleepy() {
             sleepyRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
-                if (!isFinishing && mascot.action == PopupMascotView.Action.IDLE) {
+                if (!isActionBusy && mascot.action == PopupMascotView.Action.IDLE) {
                     mascot.action = PopupMascotView.Action.SLEEPY
                     statusTv.text = if (isEn) "Getting sleepy... zZz" else "خوابش برد... zZz"
                     statusTv.setTextColor(Color.parseColor("#A5B4FC"))
@@ -1005,9 +1399,8 @@ class FloatingSmsOverlayService : Service() {
             scheduleSleepy()
         }
 
-        // Initial wave settles to IDLE after 1.5s, then sleepy timer starts
         val settleInit = Runnable {
-            if (!isFinishing && mascot.action == PopupMascotView.Action.WAVING_HELLO) {
+            if (!isActionBusy && mascot.action == PopupMascotView.Action.WAVING_HELLO) {
                 mascot.action = PopupMascotView.Action.IDLE
             }
             scheduleSleepy()
@@ -1015,9 +1408,9 @@ class FloatingSmsOverlayService : Service() {
         pendingMascotRunnable = settleInit
         mainHandler.postDelayed(settleInit, 1500L)
 
-        // Fun Coucou-style Poke Detector (1-2: boop jump, 3-5: annoyed!, 6+: dizzy @ @!)
+        // Playful Poke Detector (1-2: boop, 3-5: annoyed, 6+: dizzy)
         mascotHolder.setOnClickListener {
-            if (isFinishing) return@setOnClickListener
+            if (isActionBusy) return@setOnClickListener
             wakeUpMascot()
             val now = System.currentTimeMillis()
             if (now - lastPokeMs > 1800L) pokeCount = 0
@@ -1033,7 +1426,7 @@ class FloatingSmsOverlayService : Service() {
                     statusTv.text = if (isEn) "Whoa... I'm dizzy! @" else "سرم گیج رفت! 😵‍💫"
                     statusTv.setTextColor(Color.parseColor("#C084FC"))
                     val recover = Runnable {
-                        if (!isFinishing) {
+                        if (!isActionBusy) {
                             pokeCount = 0
                             mascot.resetToIdle()
                             statusTv.text = defaultStatusText
@@ -1050,7 +1443,7 @@ class FloatingSmsOverlayService : Service() {
                     statusTv.text = if (isEn) "Hey! Stop poking me!" else "هی! انقدر سیخونک نزن! 😤"
                     statusTv.setTextColor(Color.parseColor("#FCA5A5"))
                     val calm = Runnable {
-                        if (!isFinishing && mascot.action == PopupMascotView.Action.ANNOYED) {
+                        if (!isActionBusy && mascot.action == PopupMascotView.Action.ANNOYED) {
                             mascot.resetToIdle()
                             statusTv.text = defaultStatusText
                             statusTv.setTextColor(defaultStatusColor)
@@ -1060,15 +1453,14 @@ class FloatingSmsOverlayService : Service() {
                     pendingMascotRunnable = calm
                     mainHandler.postDelayed(calm, 1700L)
                 }
-                else -> {
-                    mascot.triggerBounce(1.15f)
-                }
+                else -> mascot.triggerBounce(1.15f)
             }
         }
 
-        fun dismissWithWaveBye() {
-            if (isFinishing) return
-            isFinishing = true
+        fun dismissAllWithWaveBye() {
+            if (isActionBusy) return
+            isActionBusy = true
+            clearPendingQueue()
             mascot.action = PopupMascotView.Action.WAVING_BYE
             card.animate()
                 .translationY(-dp(44).toFloat())
@@ -1080,12 +1472,12 @@ class FloatingSmsOverlayService : Service() {
                 .start()
         }
 
-        fun dismissWithHappyJump(toastMsg: String? = null) {
-            if (isFinishing) return
-            isFinishing = true
+        fun dismissFinalWithHappyJump(toastMsg: String) {
+            isActionBusy = true
+            clearPendingQueue()
             mascot.action = PopupMascotView.Action.HAPPY_JUMP
             SoundEffectsManager.play(this@FloatingSmsOverlayService, AmessagesSound.MASCOT_HAPPY_JUMP)
-            statusTv.text = toastMsg ?: if (isEn) "Done! Sent!" else "ارسال شد!"
+            statusTv.text = toastMsg
             statusTv.setTextColor(Color.parseColor("#6EE7B7"))
             val closeAfterJump = Runnable {
                 card.animate()
@@ -1098,7 +1490,7 @@ class FloatingSmsOverlayService : Service() {
                     .start()
             }
             pendingMascotRunnable = closeAfterJump
-            mainHandler.postDelayed(closeAfterJump, 680L)
+            mainHandler.postDelayed(closeAfterJump, 660L)
         }
 
         val collapseBtn = TextView(this).apply {
@@ -1109,7 +1501,7 @@ class FloatingSmsOverlayService : Service() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#22252E")) }
             setOnClickListener {
-                if (isFinishing) return@setOnClickListener
+                if (isActionBusy) return@setOnClickListener
                 isExpanded = false
                 renderCurrentState()
             }
@@ -1122,12 +1514,83 @@ class FloatingSmsOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#22252E")) }
-            setOnClickListener { dismissWithWaveBye() }
+            setOnClickListener { dismissAllWithWaveBye() }
         }
         header.addView(closeBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
         card.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // Draggable SMS Bubble Container (Hold & Drag into Mascot's Open Mouth to Eat & Delete!)
+        // 2. Compact Multi-Message Flip Pager Bar (visible when > 1 unread incoming SMS are queued)
+        val pagerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#141720"))
+                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+            }
+        }
+        val prevPageBtn = TextView(this).apply {
+            text = "‹"
+            setTextColor(Color.parseColor("#E4E4E7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#202430")) }
+        }
+        val dotsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        val pageCounterTv = TextView(this).apply {
+            setTextColor(Color.parseColor("#A1A1AA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        val nextPageBtn = TextView(this).apply {
+            text = "›"
+            setTextColor(Color.parseColor("#E4E4E7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#202430")) }
+        }
+        pagerRow.addView(prevPageBtn, LinearLayout.LayoutParams(dp(26), dp(26)))
+        pagerRow.addView(dotsContainer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pagerRow.addView(pageCounterTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        pagerRow.addView(nextPageBtn, LinearLayout.LayoutParams(dp(26), dp(26)))
+        card.addView(pagerRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        // 3. Stacked Flip-able Message Deck Container
+        val msgStackFrame = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        // Subtle back deck layers peeking behind the active message bubble when > 1 message
+        val stackBackCard2 = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0F1218"))
+                setStroke(dp(1), Color.parseColor("#10FFFFFF"))
+            }
+        }
+        val stackBackCard1 = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#13161E"))
+                setStroke(dp(1), Color.parseColor("#16FFFFFF"))
+            }
+        }
+
         val msgBubbleContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
@@ -1135,28 +1598,294 @@ class FloatingSmsOverlayService : Service() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.parseColor("#171A22"))
-                setStroke(dp(1), Color.parseColor("#1AFFFFFF"))
+                setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
             }
         }
         val bodyTv = TextView(this).apply {
-            text = currentBody
             setTextColor(Color.parseColor("#F4F4F5"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             maxLines = 5
             ellipsize = TextUtils.TruncateAt.END
         }
         val dragHintTv = TextView(this).apply {
-            text = if (isEn) "Hold & drag into mascot's mouth to eat & delete" else "نگه دارید و بکشید توی دهن آواتار تا بخوره و حذف شه"
             setTextColor(Color.parseColor("#71717A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setPadding(0, dp(6), 0, 0)
         }
         msgBubbleContainer.addView(bodyTv)
         msgBubbleContainer.addView(dragHintTv)
-        card.addView(msgBubbleContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+
+        msgStackFrame.addView(
+            stackBackCard2,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(42), Gravity.BOTTOM).apply {
+                marginStart = dp(16); marginEnd = dp(16); topMargin = dp(10)
+            }
+        )
+        msgStackFrame.addView(
+            stackBackCard1,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(48), Gravity.BOTTOM).apply {
+                marginStart = dp(8); marginEnd = dp(8); topMargin = dp(5)
+            }
+        )
+        msgStackFrame.addView(
+            msgBubbleContainer,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        )
+        card.addView(msgStackFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(8)
-            bottomMargin = dp(10)
+            bottomMargin = dp(6)
         })
+
+        // 4. Optional 1-tap Copy OTP pill (updated dynamically per page!)
+        val otpBtn = TextView(this).apply {
+            setTextColor(Color.parseColor("#052E16"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#34D399"))
+            }
+            visibility = View.GONE
+        }
+        card.addView(otpBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        // 5. Sleek Bottom Quick-Reply Input Bar
+        val replyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(4), dp(6), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#181B23"))
+                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
+            }
+        }
+
+        val replyInput = EditText(this).apply {
+            setHintTextColor(Color.parseColor("#71717A"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = null
+            maxLines = 3
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(4), dp(8), dp(8), dp(8))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (!isActionBusy) {
+                        wakeUpMascot()
+                        if (!s.isNullOrEmpty()) {
+                            mascot.triggerKeystrokePulse()
+                            statusTv.text = if (isEn) "Listening to your reply..." else "داره پیامتو نگاه می‌کنه..."
+                            statusTv.setTextColor(Color.parseColor("#93C5FD"))
+                        } else {
+                            mascot.resetToIdle()
+                            statusTv.text = defaultStatusText
+                            statusTv.setTextColor(defaultStatusColor)
+                        }
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+
+        // Helper: refresh pager strip dots & stack depth visual
+        fun refreshPagerUi() {
+            val total = pendingQueue.size
+            val idx = currentQueueIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+            pagerRow.visibility = if (total > 1) View.VISIBLE else View.GONE
+            stackBackCard1.visibility = if (total > 1) View.VISIBLE else View.GONE
+            stackBackCard2.visibility = if (total > 2) View.VISIBLE else View.GONE
+
+            val lp = msgBubbleContainer.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = if (total > 2) dp(10) else if (total > 1) dp(6) else 0
+            msgBubbleContainer.layoutParams = lp
+
+            if (total > 1) {
+                pageCounterTv.text = if (isEn) "${idx + 1} / $total" else "${idx + 1} از $total"
+                dotsContainer.removeAllViews()
+                val visibleDots = total.coerceAtMost(7)
+                for (d in 0 until visibleDots) {
+                    val isSel = (d == idx) || (idx >= visibleDots && d == visibleDots - 1)
+                    val dot = View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(99).toFloat()
+                            setColor(if (isSel) Color.WHITE else Color.parseColor("#4B5563"))
+                        }
+                    }
+                    dotsContainer.addView(
+                        dot,
+                        LinearLayout.LayoutParams(if (isSel) dp(16) else dp(6), dp(5)).apply {
+                            marginStart = dp(2); marginEnd = dp(2)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Helper: bind current queue item onto the card (optionally with crisp 3D card-flip transition!)
+        fun bindCurrentMessage(flipDir: Int = 0) {
+            if (pendingQueue.isEmpty()) {
+                stopSelf()
+                return
+            }
+            syncCurrentFieldsFromQueue()
+            val item = pendingQueue[currentQueueIndex]
+            val mood = detectMascotMood(item.body)
+
+            fun applyDataToViews() {
+                applyCardMoodBorder(mood)
+                mascot.mood = mood
+                if (!isActionBusy) mascot.resetToIdle()
+                nameTv.text = item.displayName
+                defaultStatusText = when (mood) {
+                    PopupMascotView.Mood.SUCCESS -> if (isEn) "OTP / Good Bank News" else "رمز پویا / خبر خوب بانکی"
+                    PopupMascotView.Mood.ALERT -> if (isEn) "Important Alert" else "پیام مهم / هشدار"
+                    PopupMascotView.Mood.NORMAL -> if (isEn) "New SMS · Quick Reply" else "پیامک جدید · پاسخ سریع"
+                }
+                defaultStatusColor = when (mood) {
+                    PopupMascotView.Mood.SUCCESS -> Color.parseColor("#6EE7B7")
+                    PopupMascotView.Mood.ALERT -> Color.parseColor("#FCD34D")
+                    PopupMascotView.Mood.NORMAL -> Color.parseColor("#93C5FD")
+                }
+                statusTv.text = defaultStatusText
+                statusTv.setTextColor(defaultStatusColor)
+
+                bodyTv.text = item.body
+                dragHintTv.text = if (pendingQueue.size > 1) {
+                    if (isEn) "Swipe ◀▶ to flip messages · Hold & drag up to mascot to eat"
+                    else "ورق بزنید ◀▶ بین پیام‌ها · نگه دارید و بکشید توی دهنش تا حذف شه"
+                } else {
+                    if (isEn) "Hold & drag into mascot's mouth to eat & delete"
+                    else "نگه دارید و بکشید توی دهن آواتار تا بخوره و حذف شه"
+                }
+
+                msgBubbleContainer.visibility = View.VISIBLE
+                msgBubbleContainer.scaleX = 1f
+                msgBubbleContainer.scaleY = 1f
+                msgBubbleContainer.rotation = 0f
+                msgBubbleContainer.alpha = 1f
+                msgBubbleContainer.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.parseColor("#171A22"))
+                    setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
+                }
+
+                val otp = OtpExtractor.extractOtp(item.body)
+                if (otp != null) {
+                    otpBtn.visibility = View.VISIBLE
+                    otpBtn.text = if (isEn) "Copy OTP · $otp" else "کپی رمز پویا · $otp"
+                    otpBtn.setOnClickListener {
+                        if (isActionBusy) return@setOnClickListener
+                        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cb.setPrimaryClip(ClipData.newPlainText("OTP", otp))
+                        Toast.makeText(
+                            this@FloatingSmsOverlayService,
+                            if (isEn) "Copied: $otp" else "کپی شد: $otp",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        // Remove this OTP item from queue; if more messages remain, tuck neatly into the pill so user can paste!
+                        if (currentQueueIndex in pendingQueue.indices) {
+                            pendingQueue.removeAt(currentQueueIndex)
+                        }
+                        if (pendingQueue.isEmpty()) {
+                            dismissFinalWithHappyJump(if (isEn) "OTP Copied!" else "کد کپی شد! ✨")
+                        } else {
+                            currentQueueIndex = currentQueueIndex.coerceIn(0, pendingQueue.lastIndex)
+                            syncCurrentFieldsFromQueue()
+                            isExpanded = false
+                            renderCurrentState()
+                        }
+                    }
+                } else {
+                    otpBtn.visibility = View.GONE
+                }
+
+                replyInput.hint = if (isEn) "Reply to ${item.displayName}..." else "پاسخ سریع به ${item.displayName}..."
+                refreshPagerUi()
+                scheduleSleepy()
+            }
+
+            if (flipDir == 0) {
+                msgBubbleContainer.translationX = 0f
+                msgBubbleContainer.translationY = 0f
+                msgBubbleContainer.rotationY = 0f
+                applyDataToViews()
+            } else {
+                // Smooth card-turn animation: current card glides out with slight 3D turn, next flips in!
+                val outX = if (flipDir > 0) -dp(95).toFloat() else dp(95).toFloat()
+                val inX = -outX
+                val outRotY = if (flipDir > 0) -14f else 14f
+                msgBubbleContainer.animate().cancel()
+                msgBubbleContainer.animate()
+                    .translationX(outX)
+                    .rotationY(outRotY)
+                    .alpha(0f)
+                    .setDuration(130)
+                    .withEndAction {
+                        applyDataToViews()
+                        msgBubbleContainer.translationX = inX
+                        msgBubbleContainer.translationY = 0f
+                        msgBubbleContainer.rotationY = -outRotY
+                        msgBubbleContainer.alpha = 0f
+                        mascot.triggerBounce(0.65f)
+                        msgBubbleContainer.animate()
+                            .translationX(0f)
+                            .rotationY(0f)
+                            .alpha(1f)
+                            .setDuration(190)
+                            .setInterpolator(OvershootInterpolator(0.9f))
+                            .start()
+                    }
+                    .start()
+            }
+        }
+
+        fun flipBy(delta: Int) {
+            if (isActionBusy || pendingQueue.size <= 1) return
+            wakeUpMascot()
+            val total = pendingQueue.size
+            currentQueueIndex = ((currentQueueIndex + delta) % total + total) % total
+            SoundEffectsManager.play(this@FloatingSmsOverlayService, AmessagesSound.TAP_SOFT)
+            msgBubbleContainer.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            bindCurrentMessage(flipDir = if (delta >= 0) 1 else -1)
+        }
+
+        prevPageBtn.setOnClickListener { flipBy(-1) }
+        nextPageBtn.setOnClickListener { flipBy(+1) }
+
+        // Advance smoothly to next queued message after Read / Reply / Delete
+        fun removeCurrentAndAdvance(celebrationText: String, delayMs: Long) {
+            if (currentQueueIndex in pendingQueue.indices) {
+                pendingQueue.removeAt(currentQueueIndex)
+            }
+            if (pendingQueue.isEmpty()) {
+                dismissFinalWithHappyJump(celebrationText)
+                return
+            }
+            currentQueueIndex = currentQueueIndex.coerceIn(0, pendingQueue.lastIndex)
+            isActionBusy = true
+            mascot.action = PopupMascotView.Action.HAPPY_JUMP
+            SoundEffectsManager.play(this@FloatingSmsOverlayService, AmessagesSound.MASCOT_HAPPY_JUMP)
+            statusTv.text = celebrationText
+            statusTv.setTextColor(Color.parseColor("#6EE7B7"))
+
+            val stepNext = Runnable {
+                isActionBusy = false
+                bindCurrentMessage(flipDir = 1)
+            }
+            pendingMascotRunnable = stepNext
+            mainHandler.postDelayed(stepNext, delayMs)
+        }
 
         fun updateMascotEatRing(active: Boolean, inEatZone: Boolean) {
             mascotHolder.background = GradientDrawable().apply {
@@ -1170,12 +1899,12 @@ class FloatingSmsOverlayService : Service() {
             }
         }
 
-        fun executeEatAndDeleteSms() {
-            if (isFinishing) return
-            isFinishing = true
+        fun executeEatAndDeleteCurrent() {
+            if (isActionBusy || pendingQueue.isEmpty()) return
+            isActionBusy = true
             updateMascotEatRing(false, false)
 
-            // Suck the message bubble directly into the mascot's open mouth!
+            val victim = pendingQueue[currentQueueIndex]
             val mLoc = IntArray(2)
             val bLoc = IntArray(2)
             mascotHolder.getLocationOnScreen(mLoc)
@@ -1200,24 +1929,33 @@ class FloatingSmsOverlayService : Service() {
                     statusTv.text = if (isEn) "Nom nom nom! Deleted!" else "نوش جان! پیام حذف شد 😋"
                     statusTv.setTextColor(Color.parseColor("#FDBA74"))
 
-                    // Delete the actual SMS off the main thread
-                    val isTestMsg = currentAddress == "Amessages"
+                    // Remove current item from queue immediately
+                    if (currentQueueIndex in pendingQueue.indices && pendingQueue[currentQueueIndex].uid == victim.uid) {
+                        pendingQueue.removeAt(currentQueueIndex)
+                    } else {
+                        pendingQueue.removeAll { it.uid == victim.uid }
+                    }
+                    val hasMoreFromSameSender = pendingQueue.any { it.address == victim.address }
+
+                    // Delete the exact SMS from system DB off the main thread
                     serviceScope.launch(Dispatchers.IO) {
-                        val deleted = if (isTestMsg) {
+                        val deleted = if (victim.isTest) {
                             true
                         } else {
                             val ok = DeviceSmsHelper.deleteLatestMessageMatching(
                                 context = this@FloatingSmsOverlayService,
-                                targetAddress = currentAddress,
-                                body = currentBody,
-                                timestamp = currentTimestamp
+                                targetAddress = victim.address,
+                                body = victim.body,
+                                timestamp = victim.timestamp
                             )
-                            NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, currentAddress)
-                            SmsEventBus.notifyRefresh(currentAddress)
+                            if (!hasMoreFromSameSender) {
+                                NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, victim.address)
+                            }
+                            SmsEventBus.notifyRefresh(victim.address)
                             ok
                         }
                         withContext(Dispatchers.Main) {
-                            if (!deleted && !isTestMsg) {
+                            if (!deleted && !victim.isTest) {
                                 Toast.makeText(
                                     this@FloatingSmsOverlayService,
                                     if (isEn) "Could not delete SMS (set as default SMS app)" else "حذف پیام ممکن نشد",
@@ -1227,34 +1965,61 @@ class FloatingSmsOverlayService : Service() {
                         }
                     }
 
-                    // After munching happily for 820ms, do a tiny satisfied bounce & tuck into notch!
-                    val finishChomp = Runnable {
-                        mascot.action = PopupMascotView.Action.HAPPY_JUMP
-                        mascot.triggerBounce(0.85f)
-                        card.animate()
-                            .translationY(-dp(46).toFloat())
-                            .scaleX(0.82f)
-                            .scaleY(0.76f)
-                            .alpha(0f)
-                            .setStartDelay(220)
-                            .setDuration(240)
-                            .withEndAction { stopSelf() }
-                            .start()
+                    val afterChew = Runnable {
+                        if (pendingQueue.isNotEmpty()) {
+                            // Smoothly present the next unread message!
+                            currentQueueIndex = currentQueueIndex.coerceIn(0, pendingQueue.lastIndex)
+                            isActionBusy = false
+                            msgBubbleContainer.translationX = dp(90).toFloat()
+                            msgBubbleContainer.translationY = 0f
+                            msgBubbleContainer.scaleX = 0.94f
+                            msgBubbleContainer.scaleY = 0.94f
+                            msgBubbleContainer.rotation = 0f
+                            msgBubbleContainer.rotationY = 12f
+                            msgBubbleContainer.alpha = 0f
+                            bindCurrentMessage(flipDir = 0)
+                            msgBubbleContainer.translationX = dp(90).toFloat()
+                            msgBubbleContainer.rotationY = 12f
+                            msgBubbleContainer.alpha = 0f
+                            mascot.triggerBounce(0.8f)
+                            msgBubbleContainer.animate()
+                                .translationX(0f)
+                                .rotationY(0f)
+                                .alpha(1f)
+                                .setDuration(220)
+                                .setInterpolator(OvershootInterpolator(0.95f))
+                                .start()
+                        } else {
+                            mascot.action = PopupMascotView.Action.HAPPY_JUMP
+                            mascot.triggerBounce(0.85f)
+                            card.animate()
+                                .translationY(-dp(46).toFloat())
+                                .scaleX(0.82f)
+                                .scaleY(0.76f)
+                                .alpha(0f)
+                                .setStartDelay(220)
+                                .setDuration(240)
+                                .withEndAction { stopSelf() }
+                                .start()
+                        }
                     }
-                    pendingMascotRunnable = finishChomp
-                    mainHandler.postDelayed(finishChomp, 820L)
+                    pendingMascotRunnable = afterChew
+                    mainHandler.postDelayed(afterChew, 760L)
                 }
                 .start()
         }
 
-        // Hold & Drag touch handler on the SMS bubble -> opens mascot's mouth as you drag up!
-        var dragEngaged = false
-        var dragStartRawX = 0f
-        var dragStartRawY = 0f
+        // Dual-mode gesture handler on msgBubbleContainer:
+        // - Horizontal swipe (when > 1 message): flips smoothly between queued messages
+        // - Long-press (230ms) OR vertical pull-up: opens mascot mouth to eat & delete!
+        var gestureMode = 0 // 0 = undecided, 1 = DRAG_EAT, 2 = SWIPE_FLIP
+        var startRawX = 0f
+        var startRawY = 0f
         var inEatZone = false
-        val longPressTrigger = Runnable {
-            if (!isFinishing) {
-                dragEngaged = true
+
+        val longPressEatTrigger = Runnable {
+            if (!isActionBusy && gestureMode == 0) {
+                gestureMode = 1
                 wakeUpMascot()
                 msgBubbleContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 mascot.setDragMouthTracking(0.55f, 0f, 0.7f)
@@ -1266,26 +2031,41 @@ class FloatingSmsOverlayService : Service() {
         }
 
         msgBubbleContainer.setOnTouchListener { v, event ->
-            if (isFinishing) return@setOnTouchListener false
+            if (isActionBusy) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     wakeUpMascot()
-                    dragEngaged = false
+                    gestureMode = 0
                     inEatZone = false
-                    dragStartRawX = event.rawX
-                    dragStartRawY = event.rawY
-                    mainHandler.postDelayed(longPressTrigger, 220L)
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    mainHandler.postDelayed(longPressEatTrigger, 230L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - dragStartRawX
-                    val dy = event.rawY - dragStartRawY
-                    // Also auto-engage drag if user starts pulling straight up toward the mascot!
-                    if (!dragEngaged && dy < -dp(16) && abs(dy) > abs(dx) * 0.8f) {
-                        mainHandler.removeCallbacks(longPressTrigger)
-                        longPressTrigger.run()
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+
+                    if (gestureMode == 0) {
+                        when {
+                            pendingQueue.size > 1 && abs(dx) > dp(16) && abs(dx) > abs(dy) * 1.15f -> {
+                                mainHandler.removeCallbacks(longPressEatTrigger)
+                                gestureMode = 2
+                            }
+                            dy < -dp(16) && abs(dy) > abs(dx) * 0.9f -> {
+                                mainHandler.removeCallbacks(longPressEatTrigger)
+                                longPressEatTrigger.run()
+                            }
+                        }
                     }
-                    if (dragEngaged) {
+
+                    if (gestureMode == 2) {
+                        // Horizontal page-flip drag with gentle 3D perspective turn
+                        v.translationX = dx * 0.78f
+                        v.rotationY = (dx / dp(22).toFloat()).coerceIn(-16f, 16f)
+                        v.alpha = (1f - (abs(dx) / dp(260).toFloat())).coerceIn(0.45f, 1f)
+                        mascot.lookTargetX = (dx / dp(110).toFloat()).coerceIn(-1f, 1f)
+                    } else if (gestureMode == 1) {
                         v.translationX = dx * 0.85f
                         v.translationY = dy * 0.85f
                         v.rotation = (dx / dp(32).toFloat()).coerceIn(-10f, 10f)
@@ -1295,13 +2075,11 @@ class FloatingSmsOverlayService : Service() {
                         val mCx = mLoc[0] + mascotHolder.width / 2f
                         val mCy = mLoc[1] + mascotHolder.height * 0.58f
                         val distPx = hypot((event.rawX - mCx).toDouble(), (event.rawY - mCy).toDouble()).toFloat()
-                        val maxRange = dp(210).toFloat()
-                        val proximity = (1f - (distPx / maxRange)).coerceIn(0f, 1f)
+                        val proximity = (1f - (distPx / dp(210).toFloat())).coerceIn(0f, 1f)
 
                         val normLookX = ((event.rawX - mCx) / dp(140).toFloat()).coerceIn(-1f, 1f)
                         val normLookY = ((event.rawY - mCy) / dp(140).toFloat()).coerceIn(-1f, 1f)
-                        val mouthOpen = (0.32f + proximity * 0.68f).coerceIn(0.32f, 1f)
-                        mascot.setDragMouthTracking(mouthOpen, normLookX, normLookY)
+                        mascot.setDragMouthTracking((0.32f + proximity * 0.68f).coerceIn(0.32f, 1f), normLookX, normLookY)
 
                         val nextScale = (0.92f - proximity * 0.42f).coerceIn(0.46f, 0.92f)
                         v.scaleX = nextScale
@@ -1330,12 +2108,24 @@ class FloatingSmsOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    mainHandler.removeCallbacks(longPressTrigger)
-                    if (dragEngaged && inEatZone) {
-                        executeEatAndDeleteSms()
-                    } else if (dragEngaged) {
-                        // Spring message smoothly back & close mascot's mouth
-                        dragEngaged = false
+                    mainHandler.removeCallbacks(longPressEatTrigger)
+                    val dx = event.rawX - startRawX
+                    if (gestureMode == 2) {
+                        mascot.lookTargetX = 0f
+                        if (abs(dx) >= dp(52)) {
+                            flipBy(if (dx < 0) +1 else -1)
+                        } else {
+                            v.animate()
+                                .translationX(0f)
+                                .rotationY(0f)
+                                .alpha(1f)
+                                .setDuration(180)
+                                .setInterpolator(OvershootInterpolator(1.0f))
+                                .start()
+                        }
+                    } else if (gestureMode == 1 && inEatZone) {
+                        executeEatAndDeleteCurrent()
+                    } else if (gestureMode == 1) {
                         inEatZone = false
                         updateMascotEatRing(false, false)
                         mascot.resetToIdle()
@@ -1345,7 +2135,7 @@ class FloatingSmsOverlayService : Service() {
                             shape = GradientDrawable.RECTANGLE
                             cornerRadius = dp(16).toFloat()
                             setColor(Color.parseColor("#171A22"))
-                            setStroke(dp(1), Color.parseColor("#1AFFFFFF"))
+                            setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
                         }
                         v.animate()
                             .translationX(0f)
@@ -1358,107 +2148,54 @@ class FloatingSmsOverlayService : Service() {
                             .start()
                         scheduleSleepy()
                     }
+                    gestureMode = 0
                     true
                 }
                 else -> false
             }
         }
 
-        // Optional 1-tap Copy OTP pill -> copies code + happy celebration jump!
-        val otp = OtpExtractor.extractOtp(currentBody)
-        if (otp != null) {
-            val otpBtn = TextView(this).apply {
-                text = if (isEn) "Copy OTP · $otp" else "کپی رمز پویا · $otp"
-                setTextColor(Color.parseColor("#052E16"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(14), dp(7), dp(14), dp(7))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(999).toFloat()
-                    setColor(Color.parseColor("#34D399"))
-                }
-                setOnClickListener {
-                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("OTP", otp))
-                    Toast.makeText(
-                        this@FloatingSmsOverlayService,
-                        if (isEn) "Copied: $otp" else "کپی شد: $otp",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    dismissWithHappyJump(if (isEn) "OTP Copied!" else "کد کپی شد! ✨")
-                }
-            }
-            card.addView(otpBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        }
-
-        // Sleek bottom quick-reply bar — mascot watches & reacts to every keystroke!
-        val replyRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(6), dp(4))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#181B23"))
-                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
-            }
-        }
-
-        val replyInput = EditText(this).apply {
-            hint = if (isEn) "Reply to $currentDisplayName..." else "پاسخ سریع همین‌جا..."
-            setHintTextColor(Color.parseColor("#71717A"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = null
-            maxLines = 3
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            setPadding(dp(4), dp(8), dp(8), dp(8))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (!isFinishing) {
-                        wakeUpMascot()
-                        if (!s.isNullOrEmpty()) {
-                            mascot.triggerKeystrokePulse()
-                            statusTv.text = if (isEn) "Listening to your reply..." else "داره پیامتو نگاه می‌کنه..."
-                            statusTv.setTextColor(Color.parseColor("#93C5FD"))
-                        } else {
-                            mascot.resetToIdle()
-                            statusTv.text = defaultStatusText
-                            statusTv.setTextColor(defaultStatusColor)
-                        }
-                    }
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-        }
-
         fun sendQuickReply() {
-            if (isFinishing) return
+            if (isActionBusy || pendingQueue.isEmpty()) return
             val txt = replyInput.text?.toString()?.trim().orEmpty()
             if (txt.isBlank()) return
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(replyInput.windowToken, 0)
 
-            val isTestMsg = currentAddress == "Amessages"
-            if (isTestMsg) {
+            val target = pendingQueue[currentQueueIndex]
+            if (target.isTest) {
                 replyInput.setText("")
-                dismissWithHappyJump(if (isEn) "Test reply sent! ✨" else "پاسخ تستی ارسال شد! ✨")
+                removeCurrentAndAdvance(
+                    celebrationText = if (isEn) "Test reply sent! ✨" else "پاسخ تستی ارسال شد! ✨",
+                    delayMs = 560L
+                )
                 return
             }
 
+            isActionBusy = true
+            val hasMoreFromSameSender = pendingQueue.count { it.address == target.address } > 1
             serviceScope.launch(Dispatchers.IO) {
-                val ok = DeviceSmsHelper.sendSms(this@FloatingSmsOverlayService, currentAddress, txt)
+                val ok = DeviceSmsHelper.sendSms(this@FloatingSmsOverlayService, target.address, txt)
                 if (ok) {
-                    DeviceSmsHelper.markAddressAsRead(this@FloatingSmsOverlayService, currentAddress)
-                    NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, currentAddress)
-                    SmsEventBus.notifyRefresh(currentAddress)
+                    DeviceSmsHelper.markMessageAsReadMatching(
+                        context = this@FloatingSmsOverlayService,
+                        targetAddress = target.address,
+                        body = target.body,
+                        timestamp = target.timestamp
+                    )
+                    if (!hasMoreFromSameSender) {
+                        NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, target.address)
+                    }
+                    SmsEventBus.notifyRefresh(target.address)
                 }
                 withContext(Dispatchers.Main) {
+                    isActionBusy = false
                     if (ok) {
                         replyInput.setText("")
-                        dismissWithHappyJump(if (isEn) "Sent! ✨" else "ارسال شد! ✨")
+                        removeCurrentAndAdvance(
+                            celebrationText = if (isEn) "Sent! ✨" else "ارسال شد! ✨",
+                            delayMs = 560L
+                        )
                     } else {
                         Toast.makeText(
                             this@FloatingSmsOverlayService,
@@ -1488,7 +2225,7 @@ class FloatingSmsOverlayService : Service() {
         replyRow.addView(sendCircle, LinearLayout.LayoutParams(dp(34), dp(34)))
         card.addView(replyRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // Footer actions: Mark as Read · Eat & Delete (1-tap animated shortcut) · Open Chat
+        // 6. Footer actions: Mark Read (advances to next!) · Eat & Delete (advances to next!) · Open Chat
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1501,15 +2238,27 @@ class FloatingSmsOverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(4), dp(4), dp(12), dp(4))
             setOnClickListener {
-                if (isFinishing) return@setOnClickListener
+                if (isActionBusy || pendingQueue.isEmpty()) return@setOnClickListener
+                val target = pendingQueue[currentQueueIndex]
+                val hasMoreFromSameSender = pendingQueue.count { it.address == target.address } > 1
                 serviceScope.launch(Dispatchers.IO) {
-                    if (currentAddress != "Amessages") {
-                        DeviceSmsHelper.markAddressAsRead(this@FloatingSmsOverlayService, currentAddress)
-                        NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, currentAddress)
-                        SmsEventBus.notifyRefresh(currentAddress)
+                    if (!target.isTest) {
+                        DeviceSmsHelper.markMessageAsReadMatching(
+                            context = this@FloatingSmsOverlayService,
+                            targetAddress = target.address,
+                            body = target.body,
+                            timestamp = target.timestamp
+                        )
+                        if (!hasMoreFromSameSender) {
+                            NotificationHelper.cancelNotificationForSender(this@FloatingSmsOverlayService, target.address)
+                        }
+                        SmsEventBus.notifyRefresh(target.address)
                     }
                     withContext(Dispatchers.Main) {
-                        dismissWithHappyJump(if (isEn) "Marked as read!" else "خوانده شد! ✓")
+                        removeCurrentAndAdvance(
+                            celebrationText = if (isEn) "Marked as read! ✓" else "خوانده شد! ✓",
+                            delayMs = 460L
+                        )
                     }
                 }
             }
@@ -1520,7 +2269,7 @@ class FloatingSmsOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(6), dp(4), dp(10), dp(4))
-            setOnClickListener { executeEatAndDeleteSms() }
+            setOnClickListener { executeEatAndDeleteCurrent() }
         }
         val openChatTv = TextView(this).apply {
             text = if (isEn) "Open chat" else "باز کردن چت"
@@ -1528,11 +2277,13 @@ class FloatingSmsOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(dp(8), dp(4), dp(4), dp(4))
             setOnClickListener {
+                val target = pendingQueue.getOrNull(currentQueueIndex)
                 val open = Intent(this@FloatingSmsOverlayService, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra("extra_open_address", currentAddress)
-                    putExtra("extra_open_name", currentDisplayName)
+                    putExtra("extra_open_address", target?.address ?: currentAddress)
+                    putExtra("extra_open_name", target?.displayName ?: currentDisplayName)
                 }
+                clearPendingQueue()
                 startActivity(open)
                 stopSelf()
             }
@@ -1542,6 +2293,16 @@ class FloatingSmsOverlayService : Service() {
         actionsRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         actionsRow.addView(openChatTv)
         card.addView(actionsRow)
+
+        // Register live queue callback so newly arriving SMS update the pager without losing user's active view
+        onLiveQueueUpdate = {
+            refreshPagerUi()
+            mascot.triggerBounce(0.85f)
+            dragHintTv.text = if (isEn) "New message arrived! Swipe ◀▶ to flip" else "پیام جدید رسید! ◀▶ ورق بزنید"
+        }
+
+        // Initial bind of current message
+        bindCurrentMessage(flipDir = 0)
 
         val params = WindowManager.LayoutParams(
             cardWidth, WindowManager.LayoutParams.WRAP_CONTENT, overlayWindowType(),
@@ -1593,13 +2354,74 @@ class FloatingSmsOverlayService : Service() {
     }
 
     companion object {
-        const val EXTRA_ADDRESS = "extra_overlay_address"
+        private const val CUTOUT_PREFS_NAME = "amessages_cutout_cache_v1"
+        private const val KEY_CUTOUT_CHECKED = "checked"
+        private const val KEY_CUTOUT_LEFT = "left"
+        private const val KEY_CUTOUT_TOP = "top"
+        private const val KEY_CUTOUT_RIGHT = "right"
+        private const val KEY_CUTOUT_BOTTOM = "bottom"
+        private const val KEY_CUTOUT_SCREEN_W = "screen_w"
+
+        const val EXTRA_ADDRESS = "extra_overlay_address" 
         const val EXTRA_DISPLAY_NAME = "extra_overlay_display_name"
         const val EXTRA_BODY = "extra_overlay_body"
         const val EXTRA_START_AS_BUBBLE = "extra_overlay_start_as_bubble"
         const val EXTRA_POPUP_STYLE = "extra_overlay_popup_style"
         const val EXTRA_MASCOT_POSITION = "extra_overlay_mascot_position"
         const val EXTRA_TIMESTAMP = "extra_overlay_timestamp"
+        const val EXTRA_DEMO_STACK = "extra_overlay_demo_stack"
+
+        data class OverlaySmsItem(
+            val uid: Long,
+            val address: String,
+            val displayName: String,
+            val body: String,
+            val timestamp: Long,
+            val isTest: Boolean = false
+        )
+
+        private val pendingQueue = mutableListOf<OverlaySmsItem>()
+        private var nextUid: Long = 1L
+
+
+        private fun extractTopCutoutRect(insets: WindowInsets?): Rect {
+            if (insets == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return Rect()
+            val cutout = insets.displayCutout ?: return Rect()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val r = cutout.boundingRectTop
+                if (!r.isEmpty) return Rect(r)
+            }
+            val safeTop = cutout.safeInsetTop
+            if (safeTop > 0) {
+                val topCandidate = cutout.boundingRects.firstOrNull { !it.isEmpty && it.top <= safeTop }
+                if (topCandidate != null) return Rect(topCandidate)
+            }
+            return Rect()
+        }
+
+        private fun saveCutoutRectToPrefs(context: Context, rect: Rect, screenWidth: Int) {
+            try {
+                context.getSharedPreferences(CUTOUT_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_CUTOUT_CHECKED, true)
+                    .putInt(KEY_CUTOUT_LEFT, rect.left)
+                    .putInt(KEY_CUTOUT_TOP, rect.top)
+                    .putInt(KEY_CUTOUT_RIGHT, rect.right)
+                    .putInt(KEY_CUTOUT_BOTTOM, rect.bottom)
+                    .putInt(KEY_CUTOUT_SCREEN_W, screenWidth)
+                    .apply()
+            } catch (_: Throwable) {}
+        }
+
+        fun cacheDisplayCutout(context: Context, insets: WindowInsets?, screenWidth: Int) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || insets == null || screenWidth <= 0) return
+            val rect = extractTopCutoutRect(insets)
+            saveCutoutRectToPrefs(context, rect, screenWidth)
+        }
+
+        fun clearPendingQueue() {
+            pendingQueue.clear()
+        }
 
         fun show(
             context: Context,
@@ -1620,6 +2442,22 @@ class FloatingSmsOverlayService : Service() {
                     putExtra(EXTRA_TIMESTAMP, timestamp)
                     if (popupStyle.isNotBlank()) putExtra(EXTRA_POPUP_STYLE, popupStyle)
                     if (mascotPosition.isNotBlank()) putExtra(EXTRA_MASCOT_POSITION, mascotPosition)
+                }
+                context.startService(intent)
+            } catch (_: Throwable) {}
+        }
+
+        fun showDemoStack(
+            context: Context,
+            popupStyle: String,
+            mascotPosition: String
+        ) {
+            try {
+                val intent = Intent(context, FloatingSmsOverlayService::class.java).apply {
+                    putExtra(EXTRA_DEMO_STACK, true)
+                    putExtra(EXTRA_START_AS_BUBBLE, false)
+                    putExtra(EXTRA_POPUP_STYLE, popupStyle)
+                    putExtra(EXTRA_MASCOT_POSITION, mascotPosition)
                 }
                 context.startService(intent)
             } catch (_: Throwable) {}

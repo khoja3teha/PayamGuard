@@ -41,6 +41,9 @@ interface QuarantinedMessageDao {
 
     @Query("DELETE FROM quarantined_messages")
     suspend fun clearAll()
+
+    @Query("DELETE FROM quarantined_messages WHERE timestamp < :cutoffTs")
+    suspend fun deleteOlderThan(cutoffTs: Long): Int
 }
 
 @Dao
@@ -108,6 +111,36 @@ interface ScheduledSmsDao {
     @Query("UPDATE scheduled_sms SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: Long, status: String)
 
+    @Query("SELECT * FROM scheduled_sms WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ScheduledSmsEntity?
+
+    @Query("DELETE FROM scheduled_sms WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM scheduled_sms WHERE status != 'PENDING'")
+    suspend fun clearCompleted()
+
     @Delete
     suspend fun delete(item: ScheduledSmsEntity)
+}
+
+@Dao
+interface TrashedSmsDao {
+    @Query("SELECT * FROM trashed_sms ORDER BY deletedAt DESC")
+    fun observeAll(): Flow<List<TrashedSmsEntity>>
+
+    @Query("SELECT * FROM trashed_sms ORDER BY deletedAt DESC")
+    suspend fun getAll(): List<TrashedSmsEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<TrashedSmsEntity>)
+
+    @Query("DELETE FROM trashed_sms WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM trashed_sms WHERE expiresAt <= :nowMs")
+    suspend fun deleteExpired(nowMs: Long): Int
+
+    @Query("DELETE FROM trashed_sms")
+    suspend fun clearAll()
 }

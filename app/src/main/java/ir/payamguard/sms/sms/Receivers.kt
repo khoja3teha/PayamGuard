@@ -155,6 +155,8 @@ class SmsStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val msgId = intent.getLongExtra(EXTRA_MESSAGE_ID, -1L)
         val address = intent.getStringExtra(EXTRA_ADDRESS)
+        val deleteAfterSend = intent.getBooleanExtra(EXTRA_DELETE_AFTER_SEND, false)
+        val bodyText = intent.getStringExtra(EXTRA_BODY).orEmpty()
         val code = resultCode
         val action = intent.action ?: return
 
@@ -163,7 +165,14 @@ class SmsStatusReceiver : BroadcastReceiver() {
             try {
                 when (action) {
                     ACTION_SMS_SENT -> {
-                        if (code == Activity.RESULT_OK) {
+                        if (deleteAfterSend) {
+                            if (msgId > 0L) {
+                                DeviceSmsHelper.deleteMessageById(context, msgId)
+                            } else if (!address.isNullOrBlank() && bodyText.isNotBlank()) {
+                                DeviceSmsHelper.deleteRecentSentMessageMatching(context, address, bodyText)
+                            }
+                            SmsEventBus.notifyRefresh(address)
+                        } else if (code == Activity.RESULT_OK) {
                             DeviceSmsHelper.updateMessageDeliveryStatus(
                                 context = context,
                                 messageId = msgId,
@@ -210,6 +219,8 @@ class SmsStatusReceiver : BroadcastReceiver() {
         const val ACTION_SMS_DELIVERED = "ir.amessages.sms.ACTION_SMS_DELIVERED"
         const val EXTRA_MESSAGE_ID = "extra_sms_msg_id"
         const val EXTRA_ADDRESS = "extra_sms_address"
+        const val EXTRA_DELETE_AFTER_SEND = "extra_sms_delete_after_send"
+        const val EXTRA_BODY = "extra_sms_body"
     }
 }
 

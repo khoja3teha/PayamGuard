@@ -346,7 +346,7 @@ fun MagnifyingDock(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(38.dp)
                             .graphicsLayer {
                                 scaleX = animScale
                                 scaleY = animScale
@@ -367,7 +367,7 @@ fun MagnifyingDock(
                             imageVector = item.icon,
                             contentDescription = item.label,
                             tint = itemTint,
-                            modifier = Modifier.size(if (isCenter) 20.dp else 22.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Text(

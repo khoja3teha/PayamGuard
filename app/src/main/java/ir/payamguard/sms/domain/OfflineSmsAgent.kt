@@ -57,6 +57,13 @@ object OfflineSmsAgent {
         CLEAR_QUARANTINE,
         RESTORE_LAST_QUARANTINE,
         LIST_SCHEDULED,
+        SMART_CLEAN_SCAN,
+        TRASH_STATUS,
+        RESTORE_LAST_TRASH,
+        EMPTY_TRASH,
+        RUN_AUTO_CLEAN,
+        SHOW_MOOD,
+        SHOW_PINNED,
         HELP,
         UNKNOWN
     }
@@ -70,7 +77,8 @@ object OfflineSmsAgent {
     }
 
     enum class NavigationTarget {
-        INBOX, ARCHIVE, QUARANTINE, RULES, STATS, SETTINGS
+        INBOX, ARCHIVE, QUARANTINE, RULES, STATS, SETTINGS,
+        BULK_SMS, SCHEDULED, CLEANER, CARDS, STARRED, PROFILE
     }
 
     enum class BankTimeRange(val label: String) {
@@ -168,6 +176,8 @@ object OfflineSmsAgent {
         ) : AgentActionRequest()
 
         data object ClearQuarantineConfirm : AgentActionRequest()
+
+        data class EmptyTrashConfirm(val count: Int) : AgentActionRequest()
     }
 
     data class ParsedCommand(
@@ -302,16 +312,62 @@ object OfflineSmsAgent {
             return ParsedCommand(IntentType.HELP)
         }
 
+        // 1b. App Settings Control via Chat (checked early so settings like "حذف خودکار رمز پویا روشن" or "مرتب‌سازی بانکی اول" never collide!)
+        val earlySetting = parseSettingChange(text)
+        if (earlySetting != null) {
+            return ParsedCommand(IntentType.CHANGE_SETTING, settingChange = earlySetting)
+        }
+
+        // 1c. In-App Navigation via Chat (checked early for explicit "برو به / باز کن")
+        val earlyNav = parseNavigationTarget(text)
+        if (earlyNav != null) {
+            return ParsedCommand(IntentType.NAVIGATE_SCREEN, navigationTarget = earlyNav)
+        }
+
+        // 1d. Trash Bin Actions (Restore, Empty, Status)
+        if (matchesAny(text, listOf("سطل زباله", "زباله", "حذف شده", "حذف‌شده", "trash"))) {
+            return when {
+                matchesAny(text, listOf("برگردون", "بازیابی", "برگرد", "restore", "undo")) ->
+                    ParsedCommand(IntentType.RESTORE_LAST_TRASH)
+                matchesAny(text, listOf("خالی", "تخلیه", "پاک کن", "حذف کن", "empty", "clear")) ->
+                    ParsedCommand(IntentType.EMPTY_TRASH)
+                else ->
+                    ParsedCommand(IntentType.TRASH_STATUS)
+            }
+        }
+
+        // 1e. Smart Cleaner Scan & Instant Auto-Clean
+        if (matchesAny(text, listOf("پاکسازی خودکار", "پاک سازی خودکار", "حذف خودکار الان", "run auto clean")) &&
+            matchesAny(text, listOf("اجرا", "انجام", "الان", "run", "now"))
+        ) {
+            return ParsedCommand(IntentType.RUN_AUTO_CLEAN)
+        }
+        if (matchesAny(text, listOf("صندوقم چقدر شلوغ", "اسکن پاکسازی", "اسکن پاک سازی", "گزارش پاکسازی", "گزارش پاک سازی", "پیام های اضافی", "پیامهای اضافی", "پیامای اضافی", "پاکسازی هوشمند", "پاک سازی هوشمند", "smart clean", "cleaner scan"))) {
+            return ParsedCommand(IntentType.SMART_CLEAN_SCAN)
+        }
+
+        // 1f. Offline Profile Avatar Auto-Mood Analysis
+        if (matchesAny(text, listOf("مود", "احساس اواتار", "احساس آواتار", "حال اواتار", "حال آواتار", "مودم چیه", "حالم چطوره", "احساس پیام", "auto mood", "my mood"))) {
+            return ParsedCommand(IntentType.SHOW_MOOD)
+        }
+
+        // 1g. Pinned Conversations List
+        if (matchesAny(text, listOf("سنجاق شده", "سنجاق‌شده", "پین شده", "پین‌شده", "لیست پین", "pinned")) &&
+            !matchesAny(text, listOf("پین کن", "سنجاق کن", "پینش کن"))
+        ) {
+            return ParsedCommand(IntentType.SHOW_PINNED)
+        }
+
         // 2. Old OTP Cleanup (check before generic OTP finder / delete)
         if (matchesAny(text, listOf("رمز", "پویا", "کد تایید", "otp")) &&
-            matchesAny(text, listOf("قدیمی", "پاک کن", "حذف کن", "تمیز کن", "پاکسازی", "clean", "delete"))
+            matchesAny(text, listOf("قدیمی", "منقضی", "پاک کن", "حذف کن", "تمیز کن", "پاکسازی", "clean", "delete"))
         ) {
             return ParsedCommand(IntentType.DELETE_OLD_OTPS)
         }
 
         // 3. OTP Vault / Quick Finder (e.g., "آخرین رمز پویا چی بود؟", "کد تایید دیجی‌کالا")
         if (matchesAny(text, listOf("رمز پویا", "رمز دوم", "کد تایید", "کد ورود", "آخرین کد", "اخرین کد", "آخرین رمز", "اخرین رمز", "کدها", "otp")) &&
-            !matchesAny(text, listOf("محافظت", "روشن", "خاموش", "فعال", "غیرفعال"))
+            !matchesAny(text, listOf("محافظت", "روشن", "خاموش", "فعال", "غیرفعال", "خودکار"))
         ) {
             val serviceFilter = extractOtpServiceFilter(text)
             return ParsedCommand(IntentType.FIND_OTP, keyword = serviceFilter)
@@ -319,7 +375,7 @@ object OfflineSmsAgent {
 
         // 4. Unread Inbox Smart Digest (e.g., "پیام‌های خوانده‌نشده چیا هستن؟", "خلاصه پیامای جدید")
         if (matchesAny(text, listOf("خوانده نشده", "نخوندم", "نخونده", "خلاصه پیام", "پیامای جدید", "پیام های جدید", "unread", "digest", "briefing")) &&
-            !matchesAny(text, listOf("همه رو خوانده", "تیک بخوره", "سین کن", "mark all read"))
+            !matchesAny(text, listOf("همه رو خوانده", "تیک بخوره", "سین کن", "mark all read", "اول باشن", "مرتب"))
         ) {
             return ParsedCommand(IntentType.UNREAD_DIGEST)
         }
@@ -331,7 +387,7 @@ object OfflineSmsAgent {
 
         // 6. Bank / Financial SMS Analysis
         val hasBankCue = matchesAny(text, listOf("بانک", "بانکی", "پول", "واریز", "برداشت", "کشیده", "خرید", "تراکنش", "حساب", "مانده", "موجودی", "خرج", "مالی", "هزینه"))
-        if (hasBankCue && !matchesAny(text, listOf("بلک", "بلاک", "محافظت", "رمز دوم", "روشن", "خاموش"))) {
+        if (hasBankCue && !matchesAny(text, listOf("بلک", "بلاک", "محافظت", "رمز دوم", "روشن", "خاموش", "کارتام", "کارت ها", "کارت‌ها", "مرتب", "اول باشن"))) {
             val range = when {
                 text.contains("دیروز") -> BankTimeRange.YESTERDAY
                 matchesAny(text, listOf("هفته", "7 روز", "هفت روز")) -> BankTimeRange.THIS_WEEK
@@ -339,18 +395,6 @@ object OfflineSmsAgent {
                 else -> BankTimeRange.TODAY
             }
             return ParsedCommand(IntentType.BANK_SUMMARY, bankTimeRange = range)
-        }
-
-        // 7. App Settings Control via Chat
-        val setting = parseSettingChange(text)
-        if (setting != null) {
-            return ParsedCommand(IntentType.CHANGE_SETTING, settingChange = setting)
-        }
-
-        // 8. In-App Navigation via Chat
-        val nav = parseNavigationTarget(text)
-        if (nav != null) {
-            return ParsedCommand(IntentType.NAVIGATE_SCREEN, navigationTarget = nav)
         }
 
         // 9. Contact Info Lookup ("شماره علی چنده؟")
@@ -725,13 +769,130 @@ object OfflineSmsAgent {
             return SettingChange("PROTECT_OTP_BANK", v, label)
         }
 
+        // Auto-Clean Expired OTP toggle
+        if (matchesAny(text, listOf("حذف خودکار رمز", "پاکسازی خودکار رمز", "پاک سازی خودکار رمز", "auto clean otp")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "حذف خودکار رمزهای پویا خاموش شد." else "حذف خودکار رمزهای پویای منقضی فعال شد (با انتقال به سطل زباله)."
+            return SettingChange("AUTO_CLEAN_OTP", v, label)
+        }
+
+        // Popup Style (Cute Mascot Island / Classic / System Banner / Shade Only)
+        if (matchesAny(text, listOf("اواتار بامزه", "آواتار بامزه", "جزیره هوشمند", "جزیره", "coucou", "mascot")) && (turnOn || turnOff || matchesAny(text, listOf("پاپ", "سبک", "حالت", "کن")))) {
+            if (turnOff) {
+                return SettingChange("POPUP_STYLE", "SYSTEM_BANNER", "پاپ‌آپ آواتار بامزه خاموش شد و روی بنر استاندارد سیستم قرار گرفت.")
+            }
+            return SettingChange("POPUP_STYLE", "MASCOT_ISLAND", "سبک پاپ‌آپ روی «آواتار بامزه (جزیره هوشمند)» تنظیم شد.")
+        }
+        if (matchesAny(text, listOf("پاپ اپ کلاسیک", "پاپ‌آپ کلاسیک", "پاپاپ کلاسیک"))) {
+            return SettingChange("POPUP_STYLE", "CLASSIC", "سبک پاپ‌آپ روی «پاپ‌آپ کلاسیک / شناور» تنظیم شد.")
+        }
+        if (matchesAny(text, listOf("بنر سیستم", "بنر استاندارد"))) {
+            return SettingChange("POPUP_STYLE", "SYSTEM_BANNER", "نمایش پیام خارج از برنامه روی «بنر استاندارد سیستم» تنظیم شد.")
+        }
+        if (matchesAny(text, listOf("فقط نوار اعلان", "فقط در نوار اعلان", "بدون پاپ اپ", "بدون پاپ‌آپ"))) {
+            return SettingChange("POPUP_STYLE", "SHADE_ONLY", "نمایش پیام خارج از برنامه روی «فقط در نوار اعلان» تنظیم شد.")
+        }
+
+        // Mascot Position
+        if (matchesAny(text, listOf("دوربین سلفی", "اطراف دوربین", "وسط بالا")) && matchesAny(text, listOf("اواتار", "آواتار", "پاپ", "جزیره", "بذار", "بزار"))) {
+            return SettingChange("MASCOT_POS", "TOP_CENTER", "محل آواتار پاپ‌آپ روی «اطراف دوربین سلفی» تنظیم شد.")
+        }
+        if (matchesAny(text, listOf("بالا راست")) && matchesAny(text, listOf("اواتار", "آواتار", "پاپ", "جزیره"))) {
+            return SettingChange("MASCOT_POS", "TOP_RIGHT", "محل آواتار پاپ‌آپ روی «بالا راست» تنظیم شد.")
+        }
+        if (matchesAny(text, listOf("بالا چپ")) && matchesAny(text, listOf("اواتار", "آواتار", "پاپ", "جزیره"))) {
+            return SettingChange("MASCOT_POS", "TOP_LEFT", "محل آواتار پاپ‌آپ روی «بالا چپ» تنظیم شد.")
+        }
+
+        // Platen Mechanical Keyboard (check before generic Platen Mode)
+        if (matchesAny(text, listOf("کیبورد مکانیکی", "کیبورد ماشین تحریر", "mechanical keyboard")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "کیبورد مکانیکی ماشین تحریر خاموش شد." else "کیبورد مکانیکی کلاسیک ماشین تحریر (Platen) فعال شد."
+            return SettingChange("PLATEN_KB", v, label)
+        }
+
+        // Platen Type Mode
+        if (matchesAny(text, listOf("ماشین تحریر", "پلاتن", "platen")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "حالت تایپ ماشین تحریر (Platen) خاموش شد." else "حالت تایپ ماشین تحریر (Platen) با چراغ مطالعه فعال شد."
+            return SettingChange("PLATEN_MODE", v, label)
+        }
+
+        // Profile Avatar Auto Mood
+        if (matchesAny(text, listOf("احساس خودکار", "حالت خودکار اواتار", "حالت خودکار آواتار", "مود خودکار", "auto mood")) && (turnOn || turnOff)) {
+            val v = if (turnOff) "false" else "true"
+            val label = if (turnOff) "تشخیص خودکار احساس آواتار پروفایل خاموش شد." else "تشخیص خودکار احساس آواتار پروفایل از روی چت‌ها و پیامک‌های بانکی فعال شد."
+            return SettingChange("AVATAR_AUTO_MOOD", v, label)
+        }
+
+        // Inbox Sort Order
+        if (matchesAny(text, listOf("مرتب سازی", "مرتب‌سازی", "ترتیب اینباکس", "ترتیب پیام", "سورت", "اول باشن", "اول باشند", "sort"))) {
+            return when {
+                matchesAny(text, listOf("مخاطب", "مخاطبین", "contacts")) ->
+                    SettingChange("INBOX_SORT", "CONTACTS_FIRST", "ترتیب اینباکس روی «مخاطبین گوشی اول» تنظیم شد.")
+                matchesAny(text, listOf("خوانده نشده", "نخونده", "unread")) ->
+                    SettingChange("INBOX_SORT", "UNREAD_FIRST", "ترتیب اینباکس روی «خوانده‌نشده‌ها اول» تنظیم شد.")
+                matchesAny(text, listOf("بانک", "بانکی", "رمز", "bank")) ->
+                    SettingChange("INBOX_SORT", "BANK_FIRST", "ترتیب اینباکس روی «پیامک‌های بانکی اول» تنظیم شد.")
+                matchesAny(text, listOf("اسم", "نام", "حروف الفبا", "name")) ->
+                    SettingChange("INBOX_SORT", "NAME_ASC", "ترتیب اینباکس روی «مرتب‌سازی بر اساس نام» تنظیم شد.")
+                matchesAny(text, listOf("جدید", "پیش فرض", "پیش‌فرض", "عادی", "recent", "default")) ->
+                    SettingChange("INBOX_SORT", "RECENT", "ترتیب اینباکس به حالت «جدیدترین (پیش‌فرض)» برگشت.")
+                else -> null
+            }
+        }
+
+        // Tab Bar Icon Pack
+        if (matchesAny(text, listOf("آیکون تب", "ایکن تب", "آیکون های تب", "آیکون‌های تب", "مدل آیکون", "icon pack"))) {
+            return when {
+                matchesAny(text, listOf("خطی", "مینیمال", "outlined")) ->
+                    SettingChange("TAB_BAR_ICONS", "OUTLINED", "مدل آیکون‌های نوار تب به «خطی مینیمال (Outlined)» تغییر کرد.")
+                matchesAny(text, listOf("گرد", "مدرن", "rounded")) ->
+                    SettingChange("TAB_BAR_ICONS", "ROUNDED", "مدل آیکون‌های نوار تب به «گرد مدرن (Rounded)» تغییر کرد.")
+                matchesAny(text, listOf("توپر", "کلاسیک", "filled")) ->
+                    SettingChange("TAB_BAR_ICONS", "FILLED", "مدل آیکون‌های نوار تب به «توپر کلاسیک (Filled)» تغییر کرد.")
+                matchesAny(text, listOf("دورنگ", "شیشه ای", "شیشه‌ای", "two tone")) ->
+                    SettingChange("TAB_BAR_ICONS", "TWO_TONE", "مدل آیکون‌های نوار تب به «دورنگ شیشه‌ای (Two-Tone)» تغییر کرد.")
+                matchesAny(text, listOf("تیز", "هندسی", "sharp")) ->
+                    SettingChange("TAB_BAR_ICONS", "SHARP", "مدل آیکون‌های نوار تب به «هندسی تیز (Sharp)» تغییر کرد.")
+                else -> null
+            }
+        }
+
+        // Tab Bar Animation Style
+        if (matchesAny(text, listOf("نوار تب", "تب بار", "tab bar"))) {
+            return when {
+                matchesAny(text, listOf("چرخش", "سه بعدی", "سه‌بعدی", "flip")) ->
+                    SettingChange("TAB_BAR_STYLE", "FLIP_3D", "انیمیشن نوار تب روی «چرخش سه‌بعدی» تنظیم شد.")
+                matchesAny(text, listOf("شهاب", "دنباله", "نوری", "trail")) ->
+                    SettingChange("TAB_BAR_STYLE", "GLOW_TRAIL", "انیمیشن نوار تب روی «دنباله نوری» تنظیم شد.")
+                matchesAny(text, listOf("ذرات", "ذره", "particle")) ->
+                    SettingChange("TAB_BAR_STYLE", "PARTICLE_GATHER", "انیمیشن نوار تب روی «تجمع ذرات» تنظیم شد.")
+                matchesAny(text, listOf("ریسمان", "کشسان", "string")) ->
+                    SettingChange("TAB_BAR_STYLE", "ELASTIC_STRING", "انیمیشن نوار تب روی «ریسمان کشسان» تنظیم شد.")
+                matchesAny(text, listOf("الاکلنگ", "کج", "seesaw")) ->
+                    SettingChange("TAB_BAR_STYLE", "SEESAW_TILT", "انیمیشن نوار تب روی «الاکلنگ سه‌بعدی» تنظیم شد.")
+                matchesAny(text, listOf("گردونه", "چرخ", "slot", "reel")) ->
+                    SettingChange("TAB_BAR_STYLE", "SLOT_REEL", "انیمیشن نوار تب روی «چرخ گردونه» تنظیم شد.")
+                matchesAny(text, listOf("ذره بین", "ذره‌بین", "داک", "magnifying")) ->
+                    SettingChange("TAB_BAR_STYLE", "MAGNIFYING", "انیمیشن نوار تب روی «داک ذره‌بینی» تنظیم شد.")
+                else -> null
+            }
+        }
+
         return null
     }
 
     private fun parseNavigationTarget(text: String): NavigationTarget? {
-        val hasNavCue = matchesAny(text, listOf("برو به", "باز کن", "نشون بده", "نشان بده", "ببرم به", "صفحه", "بخش"))
+        val hasNavCue = matchesAny(text, listOf("برو به", "باز کن", "نشون بده", "نشان بده", "ببرم به", "صفحه", "بخش", "open"))
         if (!hasNavCue) return null
         return when {
+            matchesAny(text, listOf("پیام گروهی", "ارسال گروهی", "bulk", "گروهی")) -> NavigationTarget.BULK_SMS
+            matchesAny(text, listOf("زمان بندی", "زمانبندی", "زمان‌بندی", "scheduled")) -> NavigationTarget.SCHEDULED
+            matchesAny(text, listOf("پاکسازی", "پاک سازی", "پاک‌سازی", "سطل زباله", "cleaner", "trash")) -> NavigationTarget.CLEANER
+            matchesAny(text, listOf("کارت بانکی", "کارت های بانکی", "کارت‌های بانکی", "کارتام", "کارت ها", "cards")) -> NavigationTarget.CARDS
+            matchesAny(text, listOf("ستاره دار", "ستاره‌دار", "starred")) -> NavigationTarget.STARRED
+            matchesAny(text, listOf("پروفایل", "اواتار", "آواتار", "profile")) -> NavigationTarget.PROFILE
             matchesAny(text, listOf("قرنطینه", "اسپم ها")) -> NavigationTarget.QUARANTINE
             matchesAny(text, listOf("قوانین", "بلک لیست", "فیلترها")) -> NavigationTarget.RULES
             matchesAny(text, listOf("تنظیمات", "settings")) -> NavigationTarget.SETTINGS

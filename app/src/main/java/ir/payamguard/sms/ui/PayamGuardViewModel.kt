@@ -17,16 +17,19 @@ import ir.payamguard.sms.data.LearnedTokenEntity
 import ir.payamguard.sms.data.PayamGuardDatabase
 import ir.payamguard.sms.data.QuarantinedMessageEntity
 import ir.payamguard.sms.data.ScheduledSmsEntity
+import ir.payamguard.sms.data.TrashedSmsEntity
 import ir.payamguard.sms.data.SettingsPrefs
 import ir.payamguard.sms.data.StarredMessageEntity
 import ir.payamguard.sms.domain.OfflineSmsAgent
 import ir.payamguard.sms.domain.OtpExtractor
 import ir.payamguard.sms.domain.AvatarAutoMoodEngine
+import ir.payamguard.sms.domain.SmartCleanerEngine
 import ir.payamguard.sms.domain.SpamFilterEngine
 import ir.payamguard.sms.sms.ConversationSummary
 import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.DeviceSmsHelper
 import ir.payamguard.sms.sms.NotificationHelper
+import ir.payamguard.sms.sms.ScheduledSmsScheduler
 import ir.payamguard.sms.sms.SmsAnalyticsStats
 import ir.payamguard.sms.sms.SmsItem
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +74,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val starredDao = db.starredMessageDao()
     private val learnedTokenDao = db.learnedTokenDao()
     private val scheduledSmsDao = db.scheduledSmsDao()
+    private val trashedSmsDao = db.trashedSmsDao()
     private val settingsPrefs = SettingsPrefs(context)
 
     val rules: StateFlow<List<FilterRuleEntity>> = ruleDao.observeAll()
@@ -90,6 +94,18 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     val scheduledSms: StateFlow<List<ScheduledSmsEntity>> = scheduledSmsDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val trashedSms: StateFlow<List<TrashedSmsEntity>> = trashedSmsDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _cleanerReport = MutableStateFlow<SmartCleanerEngine.CleanerScanReport?>(null)
+    val cleanerReport: StateFlow<SmartCleanerEngine.CleanerScanReport?> = _cleanerReport.asStateFlow()
+
+    private val _isScanningCleaner = MutableStateFlow(false)
+    val isScanningCleaner: StateFlow<Boolean> = _isScanningCleaner.asStateFlow()
+
+    @Volatile
+    private var lastAutoCleanRunMs: Long = 0L
 
     private val _conversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
     val conversations: StateFlow<List<ConversationSummary>> = _conversations.asStateFlow()
@@ -127,12 +143,12 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             AgentChatMessage(
                 isUser = false,
                 text = "سلام! من دستیار هوشمند و کاملاً آفلاین Amessages هستم.\n" +
-                    "بدون هیچ دسترسی به اینترنت می‌تونم گزارش دقیق بانکی (تفکیک بانک‌ها و خالص تراکنش)، استخراج فوری رمزهای پویا، خلاصه پیام‌های خوانده‌نشده، بررسی لینک‌های مشکوک، پیشنهاد پاسخ آماده و مدیریت کامل تنظیمات رو برات انجام بدم.",
+                    "بدون دسترسی به اینترنت می‌تونم گزارش دقیق بانکی، استخراج رمز پویا، اسکن و پاک‌سازی هوشمند پیام‌های اضافی (با سطل زباله قابل بازگردانی)، بررسی مود آواتار، زمان‌بندی پیامک و کنترل تمام تنظیمات جدید (آواتار بامزه، Platen، مرتب‌سازی اینباکس و تب بار) رو برات انجام بدم.",
                 suggestedFollowUps = listOf(
                     "آخرین رمز پویا چی بود؟",
                     "امروز چقدر واریز و برداشت شده؟",
-                    "خلاصه پیام‌های خوانده‌نشده",
-                    "گزارش امنیتی"
+                    "صندوقم چقدر شلوغه؟",
+                    "حال آواتارم چطوره؟"
                 )
             )
         )
@@ -180,14 +196,216 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun processDueScheduledSms() {
+        val sent = ScheduledSmsScheduler.processDueScheduledSms(context)
         val now = System.currentTimeMillis()
-        val due = scheduledSmsDao.getPending().filter { it.scheduledAt <= now }
-        if (due.isEmpty()) return
-        for (item in due) {
-            val ok = DeviceSmsHelper.sendSms(context, item.address, item.body)
-            scheduledSmsDao.updateStatus(item.id, if (ok) "SENT" else "FAILED")
+        if (now - lastAutoCleanRunMs >= 30L * 60_000L) {
+            lastAutoCleanRunMs = now
+            val cleaned = runAutoCleanInternal()
+            if (sent > 0 || cleaned > 0) refreshAll()
+        } else if (sent > 0) {
+            refreshAll()
         }
-        refreshAll()
+    }
+
+    private suspend fun runAutoCleanInternal(): Int {
+        val s = _settings.value
+        val now = System.currentTimeMillis()
+        var totalAffected = 0
+        try {
+            totalAffected += trashedSmsDao.deleteExpired(now)
+            if (s.autoCleanQuarantineDays > 0) {
+                val qCutoff = now - s.autoCleanQuarantineDays * 86_400_000L
+                totalAffected += quarantineDao.deleteOlderThan(qCutoff)
+            }
+            if (s.autoCleanOtpEnabled && DeviceSmsHelper.isDefaultSmsApp(context) && DeviceSmsHelper.hasReadSmsPermission(context)) {
+                DeviceContactsHelper.preloadContactDirectory(context)
+                val allMsgs = DeviceSmsHelper.loadAllMessagesForCleaning(context, limit = 1200)
+                val starKeys = starredDao.getAll().map { it.messageKey }.toHashSet()
+                val pinnedAddrs = contactPrefDao.getAll().filter { it.isPinned }.map { it.normalizedAddress }.toHashSet()
+                val report = SmartCleanerEngine.scan(
+                    allMessages = allMsgs,
+                    starredKeys = starKeys,
+                    pinnedNormalizedAddresses = pinnedAddrs,
+                    safeGuards = SmartCleanerEngine.SafeGuards(
+                        protectStarred = true,
+                        protectPinned = true,
+                        protectBankTransactions = true,
+                        protectSavedContacts = s.cleanerProtectContacts
+                    ),
+                    otpExpiryHours = s.autoCleanOtpHours,
+                    nowMillis = now
+                )
+                if (report.expiredOtps.isNotEmpty()) {
+                    val expiresAt = now + s.trashRetentionDays.coerceAtLeast(1) * 86_400_000L
+                    val toTrash = mutableListOf<TrashedSmsEntity>()
+                    for (cand in report.expiredOtps) {
+                        if (DeviceSmsHelper.deleteMessageById(context, cand.sms.id)) {
+                            toTrash.add(
+                                TrashedSmsEntity(
+                                    originalSmsId = cand.sms.id,
+                                    address = cand.sms.address,
+                                    displayName = cand.displayName,
+                                    body = cand.sms.body,
+                                    originalDate = cand.sms.date,
+                                    smsType = cand.sms.type,
+                                    read = cand.sms.read,
+                                    categoryTag = "OTP",
+                                    deletedAt = now,
+                                    expiresAt = expiresAt
+                                )
+                            )
+                            totalAffected++
+                        }
+                    }
+                    if (toTrash.isNotEmpty()) trashedSmsDao.insertAll(toTrash)
+                }
+            }
+        } catch (_: Throwable) {}
+        return totalAffected
+    }
+
+    fun runAutoCleanNow(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            lastAutoCleanRunMs = System.currentTimeMillis()
+            val cleaned = runAutoCleanInternal()
+            if (cleaned > 0) refreshAll()
+            launch(Dispatchers.Main) { onDone(cleaned) }
+        }
+    }
+
+    fun scanForSmartCleaner(
+        otpExpiryHours: Int = _settings.value.autoCleanOtpHours,
+        oldDaysThreshold: Int = 90,
+        customKeyword: String = ""
+    ) {
+        if (!DeviceSmsHelper.hasReadSmsPermission(context)) {
+            _cleanerReport.value = SmartCleanerEngine.CleanerScanReport()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isScanningCleaner.value = true
+            try {
+                DeviceContactsHelper.preloadContactDirectory(context)
+                val allMsgs = DeviceSmsHelper.loadAllMessagesForCleaning(context, limit = 4000)
+                val starKeys = starredDao.getAll().map { it.messageKey }.toHashSet()
+                val pinnedAddrs = contactPrefDao.getAll().filter { it.isPinned }.map { it.normalizedAddress }.toHashSet()
+                val s = _settings.value
+                _cleanerReport.value = SmartCleanerEngine.scan(
+                    allMessages = allMsgs,
+                    starredKeys = starKeys,
+                    pinnedNormalizedAddresses = pinnedAddrs,
+                    safeGuards = SmartCleanerEngine.SafeGuards(
+                        protectStarred = true,
+                        protectPinned = true,
+                        protectBankTransactions = s.cleanerProtectBank,
+                        protectSavedContacts = s.cleanerProtectContacts
+                    ),
+                    otpExpiryHours = otpExpiryHours,
+                    oldDaysThreshold = oldDaysThreshold,
+                    customKeyword = customKeyword
+                )
+            } finally {
+                _isScanningCleaner.value = false
+            }
+        }
+    }
+
+    fun cleanSelectedCandidates(
+        candidates: List<SmartCleanerEngine.CleanerCandidate>,
+        moveToTrash: Boolean = true,
+        otpExpiryHours: Int = _settings.value.autoCleanOtpHours,
+        oldDaysThreshold: Int = 90,
+        customKeyword: String = "",
+        onDone: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (candidates.isEmpty() || !DeviceSmsHelper.isDefaultSmsApp(context)) {
+                launch(Dispatchers.Main) { onDone(0) }
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            val retentionDays = _settings.value.trashRetentionDays.coerceAtLeast(1)
+            val expiresAt = now + retentionDays * 86_400_000L
+            val trashedEntities = mutableListOf<TrashedSmsEntity>()
+            var deletedCount = 0
+
+            for (cand in candidates) {
+                val ok = DeviceSmsHelper.deleteMessageById(context, cand.sms.id)
+                if (ok) {
+                    deletedCount++
+                    if (moveToTrash) {
+                        trashedEntities.add(
+                            TrashedSmsEntity(
+                                originalSmsId = cand.sms.id,
+                                address = cand.sms.address,
+                                displayName = cand.displayName,
+                                body = cand.sms.body,
+                                originalDate = cand.sms.date,
+                                smsType = cand.sms.type,
+                                read = cand.sms.read,
+                                categoryTag = cand.category.id,
+                                deletedAt = now,
+                                expiresAt = expiresAt
+                            )
+                        )
+                    }
+                }
+            }
+            if (trashedEntities.isNotEmpty()) trashedSmsDao.insertAll(trashedEntities)
+            if (deletedCount > 0) {
+                refreshAll()
+                scanForSmartCleaner(otpExpiryHours, oldDaysThreshold, customKeyword)
+            }
+            launch(Dispatchers.Main) { onDone(deletedCount) }
+        }
+    }
+
+    fun clearQuarantineFromCleaner(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = quarantineDao.getAll().size
+            if (count > 0) {
+                quarantineDao.clearAll()
+                refreshAll()
+            }
+            launch(Dispatchers.Main) { onDone(count) }
+        }
+    }
+
+    fun restoreFromTrash(items: List<TrashedSmsEntity>, onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (items.isEmpty() || !DeviceSmsHelper.isDefaultSmsApp(context)) {
+                launch(Dispatchers.Main) { onDone(0) }
+                return@launch
+            }
+            var restored = 0
+            for (item in items) {
+                val ok = DeviceSmsHelper.restoreSmsToSystem(
+                    context = context,
+                    address = item.address,
+                    body = item.body,
+                    originalDate = item.originalDate,
+                    smsType = item.smsType,
+                    read = item.read
+                )
+                if (ok) {
+                    trashedSmsDao.deleteById(item.id)
+                    restored++
+                }
+            }
+            if (restored > 0) refreshAll()
+            launch(Dispatchers.Main) { onDone(restored) }
+        }
+    }
+
+    fun permanentlyDeleteTrashItem(item: TrashedSmsEntity) {
+        viewModelScope.launch(Dispatchers.IO) { trashedSmsDao.deleteById(item.id) }
+    }
+
+    fun emptyTrash(onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            trashedSmsDao.clearAll()
+            launch(Dispatchers.Main) { onDone() }
+        }
     }
 
     fun refreshAll() {
@@ -312,23 +530,134 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun scheduleSms(address: String, displayName: String, text: String, scheduledAt: Long) {
+    fun scheduleSms(
+        address: String,
+        displayName: String,
+        text: String,
+        scheduledAt: Long,
+        deleteAfterSend: Boolean = false,
+        batchId: String = "",
+        onDone: (Boolean) -> Unit = {}
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
-            scheduledSmsDao.insert(
+            val id = scheduledSmsDao.insert(
                 ScheduledSmsEntity(
                     address = address,
-                    displayName = displayName,
+                    displayName = displayName.ifBlank { address },
                     body = text,
-                    scheduledAt = scheduledAt
+                    scheduledAt = scheduledAt,
+                    deleteAfterSend = deleteAfterSend,
+                    batchId = batchId
                 )
             )
+            ScheduledSmsScheduler.scheduleAlarm(context, id, scheduledAt)
+            launch(Dispatchers.Main) { onDone(id > 0L) }
+        }
+    }
+
+    fun scheduleBulkSms(
+        recipients: List<Pair<String, String>>,
+        text: String,
+        scheduledAt: Long,
+        deleteAfterSend: Boolean,
+        onDone: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanText = text.trim()
+            if (cleanText.isBlank() || recipients.isEmpty()) {
+                launch(Dispatchers.Main) { onDone(0) }
+                return@launch
+            }
+            val batchId = "bulk_${System.currentTimeMillis()}"
+            var scheduledCount = 0
+            for ((idx, pair) in recipients.withIndex()) {
+                val (addr, name) = pair
+                if (addr.isBlank()) continue
+                val triggerAt = scheduledAt + (idx * 500L)
+                val id = scheduledSmsDao.insert(
+                    ScheduledSmsEntity(
+                        address = addr,
+                        displayName = name.ifBlank { addr },
+                        body = cleanText,
+                        scheduledAt = triggerAt,
+                        deleteAfterSend = deleteAfterSend,
+                        batchId = batchId
+                    )
+                )
+                if (id > 0L) {
+                    ScheduledSmsScheduler.scheduleAlarm(context, id, triggerAt)
+                    scheduledCount++
+                }
+            }
+            launch(Dispatchers.Main) { onDone(scheduledCount) }
+        }
+    }
+
+    fun sendBulkSmsNow(
+        recipients: List<Pair<String, String>>,
+        text: String,
+        deleteAfterSend: Boolean,
+        onProgress: (sentSoFar: Int, total: Int) -> Unit = { _, _ -> },
+        onDone: (successCount: Int, total: Int) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanText = text.trim()
+            val validList = recipients.filter { it.first.isNotBlank() }
+            if (cleanText.isBlank() || validList.isEmpty()) {
+                launch(Dispatchers.Main) { onDone(0, 0) }
+                return@launch
+            }
+            var okCount = 0
+            val total = validList.size
+            for ((idx, pair) in validList.withIndex()) {
+                val (addr, _) = pair
+                val ok = DeviceSmsHelper.sendSms(
+                    context = context,
+                    destination = addr,
+                    text = cleanText,
+                    saveToSentDb = !deleteAfterSend
+                )
+                if (ok) okCount++
+                val progressNow = idx + 1
+                launch(Dispatchers.Main) { onProgress(progressNow, total) }
+                if (idx < validList.lastIndex) delay(260L)
+            }
+            if (!deleteAfterSend && okCount > 0) refreshAll()
+            launch(Dispatchers.Main) { onDone(okCount, total) }
+        }
+    }
+
+    fun sendScheduledNow(item: ScheduledSmsEntity, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            ScheduledSmsScheduler.cancelAlarm(context, item.id)
+            val ok = DeviceSmsHelper.sendSms(
+                context = context,
+                destination = item.address,
+                text = item.body,
+                saveToSentDb = !item.deleteAfterSend
+            )
+            scheduledSmsDao.updateStatus(item.id, if (ok) "SENT" else "FAILED")
+            if (ok && !item.deleteAfterSend) refreshAll()
+            launch(Dispatchers.Main) { onDone(ok) }
         }
     }
 
     fun cancelScheduledSms(item: ScheduledSmsEntity) {
         viewModelScope.launch(Dispatchers.IO) {
+            ScheduledSmsScheduler.cancelAlarm(context, item.id)
             scheduledSmsDao.updateStatus(item.id, "CANCELLED")
         }
+    }
+
+    fun deleteScheduledSms(item: ScheduledSmsEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            ScheduledSmsScheduler.cancelAlarm(context, item.id)
+            scheduledSmsDao.deleteById(item.id)
+        }
+    }
+
+    fun clearCompletedScheduledSms() {
+        viewModelScope.launch(Dispatchers.IO) { scheduledSmsDao.clearCompleted() }
     }
 
     fun deleteMessage(address: String, messageId: Long, onDone: (Boolean) -> Unit = {}) {
@@ -395,6 +724,18 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             val norm = SpamFilterEngine.normalizePhone(address)
             val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
             contactPrefDao.upsert(current.copy(isPinned = !current.isPinned))
+            refreshAll()
+        }
+    }
+
+    fun setPinnedForAddresses(addresses: List<String>, pinned: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (addr in addresses) {
+                if (addr.isBlank()) continue
+                val norm = SpamFilterEngine.normalizePhone(addr)
+                val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
+                contactPrefDao.upsert(current.copy(isPinned = pinned))
+            }
             refreshAll()
         }
     }
@@ -1060,8 +1401,11 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                     if (pending.isEmpty()) {
                         AgentChatMessage(isUser = false, text = "هیچ پیامک زمان‌بندی‌شده‌ای در صف نیست که لغو بشه.")
                     } else {
-                        pending.forEach { scheduledSmsDao.updateStatus(it.id, "CANCELLED") }
-                        AgentChatMessage(isUser = false, text = "${pending.size} پیامک زمان‌بندی‌شده در صف لغو شد.")
+                        pending.forEach {
+                            ScheduledSmsScheduler.cancelAlarm(context, it.id)
+                            scheduledSmsDao.updateStatus(it.id, "CANCELLED")
+                        }
+                        AgentChatMessage(isUser = false, text = "${pending.size} پیامک زمان‌بندی‌شده و آلارم پس‌زمینه آن‌ها لغو شد.")
                     }
                 }
 
@@ -1185,14 +1529,14 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
                 OfflineSmsAgent.IntentType.HELP -> AgentChatMessage(
                     isUser = false,
-                    text = "قابلیت‌های دستیار آفلاین Amessages:\n" +
+                    text = "قابلیت‌های دستیار هوشمند و آفلاین Amessages (نسخه ۲.۰):\n" +
                         "• بانکی حرفه‌ای: «امروز چقدر واریز و برداشت شده؟»، «گزارش بانکی این ماه»\n" +
-                        "• رمز پویا (OTP): «آخرین رمز پویا چی بود؟»، «رمزهای پویای قدیمی رو پاک کن»\n" +
-                        "• خلاصه و امنیت: «خلاصه پیام‌های خوانده‌نشده»، «گزارش امنیتی»\n" +
-                        "• پاسخ آماده و مخاطب: «پیشنهاد جواب برای علی»، «شماره علی چنده؟»\n" +
-                        "• تنظیمات: «پاپ‌آپ رو روشن کن»، «تم رو امولد کن»، «ضداسپم رو بذار روی دژ»\n" +
-                        "• پیامک و زمان‌بندی: «به علی پیام بده ساعت ۵ می‌رسم»، «۱۰ دقیقه دیگه یادآوری بفرست»",
-                    suggestedFollowUps = listOf("آخرین رمز پویا", "گزارش بانکی امروز", "گزارش امنیتی")
+                        "• رمز پویا و امنیت: «آخرین رمز پویا چی بود؟»، «گزارش امنیتی»\n" +
+                        "• پاک‌سازی و سطل زباله: «صندوقم چقدر شلوغه؟»، «رمزهای پویای قدیمی رو پاک کن»، «آخرین پیام حذف‌شده رو برگردون»\n" +
+                        "• مود آواتار و سنجاق‌ها: «حال آواتارم چطوره؟»، «مخاطبین سنجاق‌شده کیا هستن؟»\n" +
+                        "• کنترل تنظیمات: «پاپ‌آپ آواتار بامزه رو فعال کن»، «حالت ماشین تحریر رو روشن کن»، «مرتب‌سازی رو بذار روی مخاطبین گوشی اول»، «آیکون تب رو خطی کن»\n" +
+                        "• میان‌بر سریع: «برو به پیام گروهی»، «برو به پاک‌سازی هوشمند»، «برو به پیامک زمان‌بندی‌شده»، «کارتامو نشون بده»",
+                    suggestedFollowUps = listOf("صندوقم چقدر شلوغه؟", "حال آواتارم چطوره؟", "آخرین رمز پویا", "برو به پیام گروهی")
                 )
 
                 OfflineSmsAgent.IntentType.SEARCH_MESSAGES -> {
@@ -1465,6 +1809,162 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
 
+                OfflineSmsAgent.IntentType.SMART_CLEAN_SCAN -> {
+                    DeviceContactsHelper.preloadContactDirectory(context)
+                    val allMsgs = DeviceSmsHelper.loadAllMessagesForCleaning(context, limit = 4000)
+                    val starKeys = starredDao.getAll().map { it.messageKey }.toHashSet()
+                    val pinnedAddrs = contactPrefDao.getAll().filter { it.isPinned }.map { it.normalizedAddress }.toHashSet()
+                    val s = _settings.value
+                    val report = SmartCleanerEngine.scan(
+                        allMessages = allMsgs,
+                        starredKeys = starKeys,
+                        pinnedNormalizedAddresses = pinnedAddrs,
+                        safeGuards = SmartCleanerEngine.SafeGuards(
+                            protectStarred = true,
+                            protectPinned = true,
+                            protectBankTransactions = s.cleanerProtectBank,
+                            protectSavedContacts = s.cleanerProtectContacts
+                        ),
+                        otpExpiryHours = s.autoCleanOtpHours
+                    )
+                    _cleanerReport.value = report
+                    val qCount = quarantineDao.getAll().size
+                    val trashCount = trashedSmsDao.getAll().size
+                    AgentChatMessage(
+                        isUser = false,
+                        text = "گزارش اسکن پاک‌سازی هوشمند (${report.scannedTotal} پیام بررسی شد):\n" +
+                            "• رمزهای پویای منقضی: ${report.expiredOtps.size}\n" +
+                            "• تبلیغات و سرشماره‌ها: ${report.promoAds.size}\n" +
+                            "• ناشناس قدیمی (+۷ روز): ${report.unknownOld.size}\n" +
+                            "• پیامک‌های ناموفق: ${report.failedSms.size}\n" +
+                            "• قرنطینه اسپم: $qCount · سطل زباله: $trashCount\n" +
+                            "(${report.protectedSkipped} مورد ستاره‌دار/سنجاق‌شده قفل و ایمن ماندند)",
+                        suggestedFollowUps = listOf("برو به پاک‌سازی هوشمند", "رمزهای پویای قدیمی رو پاک کن", "حذف خودکار رمز پویا رو روشن کن")
+                    )
+                }
+
+                OfflineSmsAgent.IntentType.TRASH_STATUS -> {
+                    val items = trashedSmsDao.getAll()
+                    if (items.isEmpty()) {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "سطل زباله الان خالیه. هر پیامی از طریق پاک‌سازی هوشمند یا دستیار حذف بشه تا ${_settings.value.trashRetentionDays} روز اینجا برای بازگردانی می‌مونه.",
+                            suggestedFollowUps = listOf("صندوقم چقدر شلوغه؟", "برو به پاک‌سازی هوشمند")
+                        )
+                    } else {
+                        val preview = items.take(3).joinToString("\n") { "• ${it.displayName}: «${it.body.take(40)}»" }
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "${items.size} پیام در سطل زباله آماده بازگردانی هست:\n$preview",
+                            suggestedFollowUps = listOf("آخرین پیام حذف‌شده رو برگردون", "سطل زباله رو خالی کن", "برو به سطل زباله")
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.RESTORE_LAST_TRASH -> {
+                    val latest = trashedSmsDao.getAll().firstOrNull()
+                    if (latest == null) {
+                        AgentChatMessage(isUser = false, text = "سطل زباله خالیه و پیامی برای بازگردانی وجود نداره.")
+                    } else {
+                        val ok = DeviceSmsHelper.restoreSmsToSystem(
+                            context = context,
+                            address = latest.address,
+                            body = latest.body,
+                            originalDate = latest.originalDate,
+                            smsType = latest.smsType,
+                            read = latest.read
+                        )
+                        if (ok) {
+                            trashedSmsDao.deleteById(latest.id)
+                            refreshAll()
+                            AgentChatMessage(
+                                isUser = false,
+                                text = "آخرین پیام حذف‌شده از «${latest.displayName}» با همان تاریخ اصلی به اینباکس بازگردانی شد.",
+                                suggestedFollowUps = listOf("سطل زباله چقدر پیام داره؟", "برو به صندوق اصلی")
+                            )
+                        } else {
+                            AgentChatMessage(isUser = false, text = "بازگردانی انجام نشد (مطمئن شو Amessages پیام‌رسان پیش‌فرض گوشی هست).")
+                        }
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.EMPTY_TRASH -> {
+                    val items = trashedSmsDao.getAll()
+                    if (items.isEmpty()) {
+                        AgentChatMessage(isUser = false, text = "سطل زباله همین الان خالیه.")
+                    } else {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "${items.size} پیام داخل سطل زباله هست. برای حذف دائمی همه آن‌ها تایید کن:",
+                            pendingAction = OfflineSmsAgent.AgentActionRequest.EmptyTrashConfirm(items.size)
+                        )
+                    }
+                }
+
+                OfflineSmsAgent.IntentType.RUN_AUTO_CLEAN -> {
+                    lastAutoCleanRunMs = System.currentTimeMillis()
+                    val affected = runAutoCleanInternal()
+                    if (affected > 0) refreshAll()
+                    val msgText = if (affected > 0) {
+                        "پاک‌سازی خودکار اجرا شد و $affected مورد بررسی و پاک‌سازی شد (رمزهای پویا به سطل زباله منتقل شدند)."
+                    } else {
+                        "پاک‌سازی خودکار اجرا شد؛ در حال حاضر موردی برای حذف خودکار وجود نداشت."
+                    }
+                    AgentChatMessage(
+                        isUser = false,
+                        text = msgText,
+                        suggestedFollowUps = listOf("سطل زباله چقدر پیام داره؟", "صندوقم چقدر شلوغه؟")
+                    )
+                }
+
+                OfflineSmsAgent.IntentType.SHOW_MOOD -> {
+                    val s = _settings.value
+                    val allRules = ruleDao.getAll()
+                    val blocked = allRules.filter { it.type == "BLOCK_SENDER" }.map { SpamFilterEngine.normalizePhone(it.pattern) }.toSet()
+                    val now = System.currentTimeMillis()
+                    val recent = DeviceSmsHelper.loadMessagesSince(context, now - 48L * 3_600_000L, limit = 25)
+                    val unreadSum = _conversations.value.sumOf { it.unreadCount }
+                    val res = AvatarAutoMoodEngine.analyze(
+                        recentMessages = recent,
+                        blockedAddresses = blocked,
+                        unreadTotal = unreadSum,
+                        includeBank = s.profileAvatarAutoMoodFromBank,
+                        includeChats = s.profileAvatarAutoMoodFromChat,
+                        nowMillis = now
+                    )
+                    _autoMoodResult.value = res
+                    val feelingObj = VisiFeeling.fromId(res.feelingId)
+                    val actObj = VisiActivity.fromId(res.activityId)
+                    val modeHint = if (s.profileAvatarAutoMood) "حالت خودکار آواتار الان فعاله." else "می‌تونی بگی «احساس خودکار آواتار رو روشن کن» تا همیشه خودکار آپدیت بشه."
+                    AgentChatMessage(
+                        isUser = false,
+                        text = "تحلیل آفلاین حال‌وهوای پیام‌های اخیر تو:\n" +
+                            "• احساس تشخیص‌داده‌شده: ${feelingObj.titleFa} (${feelingObj.titleEn})\n" +
+                            "• فعالیت فعلی: ${actObj.titleFa}\n" +
+                            "• علت تشخیص: ${res.reasonFa}\n" +
+                            modeHint,
+                        suggestedFollowUps = listOf("احساس خودکار آواتار رو روشن کن", "برو به پروفایل و آواتار")
+                    )
+                }
+
+                OfflineSmsAgent.IntentType.SHOW_PINNED -> {
+                    val pinned = _conversations.value.filter { it.isPinned }
+                    if (pinned.isEmpty()) {
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "هنوز هیچ گفتگویی به بالای اینباکس سنجاق نشده. می‌تونی بگی مثلاً «علی رو پین کن» یا از سوایپ ردیف پیام سنجاقش کنی.",
+                            suggestedFollowUps = listOf("مرتب‌سازی رو بذار روی مخاطبین گوشی اول")
+                        )
+                    } else {
+                        val lines = pinned.joinToString("\n") { "• ${it.displayName}" + (if (it.unreadCount > 0) " (${it.unreadCount} جدید)" else "") }
+                        AgentChatMessage(
+                            isUser = false,
+                            text = "گفتگوهای سنجاق‌شده در بالای اینباکس (${pinned.size}):\n$lines",
+                            suggestedFollowUps = listOf("برو به صندوق اصلی")
+                        )
+                    }
+                }
+
                 OfflineSmsAgent.IntentType.UNKNOWN -> AgentChatMessage(
                     isUser = false,
                     text = "متوجه منظورت نشدم؛ می‌تونی از یکی از پیشنهادهای زیر استفاده کنی یا واضح‌تر بگی:",
@@ -1492,6 +1992,21 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 "PRIVACY_BLUR" -> s.copy(inboxPrivacyBlurPreview = sc.value == "true")
                 "NOTIFICATIONS" -> s.copy(notificationsEnabled = sc.value == "true")
                 "PROTECT_OTP_BANK" -> s.copy(protectOtpAndBank = sc.value == "true")
+                "AUTO_CLEAN_OTP" -> s.copy(autoCleanOtpEnabled = sc.value == "true")
+                "POPUP_STYLE" -> s.copy(
+                    popupStyle = sc.value,
+                    popupOnIncomingSms = sc.value == "MASCOT_ISLAND" || sc.value == "CLASSIC"
+                )
+                "MASCOT_POS" -> s.copy(popupMascotPosition = sc.value, popupStyle = "MASCOT_ISLAND", popupOnIncomingSms = true)
+                "PLATEN_MODE" -> s.copy(platenTypeMode = sc.value == "true")
+                "PLATEN_KB" -> s.copy(
+                    platenMechanicalKeyboard = sc.value == "true",
+                    platenTypeMode = if (sc.value == "true") true else s.platenTypeMode
+                )
+                "AVATAR_AUTO_MOOD" -> s.copy(profileAvatarAutoMood = sc.value == "true")
+                "INBOX_SORT" -> s.copy(inboxSortOrder = sc.value)
+                "TAB_BAR_ICONS" -> s.copy(tabBarIconPack = sc.value)
+                "TAB_BAR_STYLE" -> s.copy(tabBarStyle = sc.value)
                 else -> s
             }
         }
@@ -1531,19 +2046,46 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
 
             is OfflineSmsAgent.AgentActionRequest.DeleteMessagesConfirm -> {
                 viewModelScope.launch(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val expiresAt = now + _settings.value.trashRetentionDays.coerceAtLeast(1) * 86_400_000L
+                    val toTrash = mutableListOf<TrashedSmsEntity>()
                     var deletedCount = 0
                     for (id in action.messageIds) {
+                        val snapshot = DeviceSmsHelper.loadMessageById(context, id)
                         if (DeviceSmsHelper.deleteMessageById(context, id)) {
                             deletedCount++
+                            if (snapshot != null) {
+                                val norm = SpamFilterEngine.normalizePhone(snapshot.address)
+                                val disp = DeviceContactsHelper.getCachedName(norm) ?: snapshot.address
+                                toTrash.add(
+                                    TrashedSmsEntity(
+                                        originalSmsId = snapshot.id,
+                                        address = snapshot.address,
+                                        displayName = disp,
+                                        body = snapshot.body,
+                                        originalDate = snapshot.date,
+                                        smsType = snapshot.type,
+                                        read = snapshot.read,
+                                        categoryTag = if (action.keyword.contains("رمز")) "OTP" else "KEYWORD",
+                                        deletedAt = now,
+                                        expiresAt = expiresAt
+                                    )
+                                )
+                            }
                         }
                     }
+                    if (toTrash.isNotEmpty()) trashedSmsDao.insertAll(toTrash)
                     refreshAll()
                     val msg = if (deletedCount > 0) {
-                        "$deletedCount پیام (${action.keyword}) حذف شد."
+                        "$deletedCount پیام (${action.keyword}) حذف و به سطل زباله منتقل شد (قابل بازگردانی)."
                     } else {
                         "حذف پیام‌ها انجام نشد (مطمئن شو Amessages اپ پیش‌فرض پیامک هست)."
                     }
-                    _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = false, text = msg)
+                    _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                        isUser = false,
+                        text = msg,
+                        suggestedFollowUps = if (deletedCount > 0) listOf("آخرین پیام حذف‌شده رو برگردون", "برو به سطل زباله") else emptyList()
+                    )
                 }
             }
 
@@ -1553,6 +2095,15 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                     isUser = false,
                     text = "تمام پیام‌های قرنطینه پاک شدند."
                 )
+            }
+
+            is OfflineSmsAgent.AgentActionRequest.EmptyTrashConfirm -> {
+                emptyTrash {
+                    _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                        isUser = false,
+                        text = "سطل زباله به‌طور کامل تخلیه شد."
+                    )
+                }
             }
         }
     }

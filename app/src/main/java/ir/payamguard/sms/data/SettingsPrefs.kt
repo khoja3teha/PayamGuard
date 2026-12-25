@@ -22,6 +22,15 @@ data class AppSettings(
     val chatFontScale: Float = 1.0f,
     val tabBarOpacity: Float = 0.72f,
     val tabBarStyle: String = "FLIP_3D", // "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
+    val tabBarIconPack: String = "ROUNDED", // "ROUNDED", "OUTLINED", "FILLED", "TWO_TONE", "SHARP"
+    val inboxSortOrder: String = "RECENT",  // "RECENT", "CONTACTS_FIRST", "UNREAD_FIRST", "BANK_FIRST", "NAME_ASC"
+    // مرکز پاک‌سازی هوشمند و سطل زباله (آفلاین)
+    val autoCleanOtpEnabled: Boolean = false,
+    val autoCleanOtpHours: Int = 24,
+    val autoCleanQuarantineDays: Int = 0, // 0 = Off, 7, 30
+    val trashRetentionDays: Int = 30,     // 7, 30
+    val cleanerProtectBank: Boolean = true,
+    val cleanerProtectContacts: Boolean = true,
     val iconSizeDp: Float = 24f,
     val bubbleCornerDp: Float = 20f,
     val showInboxCardBorder: Boolean = false,
@@ -133,6 +142,14 @@ class SettingsPrefs(context: Context) {
         chatFontScale = prefs.getFloat("chat_font_scale", 1.0f),
         tabBarOpacity = prefs.getFloat("tab_bar_opacity", 0.72f),
         tabBarStyle = prefs.getString("tab_bar_style", "FLIP_3D") ?: "FLIP_3D",
+        tabBarIconPack = prefs.getString("tab_bar_icon_pack", "ROUNDED") ?: "ROUNDED",
+        inboxSortOrder = prefs.getString("inbox_sort_order", "RECENT") ?: "RECENT",
+        autoCleanOtpEnabled = prefs.getBoolean("cleaner_auto_otp", false),
+        autoCleanOtpHours = prefs.getInt("cleaner_auto_otp_hours", 24),
+        autoCleanQuarantineDays = prefs.getInt("cleaner_auto_quarantine_days", 0),
+        trashRetentionDays = prefs.getInt("cleaner_trash_days", 30),
+        cleanerProtectBank = prefs.getBoolean("cleaner_protect_bank", true),
+        cleanerProtectContacts = prefs.getBoolean("cleaner_protect_contacts", true),
         iconSizeDp = prefs.getFloat("icon_size_dp", 24f),
         bubbleCornerDp = prefs.getFloat("bubble_corner_dp", 20f),
         showInboxCardBorder = prefs.getBoolean("show_inbox_card", false),
@@ -227,6 +244,14 @@ class SettingsPrefs(context: Context) {
             .putFloat("chat_font_scale", s.chatFontScale)
             .putFloat("tab_bar_opacity", s.tabBarOpacity)
             .putString("tab_bar_style", s.tabBarStyle)
+            .putString("tab_bar_icon_pack", s.tabBarIconPack)
+            .putString("inbox_sort_order", s.inboxSortOrder)
+            .putBoolean("cleaner_auto_otp", s.autoCleanOtpEnabled)
+            .putInt("cleaner_auto_otp_hours", s.autoCleanOtpHours)
+            .putInt("cleaner_auto_quarantine_days", s.autoCleanQuarantineDays)
+            .putInt("cleaner_trash_days", s.trashRetentionDays)
+            .putBoolean("cleaner_protect_bank", s.cleanerProtectBank)
+            .putBoolean("cleaner_protect_contacts", s.cleanerProtectContacts)
             .putFloat("icon_size_dp", s.iconSizeDp)
             .putFloat("bubble_corner_dp", s.bubbleCornerDp)
             .putBoolean("show_inbox_card", s.showInboxCardBorder)

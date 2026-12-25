@@ -22,6 +22,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.sharp.Archive
+import androidx.compose.material.icons.sharp.Block
+import androidx.compose.material.icons.sharp.Inbox
+import androidx.compose.material.icons.sharp.MarkEmailUnread
+import androidx.compose.material.icons.sharp.Star
+import androidx.compose.material.icons.twotone.Archive
+import androidx.compose.material.icons.twotone.Block
+import androidx.compose.material.icons.twotone.Inbox
+import androidx.compose.material.icons.twotone.MarkEmailUnread
+import androidx.compose.material.icons.twotone.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,6 +142,75 @@ enum class HomeTabBarStyle(
     }
 }
 
+
+enum class HomeTabBarIconPack(
+    val id: String,
+    val titleEn: String,
+    val titleFa: String,
+    val descEn: String,
+    val descFa: String
+) {
+    ROUNDED("ROUNDED", "Rounded", "گرد مدرن", "Soft rounded corners across all 5 tabs", "آیکون‌های یکدست با گوشه‌های نرم و مدرن"),
+    OUTLINED("OUTLINED", "Outlined", "خطی مینیمال", "Clean hollow stroke icons from one uniform line family", "آیکون‌های خطی ظریف و مینیمال از یک خانواده یکسان"),
+    FILLED("FILLED", "Filled", "توپر کلاسیک", "Bold solid Material icons with high contrast", "آیکون‌های توپر کلاسیک با خوانایی بالا"),
+    TWO_TONE("TWO_TONE", "Two-Tone", "دورنگ شیشه‌ای", "Layered semi-filled two-tone icons", "آیکون‌های لایه‌ای و دورنگ با حس شیشه‌ای"),
+    SHARP("SHARP", "Sharp", "هندسی تیز", "Crisp architectural sharp-corner icons", "آیکون‌های هندسی با لبه‌های تیز و دقیق");
+
+    companion object {
+        fun fromId(raw: String?): HomeTabBarIconPack =
+            entries.firstOrNull { it.id == raw } ?: ROUNDED
+    }
+}
+
+fun buildHomeTabBarItems(
+    iconPackId: String,
+    isEnglish: Boolean
+): List<MagnifyingDockItem> {
+    val pack = HomeTabBarIconPack.fromId(iconPackId)
+    val labelAll = if (isEnglish) "All" else "همه"
+    val labelUnread = if (isEnglish) "Unread" else "خوانده‌نشده"
+    val labelStarred = if (isEnglish) "Starred" else "ستاره‌دار"
+    val labelSpam = if (isEnglish) "Spam" else "اسپم"
+    val labelArchive = if (isEnglish) "Archive" else "آرشیو"
+    return when (pack) {
+        HomeTabBarIconPack.ROUNDED -> listOf(
+            MagnifyingDockItem("ALL", labelAll, Icons.Rounded.Inbox),
+            MagnifyingDockItem("UNREAD", labelUnread, Icons.Rounded.MarkEmailUnread),
+            MagnifyingDockItem("STARRED", labelStarred, Icons.Rounded.Star),
+            MagnifyingDockItem("SPAM", labelSpam, Icons.Rounded.Block),
+            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Rounded.Archive)
+        )
+        HomeTabBarIconPack.OUTLINED -> listOf(
+            MagnifyingDockItem("ALL", labelAll, Icons.Outlined.Inbox),
+            MagnifyingDockItem("UNREAD", labelUnread, Icons.Outlined.MarkEmailUnread),
+            MagnifyingDockItem("STARRED", labelStarred, Icons.Outlined.Grade),
+            MagnifyingDockItem("SPAM", labelSpam, Icons.Outlined.Block),
+            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Outlined.Archive)
+        )
+        HomeTabBarIconPack.FILLED -> listOf(
+            MagnifyingDockItem("ALL", labelAll, Icons.Filled.Inbox),
+            MagnifyingDockItem("UNREAD", labelUnread, Icons.Filled.MarkEmailUnread),
+            MagnifyingDockItem("STARRED", labelStarred, Icons.Filled.Star),
+            MagnifyingDockItem("SPAM", labelSpam, Icons.Filled.Block),
+            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Filled.Archive)
+        )
+        HomeTabBarIconPack.TWO_TONE -> listOf(
+            MagnifyingDockItem("ALL", labelAll, Icons.TwoTone.Inbox),
+            MagnifyingDockItem("UNREAD", labelUnread, Icons.TwoTone.MarkEmailUnread),
+            MagnifyingDockItem("STARRED", labelStarred, Icons.TwoTone.Star),
+            MagnifyingDockItem("SPAM", labelSpam, Icons.TwoTone.Block),
+            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.TwoTone.Archive)
+        )
+        HomeTabBarIconPack.SHARP -> listOf(
+            MagnifyingDockItem("ALL", labelAll, Icons.Sharp.Inbox),
+            MagnifyingDockItem("UNREAD", labelUnread, Icons.Sharp.MarkEmailUnread),
+            MagnifyingDockItem("STARRED", labelStarred, Icons.Sharp.Star),
+            MagnifyingDockItem("SPAM", labelSpam, Icons.Sharp.Block),
+            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Sharp.Archive)
+        )
+    }
+}
+
 private val VioletGlow = Color(0xFF7C3AED)
 private val IndigoGlow = Color(0xFF6366F1)
 private val CyanGlow = Color(0xFF38BDF8)
@@ -195,7 +290,7 @@ private fun CenterDetachedHubCircle(
     val hubScale by animateFloatAsState(if (isActive) 1.07f else 1f, spring(dampingRatio = 0.58f, stiffness = 360f), label = "center_hub_scale")
     Box(
         modifier = modifier
-            .size(36.dp)
+            .size(38.dp)
             .graphicsLayer { scaleX = hubScale; scaleY = hubScale }
             .shadow(if (isActive) 10.dp else 6.dp, CircleShape, ambientColor = pal.centerGradStart.copy(alpha = 0.55f), spotColor = pal.centerGradStart.copy(alpha = 0.65f))
             .clip(CircleShape)
@@ -254,7 +349,7 @@ private fun Flip3DTabBar(
                             }
                         }
                         val tileShape = if (isCenter) CircleShape else RoundedCornerShape(13.dp)
-                        val tileSizeMod = if (isCenter) Modifier.size(36.dp) else Modifier.size(width = 40.dp, height = 34.dp)
+                        val tileSizeMod = if (isCenter) Modifier.size(38.dp) else Modifier.size(width = 40.dp, height = 34.dp)
                         Box(
                             modifier = tileSizeMod
                                 .graphicsLayer { rotationY = rotY; scaleX = scale; scaleY = scale; cameraDistance = 12f * density }
@@ -271,7 +366,7 @@ private fun Flip3DTabBar(
                             Icon(
                                 imageVector = item.icon, contentDescription = item.label,
                                 tint = if (showBackFace || isCenter) Color.White else pal.inactiveIcon,
-                                modifier = Modifier.size(if (isCenter) 20.dp else 22.dp).graphicsLayer { if (showBackFace) scaleX = -1f }
+                                modifier = Modifier.size(22.dp).graphicsLayer { if (showBackFace) scaleX = -1f }
                             )
                         }
                     }
@@ -359,10 +454,10 @@ private fun GlowTrailTabBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                             if (isCenter) {
                                 CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                             } else {
                                 Icon(item.icon, item.label, tint = iconTint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
@@ -477,10 +572,10 @@ private fun ParticleGatherTabBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                             if (isCenter) {
                                 CenterDetachedHubCircle(isActive = isActive, pal = pal, modifier = Modifier.graphicsLayer { alpha = iconAlpha }) {
-                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                             } else {
                                 Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale; alpha = iconAlpha })
@@ -572,10 +667,10 @@ private fun ElasticStringTabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                         if (isCenter) {
                             CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                                Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
                             }
                         } else {
                             Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
@@ -645,7 +740,7 @@ private fun SeesawTiltTabBar(
                 ) {
                     if (isCenter) {
                         CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                            Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                     } else {
                         Box(
@@ -716,7 +811,7 @@ private fun SlotReelTabBar(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     val slotShape = if (isCenter) CircleShape else RoundedCornerShape(13.dp)
-                    val slotMod = if (isCenter) Modifier.size(36.dp) else Modifier.size(width = 42.dp, height = 36.dp)
+                    val slotMod = if (isCenter) Modifier.size(38.dp) else Modifier.size(width = 42.dp, height = 36.dp)
                     Box(
                         modifier = slotMod
                             .clip(slotShape)
@@ -741,7 +836,7 @@ private fun SlotReelTabBar(
                                         imageVector = iconVec,
                                         contentDescription = if (rIdx == 3) item.label else null,
                                         tint = if (rIdx == 3) tint else if (isCenter) Color.White.copy(alpha = 0.78f) else pal.glowPrimary.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(if (isCenter) 20.dp else 22.dp).graphicsLayer {
+                                        modifier = Modifier.size(22.dp).graphicsLayer {
                                             translationY = deltaSlots * slotHeightPx * 0.85f
                                             rotationX = -deltaSlots * 48f
                                             alpha = (1f - abs(deltaSlots)).coerceIn(0f, 1f)
@@ -751,7 +846,7 @@ private fun SlotReelTabBar(
                                 }
                             }
                         } else {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(if (isCenter) 20.dp else 22.dp))
+                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp))
                         }
                     }
                     DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)

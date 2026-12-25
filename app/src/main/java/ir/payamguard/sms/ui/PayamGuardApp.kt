@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -132,7 +133,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class HomeSubView {
-    LIST, ARCHIVE, STARRED, QUARANTINE, RULES, STATS, CARDS, SETTINGS, ABOUT
+    LIST, ARCHIVE, STARRED, QUARANTINE, RULES, STATS, CARDS, BULK_SMS, SCHEDULED, CLEANER, SETTINGS, ABOUT
 }
 
 private enum class SettingsCategory {
@@ -166,6 +167,9 @@ fun PayamGuardApp(
     var savedCardsCount by remember { mutableIntStateOf(BankCardStore.loadCards(appCtx).size) }
     val learnedTokens by viewModel.learnedTokens.collectAsState()
     val starredMessages by viewModel.starredMessages.collectAsState()
+    val scheduledSmsList by viewModel.scheduledSms.collectAsState()
+    val trashedSmsList by viewModel.trashedSms.collectAsState()
+    val pendingScheduledCount = remember(scheduledSmsList) { scheduledSmsList.count { it.status == "PENDING" } }
 
     val strings = remember(settings.language) { stringsFor(settings.language) }
     val layoutDir = if (settings.language == "en") LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -343,6 +347,32 @@ fun PayamGuardApp(
                                         },
                                         actions = {
                                             val inArchiveScreen = subView == HomeSubView.ARCHIVE
+                                            if (!inArchiveScreen) {
+                                                val allSelectedPinned = selectedAddresses.all { addr ->
+                                                    conversations.firstOrNull { it.address == addr }?.isPinned == true
+                                                }
+                                                IconButton(onClick = {
+                                                    val list = selectedAddresses.toList()
+                                                    viewModel.setPinnedForAddresses(list, !allSelectedPinned)
+                                                    selectedAddresses.clear()
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (!allSelectedPinned) {
+                                                            if (settings.language == "en") "Pinned to top" else "به بالای اینباکس سنجاق شد"
+                                                        } else {
+                                                            if (settings.language == "en") "Unpinned" else "از سنجاق خارج شد"
+                                                        },
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }) {
+                                                    Icon(
+                                                        Icons.Default.PushPin,
+                                                        contentDescription = if (allSelectedPinned) "Unpin" else "Pin",
+                                                        tint = if (allSelectedPinned) Color(0xFFF59E0B) else LocalContentColor.current,
+                                                        modifier = Modifier.size(iconSize)
+                                                    )
+                                                }
+                                            }
                                             IconButton(onClick = {
                                                 val list = selectedAddresses.toList()
                                                 list.forEach { addr -> viewModel.setArchived(addr, !inArchiveScreen) }
@@ -388,6 +418,9 @@ fun PayamGuardApp(
                                         HomeSubView.RULES -> strings.tabRules
                                         HomeSubView.STATS -> strings.statsScreenTitle
                                         HomeSubView.CARDS -> if (settings.language == "en") "My Cards" else "کارت‌های بانکی"
+                                        HomeSubView.BULK_SMS -> if (settings.language == "en") "Bulk / Group SMS" else "پیام گروهی"
+                                        HomeSubView.SCHEDULED -> if (settings.language == "en") "Scheduled SMS" else "پیامک زمان‌بندی‌شده"
+                                        HomeSubView.CLEANER -> if (settings.language == "en") "Smart Cleaner" else "پاک‌سازی هوشمند"
                                         HomeSubView.ABOUT -> strings.aboutTitle
                                         HomeSubView.SETTINGS -> when (settingsCat) {
                                             SettingsCategory.HUB -> strings.tabSettings
@@ -409,7 +442,7 @@ fun PayamGuardApp(
                                         }
                                         HomeSubView.LIST -> appTitle
                                     }
-                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS || subView == HomeSubView.CARDS || subView == HomeSubView.RULES || subView == HomeSubView.ABOUT) {
+                                    if (subView == HomeSubView.SETTINGS || subView == HomeSubView.STATS || subView == HomeSubView.CARDS || subView == HomeSubView.BULK_SMS || subView == HomeSubView.SCHEDULED || subView == HomeSubView.CLEANER || subView == HomeSubView.RULES || subView == HomeSubView.ABOUT) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -816,6 +849,25 @@ fun PayamGuardApp(
                                         isEnglish = settings.language == "en",
                                         onCardsChanged = { savedCardsCount = it }
                                     )
+                                    HomeSubView.BULK_SMS -> BulkSmsScreen(
+                                        viewModel = viewModel,
+                                        conversations = conversations,
+                                        settings = settings,
+                                        isEnglish = settings.language == "en",
+                                        onOpenScheduledQueue = { subView = HomeSubView.SCHEDULED }
+                                    )
+                                    HomeSubView.SCHEDULED -> ScheduledSmsScreen(
+                                        viewModel = viewModel,
+                                        conversations = conversations,
+                                        settings = settings,
+                                        isEnglish = settings.language == "en"
+                                    )
+                                    HomeSubView.CLEANER -> SmartCleanerScreen(
+                                        viewModel = viewModel,
+                                        settings = settings,
+                                        quarantinedCount = quarantined.size,
+                                        isEnglish = settings.language == "en"
+                                    )
                                     HomeSubView.ABOUT -> AboutTimelineScreen(strings = strings, isEnglish = settings.language == "en")
                                 }
                             }
@@ -848,13 +900,7 @@ fun PayamGuardApp(
                                 styleId = settings.tabBarStyle,
                                 activeKey = currentTabId,
                                 barOpacity = settings.tabBarOpacity,
-                                items = listOf(
-                                    MagnifyingDockItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
-                                    MagnifyingDockItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread),
-                                    MagnifyingDockItem("STARRED", if (isEn) "Starred" else "ستاره‌دار", Icons.Default.Star),
-                                    MagnifyingDockItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block),
-                                    MagnifyingDockItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive)
-                                ),
+                                items = buildHomeTabBarItems(settings.tabBarIconPack, isEn),
                                 onSelect = { id ->
                                     SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
                                     when (id) {
@@ -934,13 +980,25 @@ fun PayamGuardApp(
                                 viewModel.loadConversation(addr)
                             },
                             onNavigateScreen = { target ->
-                                subView = when (target) {
-                                    OfflineSmsAgent.NavigationTarget.INBOX -> HomeSubView.LIST
-                                    OfflineSmsAgent.NavigationTarget.ARCHIVE -> HomeSubView.ARCHIVE
-                                    OfflineSmsAgent.NavigationTarget.QUARANTINE -> HomeSubView.QUARANTINE
-                                    OfflineSmsAgent.NavigationTarget.RULES -> HomeSubView.RULES
-                                    OfflineSmsAgent.NavigationTarget.STATS -> HomeSubView.STATS
-                                    OfflineSmsAgent.NavigationTarget.SETTINGS -> HomeSubView.SETTINGS
+                                when (target) {
+                                    OfflineSmsAgent.NavigationTarget.INBOX -> subView = HomeSubView.LIST
+                                    OfflineSmsAgent.NavigationTarget.ARCHIVE -> subView = HomeSubView.ARCHIVE
+                                    OfflineSmsAgent.NavigationTarget.QUARANTINE -> subView = HomeSubView.QUARANTINE
+                                    OfflineSmsAgent.NavigationTarget.RULES -> subView = HomeSubView.RULES
+                                    OfflineSmsAgent.NavigationTarget.STATS -> subView = HomeSubView.STATS
+                                    OfflineSmsAgent.NavigationTarget.SETTINGS -> {
+                                        settingsCat = SettingsCategory.HUB
+                                        subView = HomeSubView.SETTINGS
+                                    }
+                                    OfflineSmsAgent.NavigationTarget.BULK_SMS -> subView = HomeSubView.BULK_SMS
+                                    OfflineSmsAgent.NavigationTarget.SCHEDULED -> subView = HomeSubView.SCHEDULED
+                                    OfflineSmsAgent.NavigationTarget.CLEANER -> subView = HomeSubView.CLEANER
+                                    OfflineSmsAgent.NavigationTarget.CARDS -> subView = HomeSubView.CARDS
+                                    OfflineSmsAgent.NavigationTarget.STARRED -> subView = HomeSubView.STARRED
+                                    OfflineSmsAgent.NavigationTarget.PROFILE -> {
+                                        settingsCat = SettingsCategory.PROFILE
+                                        subView = HomeSubView.SETTINGS
+                                    }
                                 }
                             }
                         )
@@ -1034,6 +1092,26 @@ fun PayamGuardApp(
                             ) {
                                 savedCardsCount = BankCardStore.loadCards(appCtx).size
                                 subView = HomeSubView.CARDS
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.Groups,
+                                label = if (settings.language == "en") "Bulk / Group SMS" else "پیام گروهی"
+                            ) {
+                                subView = HomeSubView.BULK_SMS
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.ScheduleSend,
+                                label = if (settings.language == "en") "Scheduled SMS" else "پیامک زمان‌بندی‌شده",
+                                badge = if (pendingScheduledCount > 0) "$pendingScheduledCount" else null
+                            ) {
+                                subView = HomeSubView.SCHEDULED
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.CleaningServices,
+                                label = if (settings.language == "en") "Smart Cleaner" else "پاک‌سازی هوشمند",
+                                badge = if (trashedSmsList.isNotEmpty()) "${trashedSmsList.size}" else null
+                            ) {
+                                subView = HomeSubView.CLEANER
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.AutoStories,
@@ -1427,15 +1505,101 @@ private fun ConversationListScreen(
                 cal.set(java.util.Calendar.MILLISECOND, 0)
                 cal.timeInMillis
             }
-            val pinnedGroup = filtered.filter { it.isPinned }
-            val todayGroup = filtered.filter { !it.isPinned && it.timestamp >= startOfTodayMs }
-            val earlierGroup = filtered.filter { !it.isPinned && it.timestamp < startOfTodayMs }
+            val activeSortMode = if (isArchiveFolder) "RECENT" else settings.inboxSortOrder
+            val pinnedGroup = filtered.filter { it.isPinned }.sortedByDescending { it.timestamp }
+            val unpinned = filtered.filter { !it.isPinned }
 
-            val sections = listOf(
-                Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
-                Triple("today", if (isEnList) "Today" else "امروز", todayGroup),
-                Triple("earlier", if (isEnList) "Earlier" else "قدیمی‌تر", earlierGroup)
-            ).filter { it.third.isNotEmpty() }
+            val sections: List<Triple<String, String, List<ConversationSummary>>> = when (activeSortMode) {
+                "CONTACTS_FIRST" -> {
+                    val savedContacts = unpinned
+                        .filter { c ->
+                            DeviceContactsHelper.getCachedName(c.normalizedAddress) != null ||
+                                (!c.displayName.equals(c.address, ignoreCase = true) && !c.displayName.all { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' })
+                        }
+                        .sortedByDescending { it.timestamp }
+                    val savedSet = savedContacts.map { it.normalizedAddress }.toHashSet()
+                    val others = unpinned.filter { it.normalizedAddress !in savedSet }.sortedByDescending { it.timestamp }
+                    listOf(
+                        Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                        Triple("contacts", if (isEnList) "Phone Contacts" else "مخاطبین گوشی", savedContacts),
+                        Triple("others", if (isEnList) "Other Messages" else "سایر پیام‌ها", others)
+                    )
+                }
+                "UNREAD_FIRST" -> {
+                    val unreadGrp = unpinned.filter { it.unreadCount > 0 }.sortedByDescending { it.timestamp }
+                    val readGrp = unpinned.filter { it.unreadCount == 0 }.sortedByDescending { it.timestamp }
+                    listOf(
+                        Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                        Triple("unread_sort", if (isEnList) "Unread" else "خوانده‌نشده", unreadGrp),
+                        Triple("read_sort", if (isEnList) "Read" else "خوانده‌شده", readGrp)
+                    )
+                }
+                "BANK_FIRST" -> {
+                    val bankGrp = unpinned.filter { OtpExtractor.isBankOrOtpMessage(it.lastMessage) }.sortedByDescending { it.timestamp }
+                    val otherGrp = unpinned.filter { !OtpExtractor.isBankOrOtpMessage(it.lastMessage) }.sortedByDescending { it.timestamp }
+                    listOf(
+                        Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                        Triple("bank_sort", if (isEnList) "Banks & OTP" else "بانکی و رمز پویا", bankGrp),
+                        Triple("nonbank_sort", if (isEnList) "Other Chats" else "سایر گفتگوها", otherGrp)
+                    )
+                }
+                "NAME_ASC" -> {
+                    val alphaGrp = unpinned.sortedBy { it.displayName.lowercase() }
+                    listOf(
+                        Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                        Triple("alpha_sort", if (isEnList) "A → Z" else "مرتب بر اساس نام", alphaGrp)
+                    )
+                }
+                else -> {
+                    val todayGroup = unpinned.filter { it.timestamp >= startOfTodayMs }.sortedByDescending { it.timestamp }
+                    val earlierGroup = unpinned.filter { it.timestamp < startOfTodayMs }.sortedByDescending { it.timestamp }
+                    listOf(
+                        Triple("pinned", if (isEnList) "Pinned" else "سنجاق‌شده", pinnedGroup),
+                        Triple("today", if (isEnList) "Today" else "امروز", todayGroup),
+                        Triple("earlier", if (isEnList) "Earlier" else "قدیمی‌تر", earlierGroup)
+                    )
+                }
+            }.filter { it.third.isNotEmpty() }
+
+            if (!isArchiveFolder && activeSortMode != "RECENT") {
+                item(key = "active_sort_indicator") {
+                    val sortLabel = when (activeSortMode) {
+                        "CONTACTS_FIRST" -> if (isEnList) "Sorted: Contacts First" else "ترتیب: مخاطبین گوشی اول"
+                        "UNREAD_FIRST" -> if (isEnList) "Sorted: Unread First" else "ترتیب: خوانده‌نشده‌ها اول"
+                        "BANK_FIRST" -> if (isEnList) "Sorted: Banks & OTP First" else "ترتیب: پیامک‌های بانکی اول"
+                        "NAME_ASC" -> if (isEnList) "Sorted: Name (A–Z)" else "ترتیب: بر اساس نام"
+                        else -> ""
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(LocalAppPaletteTokens.current.accent.copy(alpha = 0.14f))
+                                .border(0.7.dp, LocalAppPaletteTokens.current.accent.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, null, tint = LocalAppPaletteTokens.current.accent, modifier = Modifier.size(14.dp))
+                            Text(sortLabel, color = LocalAppPaletteTokens.current.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            text = if (isEnList) "Reset" else "حالت پیش‌فرض",
+                            color = if (isDarkSheet) Color(0xFF9CA3AF) else Color(0xFF6B7280),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.updateSettings { it.copy(inboxSortOrder = "RECENT") } }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
 
             sections.forEach { (secKey, secTitle, secItems) ->
                 item(key = "section_hdr_$secKey") {
@@ -1467,35 +1631,8 @@ private fun ConversationListScreen(
                     val hasUnread = item.unreadCount > 0
                     val unreadAccent = LocalAppPaletteTokens.current.accent
 
-                    val leadingActions = listOf(
-                        SwipeRowAction(
-                            label = if (item.isArchived) {
-                                if (isEnList) "Unarchive" else "خروج آرشیو"
-                            } else {
-                                if (isEnList) "Archive" else "آرشیو"
-                            },
-                            icon = if (item.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
-                            tone = SwipeActionTone.ACCENT,
-                            keepRow = false,
-                            onSelect = {
-                                val nextArch = !item.isArchived
-                                viewModel.setArchived(item.address, nextArch)
-                                Toast.makeText(
-                                    context,
-                                    if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        ),
-                        if (hasUnread) {
-                            SwipeRowAction(
-                                label = if (isEnList) "Read" else "خوانده",
-                                icon = Icons.Default.MarkEmailRead,
-                                tone = SwipeActionTone.NEUTRAL,
-                                keepRow = true,
-                                onSelect = { viewModel.markThreadRead(item.threadId) }
-                            )
-                        } else {
+                    val leadingActions = buildList {
+                        add(
                             SwipeRowAction(
                                 label = if (item.isPinned) {
                                     if (isEnList) "Unpin" else "حذف سنجاق"
@@ -1503,15 +1640,47 @@ private fun ConversationListScreen(
                                     if (isEnList) "Pin" else "سنجاق"
                                 },
                                 icon = Icons.Default.PushPin,
-                                tone = SwipeActionTone.NEUTRAL,
+                                tone = SwipeActionTone.ACCENT,
                                 keepRow = true,
                                 onSelect = {
                                     viewModel.togglePin(item.address)
                                     Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
                                 }
                             )
+                        )
+                        add(
+                            SwipeRowAction(
+                                label = if (item.isArchived) {
+                                    if (isEnList) "Unarchive" else "خروج آرشیو"
+                                } else {
+                                    if (isEnList) "Archive" else "آرشیو"
+                                },
+                                icon = if (item.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                tone = SwipeActionTone.NEUTRAL,
+                                keepRow = false,
+                                onSelect = {
+                                    val nextArch = !item.isArchived
+                                    viewModel.setArchived(item.address, nextArch)
+                                    Toast.makeText(
+                                        context,
+                                        if (nextArch) strings.archivedMsgToast else strings.unarchivedMsgToast,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                        )
+                        if (hasUnread) {
+                            add(
+                                SwipeRowAction(
+                                    label = if (isEnList) "Read" else "خوانده",
+                                    icon = Icons.Default.MarkEmailRead,
+                                    tone = SwipeActionTone.NEUTRAL,
+                                    keepRow = true,
+                                    onSelect = { viewModel.markThreadRead(item.threadId) }
+                                )
+                            )
                         }
-                    )
+                    }
 
                     val trailingActions = listOf(
                         SwipeRowAction(
@@ -2162,6 +2331,29 @@ fun ConversationScreen(
                                 )
                             }
                                     DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (pref?.isPinned == true) {
+                                            if (settings.language == "en") "Unpin Conversation" else "حذف سنجاق از بالا"
+                                        } else {
+                                            if (settings.language == "en") "Pin to Top of Inbox" else "سنجاق به بالای اینباکس"
+                                        }
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        null,
+                                        tint = if (pref?.isPinned == true) Color(0xFFF59E0B) else LocalContentColor.current
+                                    )
+                                },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    viewModel.togglePin(address)
+                                    Toast.makeText(context, strings.pinToggled, Toast.LENGTH_SHORT).show()
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text(strings.addPeopleAction) },
                                 leadingIcon = { Icon(Icons.Default.GroupAdd, null) },
@@ -3662,7 +3854,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 2.0.0" else "نسخه ۲.۰.۰",
+                        text = if (isEn) "Version 2.0.3" else "نسخه ۲.۰.۳",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3923,6 +4115,25 @@ private fun CategorizedSettingsScreen(
                         )
                     }
 
+                    // Inbox Sorting Order
+                    BeuiSettingsSectionHeader(if (isEn) "Inbox Sorting" else "مرتب‌سازی صفحه اول (اینباکس)")
+                    BeuiSettingsGroup {
+                        BeuiChipRow(
+                            title = if (isEn) "Default Conversation Order (Pinned Always Stay First)" else "ترتیب نمایش گفتگوها (سنجاق‌شده‌ها همیشه اول می‌مانند)",
+                            options = listOf(
+                                "RECENT" to (if (isEn) "Newest (Default)" else "جدیدترین (پیش‌فرض)"),
+                                "CONTACTS_FIRST" to (if (isEn) "Contacts First" else "مخاطبین گوشی اول"),
+                                "UNREAD_FIRST" to (if (isEn) "Unread First" else "خوانده‌نشده‌ها اول"),
+                                "BANK_FIRST" to (if (isEn) "Banks & OTP First" else "بانکی و رمز پویا اول"),
+                                "NAME_ASC" to (if (isEn) "Name (A–Z)" else "بر اساس نام")
+                            ),
+                            selected = settings.inboxSortOrder
+                        ) { sortMode ->
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            viewModel.updateSettings { it.copy(inboxSortOrder = sortMode) }
+                        }
+                    }
+
                     // Layout & Unread Badge
                     BeuiSettingsSectionHeader(if (isEn) "Layout & Badges" else "چیدمان و نشان خوانده‌نشده")
                     BeuiSettingsGroup {
@@ -4018,14 +4229,8 @@ private fun CategorizedSettingsScreen(
 
                 SettingsCategory.TAB_BAR -> {
                     var previewActiveKey by remember { mutableStateOf("ALL") }
-                    val previewItems = remember(isEn) {
-                        listOf(
-                            MagnifyingDockItem("ALL", if (isEn) "All" else "همه", Icons.Default.Inbox),
-                            MagnifyingDockItem("UNREAD", if (isEn) "Unread" else "خوانده‌نشده", Icons.Default.MarkEmailUnread),
-                            MagnifyingDockItem("STARRED", if (isEn) "Starred" else "ستاره‌دار", Icons.Default.Star),
-                            MagnifyingDockItem("SPAM", if (isEn) "Spam" else "اسپم", Icons.Default.Block),
-                            MagnifyingDockItem("ARCHIVE", if (isEn) "Archive" else "آرشیو", Icons.Default.Archive)
-                        )
+                    val previewItems = remember(isEn, settings.tabBarIconPack) {
+                        buildHomeTabBarItems(settings.tabBarIconPack, isEn)
                     }
                     val currentStyle = HomeTabBarStyle.fromId(settings.tabBarStyle)
 
@@ -4181,6 +4386,63 @@ private fun CategorizedSettingsScreen(
                             if (idx < HomeTabBarStyle.entries.lastIndex) {
                                 BeuiRowDivider()
                             }
+                        }
+                    }
+
+                    BeuiSettingsSectionHeader(if (isEn) "Tab Bar Icon Style (Unified Library)" else "مدل آیکون‌های نوار تب (یکدست)")
+                    BeuiSettingsGroup {
+                        HomeTabBarIconPack.entries.forEachIndexed { idx, packOption ->
+                            val isPackSelected = settings.tabBarIconPack == packOption.id
+                            val packPreviewIcons = remember(packOption.id, isEn) {
+                                buildHomeTabBarItems(packOption.id, isEn)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isPackSelected) LocalAppPaletteTokens.current.accent.copy(alpha = 0.10f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        viewModel.updateSettings { it.copy(tabBarIconPack = packOption.id) }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = if (isEn) packOption.titleEn else packOption.titleFa,
+                                            color = BeuiSettingsTokens.primaryInk(),
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (!isEn) {
+                                            Text(text = packOption.titleEn, color = BeuiSettingsTokens.secondaryInk(), fontSize = 11.sp)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        packPreviewIcons.forEach { tabItem ->
+                                            Icon(
+                                                imageVector = tabItem.icon,
+                                                contentDescription = null,
+                                                tint = if (isPackSelected) LocalAppPaletteTokens.current.accent else BeuiSettingsTokens.secondaryInk(),
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isPackSelected) {
+                                    Box(
+                                        modifier = Modifier.size(24.dp).clip(CircleShape).background(LocalAppPaletteTokens.current.accent),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Check, null, tint = LocalAppPaletteTokens.current.onAccent, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                            if (idx < HomeTabBarIconPack.entries.lastIndex) BeuiRowDivider()
                         }
                     }
 
@@ -4722,15 +4984,23 @@ private fun CategorizedSettingsScreen(
                                     },
                                     onClick = {
                                         if (NotificationHelper.canDrawOverlays(context)) {
-                                            FloatingSmsOverlayService.show(
-                                                context = context,
-                                                address = "Amessages",
-                                                displayName = if (isEn) "Amessages Test" else "تست Amessages",
-                                                body = if (isEn) "Tap to expand! Type a reply, poke me 6x, or hold & drag this message into my mouth to eat it! Code: 48291" else "روی آواتار بزنید! همین‌جا پاسخ دهید، ۶ بار سیخونک بزنید، یا این پیام را نگه دارید و بکشید توی دهنش تا بخوره و حذف شه! کد: 48291",
-                                                startAsBubble = settings.floatingBubbleIconEnabled,
-                                                popupStyle = activeAlertMode,
-                                                mascotPosition = settings.popupMascotPosition
-                                            )
+                                            if (activeAlertMode == "MASCOT_ISLAND") {
+                                                FloatingSmsOverlayService.showDemoStack(
+                                                    context = context,
+                                                    popupStyle = activeAlertMode,
+                                                    mascotPosition = settings.popupMascotPosition
+                                                )
+                                            } else {
+                                                FloatingSmsOverlayService.show(
+                                                    context = context,
+                                                    address = "Amessages",
+                                                    displayName = if (isEn) "Amessages Test" else "تست Amessages",
+                                                    body = if (isEn) "Tap here to reply without leaving your current app! Code: 48291" else "می‌توانید همین‌جا پاسخ دهید یا آن را به آیکون شناور تبدیل کنید! کد: 48291",
+                                                    startAsBubble = settings.floatingBubbleIconEnabled,
+                                                    popupStyle = activeAlertMode,
+                                                    mascotPosition = settings.popupMascotPosition
+                                                )
+                                            }
                                         } else {
                                             Toast.makeText(
                                                 context,

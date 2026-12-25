@@ -473,6 +473,44 @@ object DeviceSmsHelper {
         }
     }
 
+
+    fun markMessageAsReadMatching(
+        context: Context,
+        targetAddress: String,
+        body: String,
+        timestamp: Long = 0L
+    ): Boolean {
+        if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return false
+        return try {
+            val msgs = loadMessagesForAddress(context, targetAddress)
+            val trimmedBody = body.trim()
+            val match = msgs
+                .asReversed()
+                .firstOrNull { m ->
+                    !m.read && m.body.trim() == trimmedBody &&
+                        (timestamp <= 0L || kotlin.math.abs(m.date - timestamp) <= 120_000L)
+                }
+                ?: msgs.asReversed().firstOrNull { m -> !m.read && m.body.trim() == trimmedBody }
+            if (match != null) {
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.READ, 1)
+                    put(Telephony.Sms.SEEN, 1)
+                }
+                context.contentResolver.update(
+                    Telephony.Sms.CONTENT_URI,
+                    values,
+                    "${Telephony.Sms._ID} = ?",
+                    arrayOf(match.id.toString())
+                ) > 0
+            } else {
+                markAddressAsRead(context, targetAddress)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun markAddressAsRead(context: Context, targetAddress: String) {
         if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return
         try {
@@ -529,8 +567,109 @@ object DeviceSmsHelper {
         }
     }
 
+    fun restoreSmsToSystem(
+        context: Context,
+        address: String,
+        body: String,
+        originalDate: Long,
+        smsType: Int,
+        read: Boolean
+    ): Boolean {
+        if (!isDefaultSmsApp(context) || address.isBlank()) return false
+        return try {
+            val values = ContentValues().apply {
+                put(Telephony.Sms.ADDRESS, address)
+                put(Telephony.Sms.BODY, body)
+                put(Telephony.Sms.DATE, originalDate)
+                put(Telephony.Sms.READ, if (read) 1 else 0)
+                put(Telephony.Sms.SEEN, 1)
+                put(Telephony.Sms.TYPE, smsType)
+            }
+            val targetUri = when (smsType) {
+                Telephony.Sms.MESSAGE_TYPE_SENT -> Telephony.Sms.Sent.CONTENT_URI
+                Telephony.Sms.MESSAGE_TYPE_INBOX -> Telephony.Sms.Inbox.CONTENT_URI
+                else -> Telephony.Sms.CONTENT_URI
+            }
+            context.contentResolver.insert(targetUri, values) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun loadAllMessagesForCleaning(context: Context, limit: Int = 4000): List<SmsItem> {
+        return loadMessagesBetween(context, 0L, Long.MAX_VALUE, limit)
+    }
+
+    fun loadMessageById(context: Context, messageId: Long): SmsItem? {
+        if (!hasReadSmsPermission(context) || messageId <= 0L) return null
+        return try {
+            val projection = arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.THREAD_ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE,
+                Telephony.Sms.TYPE,
+                Telephony.Sms.READ,
+                Telephony.Sms.STATUS
+            )
+            context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                "${Telephony.Sms._ID} = ?",
+                arrayOf(messageId.toString()),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val id = c.getLong(0)
+                    val rawStatus = c.getInt(7)
+                    SmsItem(
+                        id = id,
+                        threadId = c.getLong(1),
+                        address = c.getString(2) ?: "",
+                        body = c.getString(3) ?: "",
+                        date = c.getLong(4),
+                        type = c.getInt(5),
+                        read = c.getInt(6) == 1,
+                        status = resolveEffectiveStatus(id, rawStatus)
+                    )
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteRecentSentMessageMatching(
+        context: Context,
+        targetAddress: String,
+        body: String
+    ): Boolean {
+        if (!isDefaultSmsApp(context) || targetAddress.isBlank()) return false
+        return try {
+            val msgs = loadMessagesForAddress(context, targetAddress)
+            val now = System.currentTimeMillis()
+            val trimmed = body.trim()
+            val match = msgs
+                .asReversed()
+                .firstOrNull { m ->
+                    m.type == Telephony.Sms.MESSAGE_TYPE_SENT &&
+                        m.body.trim() == trimmed &&
+                        kotlin.math.abs(now - m.date) <= 180_000L
+                }
+            if (match != null) deleteMessageById(context, match.id) else false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @Suppress("DEPRECATION")
-    fun sendSms(context: Context, destination: String, text: String): Boolean {
+    fun sendSms(
+        context: Context,
+        destination: String,
+        text: String,
+        saveToSentDb: Boolean = true
+    ): Boolean {
         if (destination.isBlank() || text.isBlank()) return false
         return try {
             val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -540,7 +679,7 @@ object DeviceSmsHelper {
             } ?: return false
 
             var insertedMsgId = -1L
-            if (isDefaultSmsApp(context)) {
+            if (saveToSentDb && isDefaultSmsApp(context)) {
                 val values = ContentValues().apply {
                     put(Telephony.Sms.ADDRESS, destination)
                     put(Telephony.Sms.BODY, text)
@@ -562,6 +701,8 @@ object DeviceSmsHelper {
                 action = SmsStatusReceiver.ACTION_SMS_SENT
                 putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, insertedMsgId)
                 putExtra(SmsStatusReceiver.EXTRA_ADDRESS, destination)
+                putExtra(SmsStatusReceiver.EXTRA_DELETE_AFTER_SEND, !saveToSentDb)
+                if (!saveToSentDb) putExtra(SmsStatusReceiver.EXTRA_BODY, text)
             }
             val deliveredIntent = Intent(context, SmsStatusReceiver::class.java).apply {
                 action = SmsStatusReceiver.ACTION_SMS_DELIVERED

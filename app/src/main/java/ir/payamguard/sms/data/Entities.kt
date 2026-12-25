@@ -58,5 +58,22 @@ data class ScheduledSmsEntity(
     val body: String,
     val scheduledAt: Long,
     val status: String = "PENDING", // "PENDING", "SENT", "CANCELLED", "FAILED"
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val deleteAfterSend: Boolean = false,
+    val batchId: String = ""
+)
+
+@Entity(tableName = "trashed_sms")
+data class TrashedSmsEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val originalSmsId: Long = 0L,
+    val address: String,
+    val displayName: String,
+    val body: String,
+    val originalDate: Long,
+    val smsType: Int = 1,
+    val read: Boolean = true,
+    val categoryTag: String = "MANUAL",
+    val deletedAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = System.currentTimeMillis() + 30L * 86_400_000L
 )

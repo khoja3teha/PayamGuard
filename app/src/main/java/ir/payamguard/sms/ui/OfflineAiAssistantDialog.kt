@@ -182,24 +182,28 @@ fun OfflineAiAssistantDialog(
                 "ضداسپم رو بذار روی دژ"
             )
             3 -> listOf(
-                "پاپ‌آپ رو روشن کن",
-                "تم رو امولد کن",
-                "تم رو لایت کن",
-                "رنگ اپ رو سبز کن",
-                "تار کردن حریم خصوصی رو روشن کن"
+                "آواتار بامزه رو فعال کن",
+                "حالت ماشین تحریر رو روشن کن",
+                "مرتب‌سازی رو بذار روی مخاطبین گوشی اول",
+                "آیکون تب رو خطی کن",
+                "احساس خودکار آواتار رو روشن کن",
+                "تم رو امولد کن"
             )
             4 -> listOf(
+                "صندوقم چقدر شلوغه؟",
                 "رمزهای پویای قدیمی رو پاک کن",
-                "پیامای حاوی لغو۱۱ رو حذف کن",
+                "سطل زباله چقدر پیام داره؟",
+                "حذف خودکار رمز پویا رو روشن کن",
                 "همه رو خوانده شده کن",
                 "قرنطینه رو خالی کن"
             )
             else -> listOf(
+                "صندوقم چقدر شلوغه؟",
                 "آخرین رمز پویا چی بود؟",
                 "امروز چقدر پول واریز و برداشت شده؟",
-                "خلاصه پیام‌های خوانده‌نشده",
-                "گزارش امنیتی",
-                "رمزهای پویای قدیمی رو پاک کن",
+                "حال آواتارم چطوره؟",
+                "برو به پیام گروهی",
+                "برو به پیامک زمان‌بندی‌شده",
                 "راهنما"
             )
         }
@@ -1328,7 +1332,8 @@ private fun HaloAgentMessageItem(
         if (action != null && !msg.actionResolved) {
             val isDestructive = action is OfflineSmsAgent.AgentActionRequest.DeleteThreadConfirm ||
                 action is OfflineSmsAgent.AgentActionRequest.DeleteMessagesConfirm ||
-                action is OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm
+                action is OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm ||
+                action is OfflineSmsAgent.AgentActionRequest.EmptyTrashConfirm
             val actionAccent = if (isDestructive) Color(0xFFFF453A) else accentBlue
 
             Surface(
@@ -1380,6 +1385,15 @@ private fun HaloAgentMessageItem(
                         OfflineSmsAgent.AgentActionRequest.ClearQuarantineConfirm -> {
                             Text(
                                 "پاک‌سازی کامل پیام‌های قرنطینه",
+                                fontWeight = FontWeight.Bold,
+                                color = actionAccent,
+                                fontSize = 14.sp
+                            )
+                        }
+
+                        is OfflineSmsAgent.AgentActionRequest.EmptyTrashConfirm -> {
+                            Text(
+                                "تخلیه دائمی ${action.count} پیام از سطل زباله",
                                 fontWeight = FontWeight.Bold,
                                 color = actionAccent,
                                 fontSize = 14.sp
