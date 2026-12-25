@@ -21,7 +21,9 @@ data class AppSettings(
     val fontScale: Float = 1.0f,
     val chatFontScale: Float = 1.0f,
     val tabBarOpacity: Float = 0.72f,
-    val tabBarStyle: String = "FLIP_3D", // "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
+    val tabBarStyle: String = "GLASS_DUAL_DOCK", // "GLASS_DUAL_DOCK", "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
+    val tabBarAutoCollapseOnScroll: Boolean = true,
+    val tabBarGlassMonochrome: Boolean = true,
     val tabBarIconPack: String = "ROUNDED", // "ROUNDED", "OUTLINED", "FILLED", "TWO_TONE", "SHARP"
     val inboxSortOrder: String = "RECENT",  // "RECENT", "CONTACTS_FIRST", "UNREAD_FIRST", "BANK_FIRST", "NAME_ASC"
     // مرکز پاک‌سازی هوشمند و سطل زباله (آفلاین)
@@ -128,6 +130,15 @@ class SettingsPrefs(context: Context) {
         val sysLang = defaultSystemLanguage()
         val defaultCal = if (sysLang == "fa") "JALALI" else "GREGORIAN"
         val defaultVoice = if (sysLang == "fa") "fa-IR" else "en-US"
+        var storedTabStyle = prefs.getString("tab_bar_style", "GLASS_DUAL_DOCK") ?: "GLASS_DUAL_DOCK"
+        if (!prefs.getBoolean("tab_bar_v204_migrated", false)) {
+            if (storedTabStyle == "FLIP_3D") {
+                storedTabStyle = "GLASS_DUAL_DOCK"
+                prefs.edit().putString("tab_bar_style", storedTabStyle).putBoolean("tab_bar_v204_migrated", true).apply()
+            } else {
+                prefs.edit().putBoolean("tab_bar_v204_migrated", true).apply()
+            }
+        }
         return AppSettings(
         smartFilterEnabled = prefs.getBoolean("smart_filter", true),
         protectContacts = prefs.getBoolean("protect_contacts", true),
@@ -141,7 +152,9 @@ class SettingsPrefs(context: Context) {
         fontScale = prefs.getFloat("font_scale", 1.0f),
         chatFontScale = prefs.getFloat("chat_font_scale", 1.0f),
         tabBarOpacity = prefs.getFloat("tab_bar_opacity", 0.72f),
-        tabBarStyle = prefs.getString("tab_bar_style", "FLIP_3D") ?: "FLIP_3D",
+        tabBarStyle = storedTabStyle,
+        tabBarAutoCollapseOnScroll = prefs.getBoolean("tab_bar_auto_collapse", true),
+        tabBarGlassMonochrome = prefs.getBoolean("tab_bar_glass_monochrome", true),
         tabBarIconPack = prefs.getString("tab_bar_icon_pack", "ROUNDED") ?: "ROUNDED",
         inboxSortOrder = prefs.getString("inbox_sort_order", "RECENT") ?: "RECENT",
         autoCleanOtpEnabled = prefs.getBoolean("cleaner_auto_otp", false),
@@ -244,6 +257,9 @@ class SettingsPrefs(context: Context) {
             .putFloat("chat_font_scale", s.chatFontScale)
             .putFloat("tab_bar_opacity", s.tabBarOpacity)
             .putString("tab_bar_style", s.tabBarStyle)
+            .putBoolean("tab_bar_auto_collapse", s.tabBarAutoCollapseOnScroll)
+            .putBoolean("tab_bar_glass_monochrome", s.tabBarGlassMonochrome)
+            .putBoolean("tab_bar_v204_migrated", true)
             .putString("tab_bar_icon_pack", s.tabBarIconPack)
             .putString("inbox_sort_order", s.inboxSortOrder)
             .putBoolean("cleaner_auto_otp", s.autoCleanOtpEnabled)

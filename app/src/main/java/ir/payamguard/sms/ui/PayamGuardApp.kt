@@ -85,12 +85,16 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import ir.payamguard.sms.sms.DeviceContact
 import ir.payamguard.sms.sms.DeviceContactsHelper
 import ir.payamguard.sms.sms.FloatingSmsOverlayService
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -190,6 +194,35 @@ fun PayamGuardApp(
     var showSlideMenu by remember { mutableStateOf(false) }
     var showAppTour by remember { mutableStateOf(false) }
     var showWelcomeIntro by remember { mutableStateOf(false) }
+    var isDockCollapsedByScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(subView, inboxQuickFilter, settings.tabBarAutoCollapseOnScroll) {
+        isDockCollapsedByScroll = false
+    }
+    val dockNestedScrollConnection = remember(settings.tabBarAutoCollapseOnScroll) {
+        object : NestedScrollConnection {
+            private var accumDeltaY = 0f
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!settings.tabBarAutoCollapseOnScroll) return Offset.Zero
+                val dy = available.y
+                if (dy < -1f) {
+                    if (accumDeltaY > 0f) accumDeltaY = 0f
+                    accumDeltaY += dy
+                    if (accumDeltaY < -52f && !isDockCollapsedByScroll) {
+                        isDockCollapsedByScroll = true
+                        accumDeltaY = 0f
+                    }
+                } else if (dy > 1f) {
+                    if (accumDeltaY < 0f) accumDeltaY = 0f
+                    accumDeltaY += dy
+                    if (accumDeltaY > 34f && isDockCollapsedByScroll) {
+                        isDockCollapsedByScroll = false
+                        accumDeltaY = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
     val tourAnchors = remember { mutableStateMapOf<String, Rect>() }
     val selectedAddresses = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedAddresses.isNotEmpty()
@@ -721,6 +754,7 @@ fun PayamGuardApp(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .nestedScroll(dockNestedScrollConnection)
                                 .padding(
                                     top = topContentPadding,
                                     bottom = padding.calculateBottomPadding()
@@ -896,13 +930,32 @@ fun PayamGuardApp(
                             Box(
                                 modifier = Modifier.onGloballyPositioned { tourAnchors["dock_bar"] = it.boundsInRoot() }
                             ) {
+                            val isDarkAppNow = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                            val isDualGlassDock = HomeTabBarStyle.fromId(settings.tabBarStyle) == HomeTabBarStyle.GLASS_DUAL_DOCK
                             AdaptiveHomeTabBar(
                                 styleId = settings.tabBarStyle,
                                 activeKey = currentTabId,
                                 barOpacity = settings.tabBarOpacity,
                                 items = buildHomeTabBarItems(settings.tabBarIconPack, isEn),
+                                isDarkTheme = isDarkAppNow,
+                                isEnglish = isEn,
+                                isCollapsed = settings.tabBarAutoCollapseOnScroll && isDockCollapsedByScroll,
+                                monochromeGlass = settings.tabBarGlassMonochrome,
+                                composeButtonModifier = Modifier.onGloballyPositioned {
+                                    if (isDualGlassDock) tourAnchors["fab_compose"] = it.boundsInRoot()
+                                },
+                                onNewMessage = {
+                                    SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                    showNewMessageDialog = true
+                                },
+                                onToggleTheme = {
+                                    SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                    val nextTheme = if (isDarkAppNow) "LIGHT" else "DARK"
+                                    viewModel.updateSettings { it.copy(themeMode = nextTheme) }
+                                },
                                 onSelect = { id ->
                                     SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                    isDockCollapsedByScroll = false
                                     when (id) {
                                         "ALL" -> {
                                             inboxQuickFilter = "ALL"
@@ -922,8 +975,9 @@ fun PayamGuardApp(
                         }
                     }
 
-                    // دکمه شناور و قابل درگ پیام جدید (پورت بومی DraggingBall)
-                    if (subView == HomeSubView.LIST && !isSelectionMode && !searchActive) {
+                    // دکمه شناور و قابل درگ پیام جدید (وقتی داک شیشه‌ای دوردیفه فعال نیست نمایش داده می‌شود)
+                    val isUsingDualGlassDock = HomeTabBarStyle.fromId(settings.tabBarStyle) == HomeTabBarStyle.GLASS_DUAL_DOCK
+                    if (!isUsingDualGlassDock && subView == HomeSubView.LIST && !isSelectionMode && !searchActive) {
                         DraggingBallFab(
                             defaultOnRight = settings.language != "en",
                             onClick = {
@@ -1420,7 +1474,7 @@ private fun ConversationListScreen(
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = if (!isArchiveFolder) 26.dp else 6.dp, bottom = 108.dp),
+            contentPadding = PaddingValues(top = if (!isArchiveFolder) 26.dp else 6.dp, bottom = if (HomeTabBarStyle.fromId(settings.tabBarStyle) == HomeTabBarStyle.GLASS_DUAL_DOCK) 136.dp else 108.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull) {
@@ -3854,7 +3908,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 2.0.3" else "نسخه ۲.۰.۳",
+                        text = if (isEn) "Version 2.0.4" else "نسخه ۲.۰.۴",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -4229,6 +4283,8 @@ private fun CategorizedSettingsScreen(
 
                 SettingsCategory.TAB_BAR -> {
                     var previewActiveKey by remember { mutableStateOf("ALL") }
+                    var previewDark by remember(isDark) { mutableStateOf(isDark) }
+                    var previewCollapsed by remember { mutableStateOf(false) }
                     val previewItems = remember(isEn, settings.tabBarIconPack) {
                         buildHomeTabBarItems(settings.tabBarIconPack, isEn)
                     }
@@ -4245,7 +4301,7 @@ private fun CategorizedSettingsScreen(
                     // Interactive Live Preview Stage
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = if (isDark) Color(0xFF0E1019) else Color(0xFFEFF2F8),
+                        color = if (previewDark) Color(0xFF0E1019) else Color(0xFFEFF2F8),
                         border = BorderStroke(0.9.dp, BeuiSettingsTokens.cardBorder()),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -4289,6 +4345,18 @@ private fun CategorizedSettingsScreen(
                                 items = previewItems,
                                 activeKey = previewActiveKey,
                                 barOpacity = settings.tabBarOpacity,
+                                isDarkTheme = previewDark,
+                                isEnglish = isEn,
+                                isCollapsed = previewCollapsed,
+                                monochromeGlass = settings.tabBarGlassMonochrome,
+                                onNewMessage = {
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                    previewCollapsed = !previewCollapsed
+                                },
+                                onToggleTheme = {
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                    previewDark = !previewDark
+                                },
                                 onSelect = { k ->
                                     SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
                                     previewActiveKey = k
@@ -4443,6 +4511,25 @@ private fun CategorizedSettingsScreen(
                                 }
                             }
                             if (idx < HomeTabBarIconPack.entries.lastIndex) BeuiRowDivider()
+                        }
+                    }
+
+                    if (HomeTabBarStyle.fromId(settings.tabBarStyle) == HomeTabBarStyle.GLASS_DUAL_DOCK) {
+                        BeuiSettingsSectionHeader(if (isEn) "Glass Dual Dock Behavior" else "تنظیمات داک شیشه‌ای دوردیفه")
+                        BeuiSettingsGroup {
+                            BeuiToggleRow(
+                                icon = Icons.Default.UnfoldLess,
+                                title = if (isEn) "Smart Collapse on Scroll" else "جمع‌شدن هوشمند حین اسکرول",
+                                subtitle = if (isEn) "Hide bottom action row while scrolling down to show more messages" else "ردیف پیام جدید و سوییچ تم هنگام اسکرول به پایین نرم جمع می‌شود تا فضای بیشتری باز شود",
+                                checked = settings.tabBarAutoCollapseOnScroll
+                            ) { v -> viewModel.updateSettings { it.copy(tabBarAutoCollapseOnScroll = v) } }
+                            BeuiRowDivider()
+                            BeuiToggleRow(
+                                icon = Icons.Default.Contrast,
+                                title = if (isEn) "Monochrome Glass Pill" else "کپسول مونوکروم (سیاه / سفید خالص)",
+                                subtitle = if (isEn) "High-contrast black/white capsule; turn off to use your app color palette" else "استایل مشکی/سفید شیشه‌ای؛ در صورت خاموش بودن از رنگ پالت برنامه استفاده می‌شود",
+                                checked = settings.tabBarGlassMonochrome
+                            ) { v -> viewModel.updateSettings { it.copy(tabBarGlassMonochrome = v) } }
                         }
                     }
 

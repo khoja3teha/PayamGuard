@@ -100,6 +100,11 @@ enum class HomeTabBarStyle(
     val descEn: String,
     val descFa: String
 ) {
+    GLASS_DUAL_DOCK(
+        id = "GLASS_DUAL_DOCK", titleEn = "Glass Dual Dock", titleFa = "داک شیشه‌ای دوردیفه",
+        descEn = "Frosted two-row dock with sliding pill, New Message action & Sun/Moon theme switch.",
+        descFa = "داک شیشه‌ای دوردیفه با کپسول لغزنده، دکمه پیام جدید، سوییچ تم خورشید/ماه و جمع‌شدن هوشمند حین اسکرول."
+    ),
     FLIP_3D(
         id = "FLIP_3D", titleEn = "3D Flip", titleFa = "چرخش سه‌بعدی",
         descEn = "The tapped icon flips over in 3D to a glowing violet–cyan side.",
@@ -138,7 +143,7 @@ enum class HomeTabBarStyle(
 
     companion object {
         fun fromId(raw: String?): HomeTabBarStyle =
-            entries.firstOrNull { it.id == raw } ?: FLIP_3D
+            entries.firstOrNull { it.id == raw } ?: GLASS_DUAL_DOCK
     }
 }
 
@@ -224,10 +229,31 @@ fun AdaptiveHomeTabBar(
     activeKey: String,
     barOpacity: Float = 0.86f,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = false,
+    isEnglish: Boolean = false,
+    isCollapsed: Boolean = false,
+    monochromeGlass: Boolean = true,
+    onNewMessage: () -> Unit = {},
+    onToggleTheme: () -> Unit = {},
+    composeButtonModifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
     when (HomeTabBarStyle.fromId(styleId)) {
+        HomeTabBarStyle.GLASS_DUAL_DOCK -> GlassDualDockTabBar(
+            items = items,
+            activeKey = activeKey,
+            isDarkTheme = isDarkTheme,
+            isEnglish = isEnglish,
+            barOpacity = barOpacity,
+            isCollapsed = isCollapsed,
+            monochromeStyle = monochromeGlass,
+            onSelect = onSelect,
+            onNewMessage = onNewMessage,
+            onToggleTheme = onToggleTheme,
+            composeButtonModifier = composeButtonModifier,
+            modifier = modifier
+        )
         HomeTabBarStyle.MAGNIFYING -> MagnifyingDock(items, activeKey, onSelect, barOpacity = barOpacity, modifier = modifier)
         HomeTabBarStyle.FLIP_3D -> Flip3DTabBar(items, activeKey, barOpacity, onSelect, modifier)
         HomeTabBarStyle.GLOW_TRAIL -> GlowTrailTabBar(items, activeKey, barOpacity, onSelect, modifier)

@@ -862,6 +862,8 @@ object OfflineSmsAgent {
         // Tab Bar Animation Style
         if (matchesAny(text, listOf("نوار تب", "تب بار", "tab bar"))) {
             return when {
+                matchesAny(text, listOf("شیشه", "شیشه‌ای", "دوردیفه", "دو ردیفه", "داک جدید", "glass", "dual")) ->
+                    SettingChange("TAB_BAR_STYLE", "GLASS_DUAL_DOCK", "نوار تب روی «داک شیشه‌ای دوردیفه» تنظیم شد.")
                 matchesAny(text, listOf("چرخش", "سه بعدی", "سه‌بعدی", "flip")) ->
                     SettingChange("TAB_BAR_STYLE", "FLIP_3D", "انیمیشن نوار تب روی «چرخش سه‌بعدی» تنظیم شد.")
                 matchesAny(text, listOf("شهاب", "دنباله", "نوری", "trail")) ->

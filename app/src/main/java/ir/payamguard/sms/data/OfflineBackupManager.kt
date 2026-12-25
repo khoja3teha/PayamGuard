@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "2.0.3")
+                put("appVersion", "2.0.4")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -522,6 +522,8 @@ object OfflineBackupManager {
         put("chatFontScale", s.chatFontScale.toDouble())
         put("tabBarOpacity", s.tabBarOpacity.toDouble())
         put("tabBarStyle", s.tabBarStyle)
+        put("tabBarAutoCollapseOnScroll", s.tabBarAutoCollapseOnScroll)
+        put("tabBarGlassMonochrome", s.tabBarGlassMonochrome)
         put("tabBarIconPack", s.tabBarIconPack)
         put("inboxSortOrder", s.inboxSortOrder)
         put("autoCleanOtpEnabled", s.autoCleanOtpEnabled)
@@ -613,6 +615,8 @@ object OfflineBackupManager {
         chatFontScale = o.optDouble("chatFontScale", fallback.chatFontScale.toDouble()).toFloat(),
         tabBarOpacity = o.optDouble("tabBarOpacity", fallback.tabBarOpacity.toDouble()).toFloat(),
         tabBarStyle = o.optString("tabBarStyle", fallback.tabBarStyle),
+        tabBarAutoCollapseOnScroll = o.optBoolean("tabBarAutoCollapseOnScroll", fallback.tabBarAutoCollapseOnScroll),
+        tabBarGlassMonochrome = o.optBoolean("tabBarGlassMonochrome", fallback.tabBarGlassMonochrome),
         tabBarIconPack = o.optString("tabBarIconPack", fallback.tabBarIconPack),
         inboxSortOrder = o.optString("inboxSortOrder", fallback.inboxSortOrder),
         autoCleanOtpEnabled = o.optBoolean("autoCleanOtpEnabled", fallback.autoCleanOtpEnabled),
