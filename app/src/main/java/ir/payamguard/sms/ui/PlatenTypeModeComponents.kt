@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalTextInputService
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -313,6 +314,8 @@ fun PlatenTypewriterComposer(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
     compactPreview: Boolean = false,
+    suppressSystemKeyboard: Boolean = false,
+    onRequestShowMechanicalKeyboard: () -> Unit = {},
     onCarriageFractionChange: (Float) -> Unit = {},
     onLampOriginWindowYChange: (Float) -> Unit = {}
 ) {
@@ -429,7 +432,7 @@ fun PlatenTypewriterComposer(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (!compactPreview) Modifier.navigationBarsPadding() else Modifier)
+            .then(if (!compactPreview && !suppressSystemKeyboard) Modifier.navigationBarsPadding() else Modifier)
     ) {
         // Upper typing deck + interactive rail (light cone is drawn seamlessly on full PlatenPaperBackdrop)
         Column(
@@ -460,23 +463,38 @@ fun PlatenTypewriterComposer(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    BasicTextField(
-                        value = inputField,
-                        onValueChange = { handlePlatenInput(it) },
-                        onTextLayout = { textLayoutResult = it },
-                        maxLines = 4,
-                        textStyle = TextStyle(
-                            color = paperTextCol,
-                            fontFamily = if (isInputRtl) FontFamily.Default else FontFamily.Monospace,
-                            fontSize = 16.sp,
-                            lineHeight = 23.sp,
-                            fontWeight = FontWeight.Normal,
-                            textDirection = if (isInputRtl) TextDirection.Rtl else TextDirection.Ltr,
-                            textAlign = TextAlign.Start
-                        ),
-                        cursorBrush = SolidColor(if (lampOn) Color(0xFFFFF3C4) else Color(0xFFF59E0B)),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    @Suppress("DEPRECATION")
+                    val currentImeService = LocalTextInputService.current
+                    @Suppress("DEPRECATION")
+                    CompositionLocalProvider(
+                        LocalTextInputService provides if (suppressSystemKeyboard) null else currentImeService
+                    ) {
+                        BasicTextField(
+                            value = inputField,
+                            onValueChange = { handlePlatenInput(it) },
+                            onTextLayout = { textLayoutResult = it },
+                            maxLines = 4,
+                            textStyle = TextStyle(
+                                color = paperTextCol,
+                                fontFamily = if (isInputRtl) FontFamily.Default else FontFamily.Monospace,
+                                fontSize = 16.sp,
+                                lineHeight = 23.sp,
+                                fontWeight = FontWeight.Normal,
+                                textDirection = if (isInputRtl) TextDirection.Rtl else TextDirection.Ltr,
+                                textAlign = TextAlign.Start
+                            ),
+                            cursorBrush = SolidColor(if (lampOn) Color(0xFFFFF3C4) else Color(0xFFF59E0B)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (suppressSystemKeyboard) {
+                                        Modifier.pointerInput(Unit) {
+                                            detectTapGestures { onRequestShowMechanicalKeyboard() }
+                                        }
+                                    } else Modifier
+                                )
+                        )
+                    }
                 }
             }
 
@@ -823,7 +841,8 @@ fun PlatenLivePreviewStage(
     isDarkTheme: Boolean,
     isEnglish: Boolean,
     lampOn: Boolean,
-    onToggleLamp: () -> Unit
+    onToggleLamp: () -> Unit,
+    showMechanicalKeyboard: Boolean = false
 ) {
     var sampleField by remember(isEnglish) {
         val init = if (isEnglish) "Meet your platen light." else "سلام! این حالت تایپ Platen هست."
@@ -902,9 +921,55 @@ fun PlatenLivePreviewStage(
                     }
                 },
                 compactPreview = true,
+                suppressSystemKeyboard = showMechanicalKeyboard,
                 onCarriageFractionChange = { carriageFrac = it },
                 onLampOriginWindowYChange = { lampOriginWindowY = it }
             )
+
+            if (showMechanicalKeyboard) {
+                PlatenMechanicalKeyboard(
+                    currentText = sampleField.text,
+                    initialPersian = !isEnglish,
+                    isDarkTheme = isDarkTheme,
+                    lampOn = lampOn,
+                    onInsertText = { ins ->
+                        val t = sampleField.text
+                        val s = sampleField.selection.start.coerceIn(0, t.length)
+                        val e = sampleField.selection.end.coerceIn(0, t.length)
+                        val lo = minOf(s, e); val hi = maxOf(s, e)
+                        val next = t.substring(0, lo) + ins + t.substring(hi)
+                        sampleField = TextFieldValue(next, TextRange(lo + ins.length))
+                    },
+                    onReplaceCurrentWord = { rep ->
+                        val t = sampleField.text
+                        val endPos = sampleField.selection.end.coerceIn(0, t.length)
+                        val wordStart = t.lastIndexOfAny(charArrayOf(' ', '\n'), (endPos - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+                        val next = t.substring(0, wordStart) + rep + t.substring(endPos)
+                        sampleField = TextFieldValue(next, TextRange(wordStart + rep.length))
+                    },
+                    onBackspace = {
+                        val t = sampleField.text
+                        val s = sampleField.selection.start.coerceIn(0, t.length)
+                        val e = sampleField.selection.end.coerceIn(0, t.length)
+                        val lo = minOf(s, e); val hi = maxOf(s, e)
+                        if (lo != hi) {
+                            sampleField = TextFieldValue(t.substring(0, lo) + t.substring(hi), TextRange(lo))
+                        } else if (lo > 0) {
+                            sampleField = TextFieldValue(t.substring(0, lo - 1) + t.substring(lo), TextRange(lo - 1))
+                        }
+                    },
+                    onReturn = {
+                        val sent = sampleField.text.trim()
+                        if (sent.isNotEmpty()) {
+                            lastSentPreview = "✓ $sent"
+                            sampleField = TextFieldValue("", TextRange(0))
+                        }
+                    },
+                    onToggleVoice = {},
+                    onHideKeyboard = {},
+                    compactPreview = true
+                )
+            }
         }
     }
 }

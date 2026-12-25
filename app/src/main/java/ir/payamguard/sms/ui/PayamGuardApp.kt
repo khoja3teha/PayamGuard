@@ -2621,6 +2621,22 @@ fun ConversationScreen(
 
                 val keyboardController = LocalSoftwareKeyboardController.current
                 var showEmojiPicker by remember { mutableStateOf(false) }
+                var showPlatenMechKb by remember(address, isPlatenMode, settings.platenMechanicalKeyboard) {
+                    mutableStateOf(isPlatenMode && settings.platenMechanicalKeyboard)
+                }
+                if (isPlatenMode && settings.platenMechanicalKeyboard && showPlatenMechKb) {
+                    BackHandler(enabled = true) { showPlatenMechKb = false }
+                }
+
+                fun replaceWordAtCursor(replacement: String) {
+                    val cur = inputField
+                    val text = cur.text
+                    val endPos = cur.selection.end.coerceIn(0, text.length)
+                    val wordStart = text.lastIndexOfAny(charArrayOf(' ', '\n'), (endPos - 1).coerceAtLeast(0))
+                        .let { if (it < 0) 0 else it + 1 }
+                    val newText = text.substring(0, wordStart) + replacement + text.substring(endPos)
+                    inputField = TextFieldValue(newText, TextRange(wordStart + replacement.length))
+                }
 
                 fun deleteBeforeCursor() {
                     val cur = inputField
@@ -2643,6 +2659,7 @@ fun ConversationScreen(
 
                 // نوار تایپ Platen Type Mode یا نوار تایپ Expressive
                 if (isPlatenMode) {
+                    val useMechKb = settings.platenMechanicalKeyboard
                     PlatenTypewriterComposer(
                         inputField = inputField,
                         onInputChange = { inputField = it },
@@ -2657,7 +2674,12 @@ fun ConversationScreen(
                         isVoiceActive = isVoiceActive,
                         onToggleEmoji = {
                             showEmojiPicker = !showEmojiPicker
-                            if (showEmojiPicker) keyboardController?.hide()
+                            if (showEmojiPicker) {
+                                keyboardController?.hide()
+                                showPlatenMechKb = false
+                            } else if (useMechKb) {
+                                showPlatenMechKb = true
+                            }
                         },
                         onOpenCardPicker = {
                             showEmojiPicker = false
@@ -2677,9 +2699,32 @@ fun ConversationScreen(
                                 }
                             }
                         },
+                        suppressSystemKeyboard = useMechKb && showPlatenMechKb,
+                        onRequestShowMechanicalKeyboard = {
+                            if (useMechKb) {
+                                showEmojiPicker = false
+                                keyboardController?.hide()
+                                showPlatenMechKb = true
+                            }
+                        },
                         onCarriageFractionChange = { platenCarriageFraction = it },
                         onLampOriginWindowYChange = { platenLampOriginWindowY = it }
                     )
+
+                    AnimatedVisibility(visible = useMechKb && showPlatenMechKb && !showEmojiPicker) {
+                        PlatenMechanicalKeyboard(
+                            currentText = inputField.text,
+                            initialPersian = settings.language != "en",
+                            isDarkTheme = isDarkTheme,
+                            lampOn = settings.platenLampOn,
+                            onInsertText = { insertAtCursor(it) },
+                            onReplaceCurrentWord = { replaceWordAtCursor(it) },
+                            onBackspace = { deleteBeforeCursor() },
+                            onReturn = { insertAtCursor("\n") },
+                            onToggleVoice = { startOrOpenVoiceMode() },
+                            onHideKeyboard = { showPlatenMechKb = false }
+                        )
+                    }
                 } else {
                     VoiceBeamOverlay(
                         level = voiceRms,
@@ -3617,7 +3662,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 1.9.9" else "نسخه ۱.۹.۹",
+                        text = if (isEn) "Version 2.0.0" else "نسخه ۲.۰.۰",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -3867,9 +3912,15 @@ private fun CategorizedSettingsScreen(
                             )
                         }
                         BeuiRowDivider(indented = false)
-                        BeuiSliderRow("${strings.fontScaleTitle}: ${(settings.fontScale * 100).roundToInt()}%", settings.fontScale, 0.85f..1.35f) { v ->
-                            viewModel.updateSettings { it.copy(fontScale = v) }
-                        }
+                        BeuiLiquidStringSliderRow(
+                            title = strings.fontScaleTitle,
+                            value = settings.fontScale,
+                            range = 0.85f..1.35f,
+                            valueLabel = { "${(it * 100f).roundToInt()}" },
+                            onChange = { v ->
+                                viewModel.updateSettings { it.copy(fontScale = v) }
+                            }
+                        )
                     }
 
                     // Layout & Unread Badge
@@ -4164,7 +4215,8 @@ private fun CategorizedSettingsScreen(
                         lampOn = settings.platenLampOn,
                         onToggleLamp = {
                             viewModel.updateSettings { it.copy(platenLampOn = !it.platenLampOn) }
-                        }
+                        },
+                        showMechanicalKeyboard = settings.platenMechanicalKeyboard
                     )
 
                     BeuiSettingsSectionHeader(if (isEn) "Platen Controls" else "تنظیمات Platen Type Mode")
@@ -4201,6 +4253,20 @@ private fun CategorizedSettingsScreen(
                         ) { on ->
                             viewModel.updateSettings { it.copy(platenSoundsEnabled = on) }
                             if (on) SoundEffectsManager.play(context, AmessagesSound.PLATEN_KEY_CLICK, forcePreview = true)
+                        }
+                        BeuiRowDivider()
+                        BeuiToggleRow(
+                            icon = Icons.Default.KeyboardAlt,
+                            title = if (isEn) "Vintage Mechanical Keyboard" else "کیبورد مکانیکی کلاسیک ماشین تحریر",
+                            subtitle = if (isEn) "Round chrome-rimmed keys with moving typebar hammers (FA & EN)" else "کلیدهای دایره‌ای فلزی با چکش‌های متحرک، کلید پاک‌کن قرمز و پشتیبانی فارسی و انگلیسی",
+                            checked = settings.platenMechanicalKeyboard
+                        ) { on ->
+                            viewModel.updateSettings { it.copy(platenMechanicalKeyboard = on) }
+                            SoundEffectsManager.play(
+                                context,
+                                if (on) AmessagesSound.PLATEN_KEY_CLICK else AmessagesSound.TOGGLE_OFF,
+                                forcePreview = true
+                            )
                         }
                     }
 
@@ -4409,7 +4475,8 @@ private fun CategorizedSettingsScreen(
                 }
 
                 SettingsCategory.NOTIFICATIONS -> {
-                    val hasOverlayPerm = remember(settings.popupOnIncomingSms) {
+                    var showOverlayNoticeDialog by remember { mutableStateOf(false) }
+                    val hasOverlayPerm = remember(settings.popupOnIncomingSms, settings.popupStyle, showOverlayNoticeDialog) {
                         NotificationHelper.canDrawOverlays(context)
                     }
                     val activeKindsCount = listOf(
@@ -4560,14 +4627,15 @@ private fun CategorizedSettingsScreen(
                             ) { mode ->
                                 SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
                                 val wantsOverlay = mode == "MASCOT_ISLAND" || mode == "CLASSIC"
+                                val switchingToOverlay = wantsOverlay && mode != activeAlertMode
                                 viewModel.updateSettings {
                                     it.copy(
                                         popupStyle = mode,
                                         popupOnIncomingSms = wantsOverlay
                                     )
                                 }
-                                if (wantsOverlay && !NotificationHelper.canDrawOverlays(context)) {
-                                    NotificationHelper.openOverlayPermissionSettings(context)
+                                if (switchingToOverlay || (wantsOverlay && !NotificationHelper.canDrawOverlays(context))) {
+                                    showOverlayNoticeDialog = true
                                 }
                             }
                             BeuiRowDivider(indented = false)
@@ -4673,7 +4741,30 @@ private fun CategorizedSettingsScreen(
                                         }
                                     }
                                 )
+                                BeuiRowDivider()
+                                BeuiNavRow(
+                                    icon = Icons.Default.Info,
+                                    title = if (isEn) "About \"Displaying Over Apps\" Notice" else "راهنمای اعلان سیستمی «نمایش روی برنامه‌ها»",
+                                    valueText = if (isEn) "Guide" else "راهنما",
+                                    onClick = {
+                                        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                        showOverlayNoticeDialog = true
+                                    }
+                                )
                             }
+                        }
+
+                        if (showOverlayNoticeDialog) {
+                            OverlaySystemNoticeDialog(
+                                isEnglish = isEn,
+                                isMascotMode = activeAlertMode == "MASCOT_ISLAND",
+                                hasOverlayPermission = hasOverlayPerm,
+                                onOpenOverlayPermission = {
+                                    showOverlayNoticeDialog = false
+                                    NotificationHelper.openOverlayPermissionSettings(context)
+                                },
+                                onDismiss = { showOverlayNoticeDialog = false }
+                            )
                         }
 
                         BeuiSettingsSectionHeader(if (isEn) "Deliver by" else "فیلتر و نحوه تحویل")
@@ -7105,4 +7196,141 @@ private fun DefaultSmsOnboardingScreen(
             }
         }
     }
+}
+
+
+@Composable
+private fun OverlaySystemNoticeDialog(
+    isEnglish: Boolean,
+    isMascotMode: Boolean,
+    hasOverlayPermission: Boolean,
+    onOpenOverlayPermission: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDark = BeuiSettingsTokens.isDark()
+    val cardBg = if (isDark) Color(0xFF14161D) else Color.White
+    val previewBg = if (isDark) Color(0xFF1E212B) else Color(0xFFF3F4F6)
+    val primaryInk = BeuiSettingsTokens.primaryInk()
+    val secondaryInk = BeuiSettingsTokens.secondaryInk()
+    val accentCol = BeuiSettingsTokens.activeAccent()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = cardBg,
+        shape = RoundedCornerShape(24.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(accentCol.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Layers,
+                    contentDescription = null,
+                    tint = accentCol,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = if (isEnglish) {
+                    if (isMascotMode) "About Cute Mascot Overlay" else "About Floating Popup Overlay"
+                } else {
+                    if (isMascotMode) "نکته مهم درباره پاپ‌آپ آواتار بامزه" else "نکته مهم درباره پاپ‌آپ شناور"
+                },
+                color = primaryInk,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(previewBg)
+                        .border(0.8.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Android System · now",
+                        color = secondaryInk,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Amessages is displaying over other apps",
+                        color = primaryInk,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Text(
+                    text = if (isEnglish) {
+                        "Because this mode draws over other apps, Android may briefly show the system notice above while the popup is visible (it disappears automatically once closed)."
+                    } else {
+                        "چون این حالت روی برنامه‌های دیگر نمایش داده می‌شود، ممکن است سیستم‌عامل اندروید هنگام ظاهر شدن پاپ‌آپ، اعلان بالا را موقتاً نشان دهد (با بسته شدن پاپ‌آپ خودش حذف می‌شود)."
+                    },
+                    color = secondaryInk,
+                    fontSize = 12.5.sp,
+                    lineHeight = 19.sp
+                )
+
+                Text(
+                    text = if (isEnglish) {
+                        "To hide or silence it:\n1. Long-press that Android System notification for 2 seconds.\n2. Tap More / Settings and turn its switch off (or set to Silent / Minimize if locked)."
+                    } else {
+                        "برای مخفی یا بی‌صدا کردن این اعلان:\n۱. وقتی اعلان بالا ظاهر شد، ۲ ثانیه انگشتتان را روی آن نگه دارید.\n۲. وارد More / Settings شوید و کلید آن را خاموش کنید (اگر کلیدش قفل بود روی Silent یا Minimize بگذارید)."
+                    },
+                    color = primaryInk.copy(alpha = 0.90f),
+                    fontSize = 12.5.sp,
+                    lineHeight = 20.sp
+                )
+            }
+        },
+        confirmButton = {
+            if (!hasOverlayPermission) {
+                Button(
+                    onClick = onOpenOverlayPermission,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentCol)
+                ) {
+                    Text(
+                        text = if (isEnglish) "Grant Permission" else "فعال‌سازی مجوز",
+                        color = LocalAppPaletteTokens.current.onAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentCol)
+                ) {
+                    Text(
+                        text = if (isEnglish) "Got it" else "متوجه شدم",
+                        color = LocalAppPaletteTokens.current.onAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            if (!hasOverlayPermission) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = if (isEnglish) "Later" else "بعداً",
+                        color = secondaryInk
+                    )
+                }
+            }
+        }
+    )
 }

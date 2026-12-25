@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "1.9.9")
+                put("appVersion", "2.0.0")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -577,6 +577,7 @@ object OfflineBackupManager {
         put("platenTypeMode", s.platenTypeMode)
         put("platenLampOn", s.platenLampOn)
         put("platenSoundsEnabled", s.platenSoundsEnabled)
+        put("platenMechanicalKeyboard", s.platenMechanicalKeyboard)
         put("profileAvatarEnabled", s.profileAvatarEnabled)
         put("profileAvatarShowInHome", s.profileAvatarShowInHome)
         put("profileAvatarShowInDrawer", s.profileAvatarShowInDrawer)
@@ -659,6 +660,7 @@ object OfflineBackupManager {
         platenTypeMode = o.optBoolean("platenTypeMode", fallback.platenTypeMode),
         platenLampOn = o.optBoolean("platenLampOn", fallback.platenLampOn),
         platenSoundsEnabled = o.optBoolean("platenSoundsEnabled", fallback.platenSoundsEnabled),
+        platenMechanicalKeyboard = o.optBoolean("platenMechanicalKeyboard", fallback.platenMechanicalKeyboard),
         profileAvatarEnabled = o.optBoolean("profileAvatarEnabled", fallback.profileAvatarEnabled),
         profileAvatarShowInHome = o.optBoolean("profileAvatarShowInHome", fallback.profileAvatarShowInHome),
         profileAvatarShowInDrawer = o.optBoolean("profileAvatarShowInDrawer", fallback.profileAvatarShowInDrawer),

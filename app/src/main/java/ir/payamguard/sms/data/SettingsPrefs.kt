@@ -87,6 +87,7 @@ data class AppSettings(
     val platenTypeMode: Boolean = false,
     val platenLampOn: Boolean = true,
     val platenSoundsEnabled: Boolean = true,
+    val platenMechanicalKeyboard: Boolean = false,
     // صفحه خوش‌آمدگویی موج‌دار اولین اجرا
     val hasSeenWelcomeIntro: Boolean = false,
     // تنظیمات پروفایل آفلاین و آواتار متحرک (الهام از VISI) + حالت خودکار هوشمند
@@ -188,6 +189,7 @@ class SettingsPrefs(context: Context) {
         platenTypeMode = prefs.getBoolean("platen_type_mode", false),
         platenLampOn = prefs.getBoolean("platen_lamp_on", true),
         platenSoundsEnabled = prefs.getBoolean("platen_sounds_enabled", true),
+        platenMechanicalKeyboard = prefs.getBoolean("platen_mechanical_keyboard", false),
         hasSeenWelcomeIntro = prefs.getBoolean("has_seen_welcome_intro", false),
         profileAvatarEnabled = prefs.getBoolean("profile_avatar_enabled", true),
         profileAvatarShowInHome = prefs.getBoolean("profile_avatar_show_home", true),
@@ -281,6 +283,7 @@ class SettingsPrefs(context: Context) {
             .putBoolean("platen_type_mode", s.platenTypeMode)
             .putBoolean("platen_lamp_on", s.platenLampOn)
             .putBoolean("platen_sounds_enabled", s.platenSoundsEnabled)
+            .putBoolean("platen_mechanical_keyboard", s.platenMechanicalKeyboard)
             .putBoolean("has_seen_welcome_intro", s.hasSeenWelcomeIntro)
             .putBoolean("profile_avatar_enabled", s.profileAvatarEnabled)
             .putBoolean("profile_avatar_show_home", s.profileAvatarShowInHome)
