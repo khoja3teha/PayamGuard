@@ -1,6 +1,5 @@
 package ir.payamguard.sms.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -212,7 +211,7 @@ fun MinimalPillTabBar(
                             )
 
                             if (item.key == "UNREAD") {
-                                AnimatedVisibility(
+                                androidx.compose.animation.AnimatedVisibility(
                                     visible = hasUnreadBadge,
                                     enter = scaleIn(spring(dampingRatio = 0.62f, stiffness = 500f)) + fadeIn(tween(140)),
                                     exit = scaleOut(tween(120)) + fadeOut(tween(120)),
