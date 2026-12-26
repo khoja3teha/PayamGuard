@@ -15,7 +15,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeOut
@@ -55,6 +57,12 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.sp
@@ -287,7 +295,23 @@ fun PayamGuardApp(
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
         PayamGuardTheme(settings = settings) {
             val iconSize = LocalIconSize.current
+            val isAppDarkForMarble = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
+            GlassMarbleHost(
+                enabled = settings.glassMarbleEnabled && !(isAppLocked && settings.appLockEnabled && settings.appLockPasscodeHash.isNotBlank()),
+                zoom = settings.glassMarbleZoom,
+                marbleSizeDp = settings.glassMarbleSizeDp,
+                isDarkTheme = isAppDarkForMarble,
+                isEnglish = settings.language == "en",
+                soundEnabled = settings.soundEffectsEnabled,
+                onCycleZoom = { nextZoom ->
+                    viewModel.updateSettings { it.copy(glassMarbleZoom = nextZoom) }
+                },
+                onDismissMarble = {
+                    viewModel.updateSettings { it.copy(glassMarbleEnabled = false) }
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
             Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = activeAddress,
@@ -1030,11 +1054,7 @@ fun PayamGuardApp(
                     if (showNewMessageDialog) {
                         NewMessageDialog(
                             strings = strings,
-                            borderBeamEnabled = settings.borderBeamEnabled,
-                            borderBeamVariant = settings.borderBeamVariant,
-                            borderBeamStyle = settings.borderBeamStyle,
-                            innerGlowEnabled = settings.innerGlowEnabled,
-                            innerGlowStyle = settings.innerGlowStyle,
+                            isEnglish = settings.language == "en",
                             onDismiss = { showNewMessageDialog = false },
                             onOpenChat = { num, name ->
                                 showNewMessageDialog = false
@@ -1173,6 +1193,16 @@ fun PayamGuardApp(
                             ) {
                                 savedCardsCount = BankCardStore.loadCards(appCtx).size
                                 subView = HomeSubView.CARDS
+                            },
+                            UserMenuActionItem(
+                                icon = Icons.Default.LensBlur,
+                                label = if (settings.language == "en") "Glass Marble Lens" else "تیله شیشه‌ای (ذره‌بین)",
+                                badge = if (settings.glassMarbleEnabled) {
+                                    if (settings.language == "en") "ON" else "روشن"
+                                } else null
+                            ) {
+                                SoundEffectsManager.play(appCtx, AmessagesSound.TAP_SOFT)
+                                viewModel.updateSettings { it.copy(glassMarbleEnabled = !it.glassMarbleEnabled) }
                             },
                             UserMenuActionItem(
                                 icon = Icons.Default.Groups,
@@ -1367,6 +1397,7 @@ fun PayamGuardApp(
                         ).show()
                     }
                 )
+            }
             }
             }
         }
@@ -2701,7 +2732,6 @@ fun ConversationScreen(
                             } else {
                                 if (isDarkTheme) Color(0xFFF3ECE6) else Color(0xFF111111)
                             }
-                            val showMinimalCopyBtn = msg.body.isNotBlank() && multiSelectedMsgIds.isEmpty()
                             Column(
                                 horizontalAlignment = if (isSent) AbsoluteAlignment.Right else AbsoluteAlignment.Left,
                                 modifier = Modifier.widthIn(max = 310.dp)
@@ -2726,15 +2756,7 @@ fun ConversationScreen(
                                         onLongClick = { selectedMessageForMenu = msg }
                                     )
                             ) {
-                                Box {
-                                Column(
-                                    Modifier.padding(
-                                        start = 14.dp,
-                                        end = if (showMinimalCopyBtn) 25.dp else 14.dp,
-                                        top = 9.dp,
-                                        bottom = 9.dp
-                                    )
-                                ) {
+                                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
                                     InteractiveSmsBodyText(
                                         body = msg.body,
                                         textColor = finalBubbleTextColor,
@@ -2861,20 +2883,6 @@ fun ConversationScreen(
                                         Spacer(Modifier.height(4.dp))
                                         Icon(Icons.Default.Star, null, modifier = Modifier.size(14.dp))
                                     }
-                                }
-                                if (showMinimalCopyBtn) {
-                                    MotionCopyButton(
-                                        value = msg.body,
-                                        isDarkTheme = isDarkTheme,
-                                        isEnglish = settings.language == "en",
-                                        bubbleInkColor = finalBubbleTextColor,
-                                        sound = true,
-                                        showLabel = true,
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 4.dp, end = 4.dp)
-                                    )
-                                }
                                 }
                             }
                                 androidx.compose.animation.AnimatedVisibility(
@@ -3983,7 +3991,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 2.0.7" else "نسخه ۲.۰.۷",
+                        text = if (isEn) "Version 2.0.9" else "نسخه ۲.۰.۹",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -4218,11 +4226,12 @@ private fun CategorizedSettingsScreen(
                     // Language & Fonts
                     BeuiSettingsSectionHeader(if (isEn) "Language & Fonts" else "زبان و فونت‌ها")
                     BeuiSettingsGroup {
-                        BeuiChipRow(
-                            strings.languageTitle,
-                            listOf("fa" to "فارسی", "en" to "English"),
-                            settings.language
-                        ) { v -> viewModel.updateSettings { it.copy(language = v) } }
+                        BeuiNavRow(
+                            icon = Icons.Default.Language,
+                            title = strings.languageTitle,
+                            valueText = if (settings.language == "en") "English" else "فارسی",
+                            onClick = { showLanguageDialog = true }
+                        )
                         BeuiRowDivider(indented = false)
                         Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             FontDropdownSettingRow(
@@ -4312,6 +4321,34 @@ private fun CategorizedSettingsScreen(
                             ),
                             settings.unreadBadgeColor
                         ) { v -> viewModel.updateSettings { it.copy(unreadBadgeColor = v) } }
+                    }
+
+                    // Global Glass Marble Magnifier (usable on every screen)
+                    BeuiSettingsSectionHeader(if (isEn) "Glass Marble Lens (Everywhere)" else "تیله شیشه‌ای ذره‌بین (قابل استفاده در همه‌جا)")
+                    BeuiSettingsGroup {
+                        BeuiToggleRow(
+                            icon = Icons.Default.LensBlur,
+                            title = if (isEn) "Enable Glass Marble" else "فعال‌سازی تیله شیشه‌ای",
+                            subtitle = if (isEn) "Roll a liquid-glass magnifier over any screen; double-tap to change zoom or drop at bottom to hide"
+                            else "ذره‌بین شیشه‌ای متحرک روی تمام صفحات؛ دوبار لمس برای تغییر بزرگ‌نمایی یا رها کردن در پایین برای بستن",
+                            checked = settings.glassMarbleEnabled
+                        ) { v -> viewModel.updateSettings { it.copy(glassMarbleEnabled = v) } }
+                        if (settings.glassMarbleEnabled) {
+                            BeuiRowDivider(indented = false)
+                            BeuiSliderRow(
+                                if (isEn) "Magnification: ${String.format(Locale.US, "%.2f×", settings.glassMarbleZoom)}"
+                                else "بزرگ‌نمایی عدسی: ${String.format(Locale.US, "%.2f×", settings.glassMarbleZoom)}",
+                                settings.glassMarbleZoom,
+                                1.25f..2.35f
+                            ) { v -> viewModel.updateSettings { it.copy(glassMarbleZoom = v) } }
+                            BeuiRowDivider(indented = false)
+                            BeuiSliderRow(
+                                if (isEn) "Marble Size: ${settings.glassMarbleSizeDp.roundToInt()}dp"
+                                else "اندازه تیله شیشه‌ای: ${settings.glassMarbleSizeDp.roundToInt()}dp",
+                                settings.glassMarbleSizeDp,
+                                84f..148f
+                            ) { v -> viewModel.updateSettings { it.copy(glassMarbleSizeDp = v) } }
+                        }
                     }
                     Spacer(Modifier.height(24.dp))
                 }
@@ -5787,6 +5824,156 @@ private fun CategorizedSettingsScreen(
 
                     Spacer(Modifier.height(16.dp))
 
+                    val showProgressCard = backupState.isBusy || backupState.isCompleted || !backupState.lastMessage.isNullOrBlank()
+                    val progressState = when {
+                        backupState.isError -> FabricProgressState.ERROR
+                        backupState.isCompleted && !backupState.isBusy -> FabricProgressState.DONE
+                        else -> FabricProgressState.ACTIVE
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showProgressCard,
+                        enter = fadeIn(tween(200)) + expandVertically(),
+                        exit = fadeOut(tween(160)) + shrinkVertically()
+                    ) {
+                        val accentCol = when (progressState) {
+                            FabricProgressState.DONE -> Color(0xFF10B981)
+                            FabricProgressState.ERROR -> Color(0xFFEF4444)
+                            else -> LocalAppPaletteTokens.current.accent
+                        }
+                        val headerText = when {
+                            backupState.operation == "RESTORE" && backupState.isBusy ->
+                                if (isEn) "Restoring Offline Backup" else "در حال بازیابی نسخه پشتیبان"
+                            backupState.operation == "INSPECT" && backupState.isBusy ->
+                                if (isEn) "Inspecting Backup File" else "در حال بررسی فایل پشتیبان"
+                            backupState.isBusy ->
+                                if (isEn) "Creating Offline Backup" else "در حال تهیه فایل پشتیبان"
+                            backupState.isError ->
+                                if (isEn) "Operation Failed" else "عملیات با خطا مواجه شد"
+                            backupState.operation == "RESTORE" ->
+                                if (isEn) "Restore Complete" else "بازیابی با موفقیت تکمیل شد"
+                            else ->
+                                if (isEn) "Backup Complete" else "فایل پشتیبان آماده شد"
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = BeuiSettingsTokens.cardBg(),
+                            border = BorderStroke(0.9.dp, accentCol.copy(alpha = if (backupState.isBusy) 0.42f else 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    FabricDitherProgressRing(
+                                        value = backupState.progress,
+                                        indeterminate = backupState.indeterminate,
+                                        state = progressState,
+                                        size = 64.dp,
+                                        strokeWidth = 5.5.dp,
+                                        label = headerText
+                                    ) {
+                                        when {
+                                            progressState == FabricProgressState.DONE -> {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF10B981),
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            progressState == FabricProgressState.ERROR -> {
+                                                Icon(
+                                                    imageVector = Icons.Default.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFEF4444),
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            backupState.indeterminate -> {
+                                                Text(
+                                                    text = "•••",
+                                                    color = accentCol,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            else -> {
+                                                Text(
+                                                    text = "${backupState.progress.roundToInt()}%",
+                                                    color = BeuiSettingsTokens.primaryInk(),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = headerText,
+                                            color = BeuiSettingsTokens.primaryInk(),
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (backupState.stageLabel.isNotBlank()) {
+                                            Text(
+                                                text = backupState.stageLabel,
+                                                color = BeuiSettingsTokens.secondaryInk(),
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        FabricDitherProgress(
+                                            value = backupState.progress,
+                                            indeterminate = backupState.indeterminate,
+                                            state = progressState,
+                                            size = FabricProgressSize.LG,
+                                            label = headerText,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                if (backupState.operation != "INSPECT") {
+                                    FabricDitherProgressSteps(
+                                        value = backupState.currentStep,
+                                        steps = backupState.totalSteps,
+                                        state = progressState,
+                                        isActiveStepRunning = backupState.isBusy,
+                                        label = headerText
+                                    )
+                                }
+
+                                if (!backupState.lastMessage.isNullOrBlank() && !backupState.isBusy) {
+                                    Text(
+                                        text = backupState.lastMessage!!,
+                                        color = BeuiSettingsTokens.primaryInk().copy(alpha = 0.88f),
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Button(
                         onClick = {
                             viewModel.clearBackupStatus()
@@ -5802,11 +5989,13 @@ private fun CategorizedSettingsScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                     ) {
-                        if (backupState.isBusy) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
+                        if (backupState.isBusy && backupState.operation == "EXPORT") {
+                            FabricDitherProgressRing(
+                                value = backupState.progress,
+                                indeterminate = backupState.indeterminate,
+                                state = FabricProgressState.ACTIVE,
+                                size = 22.dp,
+                                strokeWidth = 2.8.dp
                             )
                             Spacer(Modifier.width(10.dp))
                         } else {
@@ -5814,7 +6003,11 @@ private fun CategorizedSettingsScreen(
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            text = if (isEn) "Create Offline Backup (.ambak)" else "تهیه فایل پشتیبان آفلاین (.ambak)",
+                            text = if (backupState.isBusy && backupState.operation == "EXPORT") {
+                                if (isEn) "Backing up… ${backupState.progress.roundToInt()}%" else "در حال پشتیبان‌گیری… ${backupState.progress.roundToInt()}٪"
+                            } else {
+                                if (isEn) "Create Offline Backup (.ambak)" else "تهیه فایل پشتیبان آفلاین (.ambak)"
+                            },
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         )
@@ -5834,45 +6027,29 @@ private fun CategorizedSettingsScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                     ) {
-                        Icon(Icons.Default.Restore, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
+                        if (backupState.isBusy && (backupState.operation == "RESTORE" || backupState.operation == "INSPECT")) {
+                            FabricDitherProgressRing(
+                                value = backupState.progress,
+                                indeterminate = backupState.indeterminate,
+                                state = FabricProgressState.ACTIVE,
+                                size = 20.dp,
+                                strokeWidth = 2.6.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Default.Restore, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(
-                            text = if (isEn) "Restore from Backup File" else "بازیابی از فایل پشتیبان",
+                            text = if (backupState.isBusy && backupState.operation == "RESTORE") {
+                                if (isEn) "Restoring… ${backupState.progress.roundToInt()}%" else "در حال بازیابی… ${backupState.progress.roundToInt()}٪"
+                            } else {
+                                if (isEn) "Restore from Backup File" else "بازیابی از فایل پشتیبان"
+                            },
                             color = Color(0xFF0A84FF),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         )
-                    }
-
-                    if (!backupState.lastMessage.isNullOrBlank()) {
-                        Spacer(Modifier.height(14.dp))
-                        val statusColor = if (backupState.isError) Color(0xFFEF4444) else Color(0xFF10B981)
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = statusColor.copy(alpha = 0.13f),
-                            border = BorderStroke(0.9.dp, statusColor.copy(alpha = 0.40f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (backupState.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = statusColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = backupState.lastMessage!!,
-                                    color = BeuiSettingsTokens.primaryInk(),
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
                     }
 
                     val preview = pendingPreview
@@ -5968,58 +6145,15 @@ private fun CategorizedSettingsScreen(
     }
 
     if (showLanguageDialog) {
-        AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            containerColor = BeuiSettingsTokens.cardBg(),
-            title = {
-                Text(
-                    strings.languageTitle,
-                    color = BeuiSettingsTokens.primaryInk(),
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("en" to "English", "fa" to "فارسی").forEach { (code, label) ->
-                        val selected = settings.language == code
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) BeuiSettingsTokens.activeBlue.copy(alpha = 0.16f)
-                                    else Color.Transparent
-                                )
-                                .clickable {
-                                    viewModel.updateSettings { it.copy(language = code) }
-                                    showLanguageDialog = false
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) BeuiSettingsTokens.activeBlue else BeuiSettingsTokens.primaryInk(),
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                fontSize = 15.5.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = BeuiSettingsTokens.activeBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text(if (isEn) "Done" else "بستن", color = BeuiSettingsTokens.activeBlue)
-                }
+        GlobeLanguagePickerDialog(
+            currentLanguage = settings.language,
+            title = strings.languageTitle,
+            isEnglish = isEn,
+            soundEnabled = settings.soundEffectsEnabled,
+            onDismiss = { showLanguageDialog = false },
+            onConfirmLanguage = { code ->
+                viewModel.updateSettings { it.copy(language = code) }
+                showLanguageDialog = false
             }
         )
     }
@@ -6667,109 +6801,418 @@ private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, 
 @Composable
 private fun NewMessageDialog(
     strings: AppStrings,
-    borderBeamEnabled: Boolean,
-    borderBeamVariant: String,
-    borderBeamStyle: String,
-    innerGlowEnabled: Boolean,
-    innerGlowStyle: String,
+    isEnglish: Boolean,
     onDismiss: () -> Unit,
     onOpenChat: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val pal = LocalAppPaletteTokens.current
     var query by remember { mutableStateOf("") }
-    val allContacts = remember { DeviceContactsHelper.loadAllContacts(context) }
+    var allContacts by remember { mutableStateOf<List<DeviceContact>>(emptyList()) }
+    var isLoadingContacts by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        allContacts = withContext(Dispatchers.IO) {
+            try {
+                DeviceContactsHelper.loadAllContacts(context)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        isLoadingContacts = false
+    }
+
     val filteredContacts = remember(query, allContacts) {
-        if (query.isBlank()) allContacts
-        else allContacts.filter {
-            it.name.contains(query, ignoreCase = true) || it.phone.contains(query, ignoreCase = true)
+        val q = query.trim()
+        if (q.isEmpty()) allContacts
+        else {
+            val qDigits = q.filter { it.isDigit() || it == '+' }
+            allContacts.filter { c ->
+                c.name.contains(q, ignoreCase = true) ||
+                    c.phone.contains(q, ignoreCase = true) ||
+                    (qDigits.isNotEmpty() && c.phone.filter { it.isDigit() || it == '+' }.contains(qDigits))
+            }
         }
     }
 
-    AlertDialog(
+    val cleanQuery = query.trim()
+    val looksLikeDirectNumber = cleanQuery.isNotEmpty() && cleanQuery.count { it.isDigit() } >= 3 && !cleanQuery.any { it.isLetter() }
+
+    fun submitQuery() {
+        if (cleanQuery.isEmpty()) return
+        val matched = filteredContacts.firstOrNull()
+        if (matched != null && cleanQuery.any { it.isLetter() }) {
+            onOpenChat(matched.phone, matched.name)
+        } else {
+            onOpenChat(cleanQuery, cleanQuery)
+        }
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.newMessageTitle, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                BorderBeamBox(
-                    cornerRadius = 18.dp,
-                    colorVariant = borderBeamVariant,
-                    borderStyle = borderBeamStyle,
-                    innerGlowEnabled = innerGlowEnabled,
-                    innerGlowStyle = innerGlowStyle,
-                    active = borderBeamEnabled
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = pal.cardBg,
+            border = BorderStroke(0.9.dp, pal.cardBorder),
+            shadowElevation = if (pal.isDark) 20.dp else 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .imePadding()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
-                    LiquidGlassInput(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = strings.searchContactsHint,
-                        leadingIcon = Icons.Default.Search,
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(pal.accent.copy(alpha = if (pal.isDark) 0.18f else 0.13f))
+                            .border(0.7.dp, pal.accent.copy(alpha = 0.30f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = pal.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.newMessageTitle,
+                            color = pal.primaryInk,
+                            fontSize = 17.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                isLoadingContacts -> if (isEnglish) "Loading contacts..." else "در حال بارگذاری مخاطبین..."
+                                cleanQuery.isNotEmpty() -> if (isEnglish) "${filteredContacts.size} matching" else "${filteredContacts.size} مورد یافت شد"
+                                else -> if (isEnglish) "${allContacts.size} contacts" else "${allContacts.size} مخاطب"
+                            },
+                            color = pal.secondaryInk,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(pal.chipBg)
+                            .border(0.7.dp, pal.cardBorder, CircleShape)
+                            .clickable {
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancel,
+                            tint = pal.secondaryInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
-                LazyColumn(
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = pal.chipBg,
+                    border = BorderStroke(
+                        width = if (cleanQuery.isNotEmpty()) 1.1.dp else 0.8.dp,
+                        color = if (cleanQuery.isNotEmpty()) pal.accent.copy(alpha = 0.55f) else pal.cardBorder
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .height(50.dp)
                 ) {
-                    items(filteredContacts, key = { it.phone }) { contact ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onOpenChat(contact.phone, contact.name) }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = if (cleanQuery.isNotEmpty()) pal.accent else pal.secondaryInk,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            ContactAvatarCircle(
-                                displayName = contact.name,
-                                avatarBitmap = null,
-                                size = 40.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
+                            if (query.isEmpty()) {
                                 Text(
-                                    contact.name,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = strings.searchContactsHint,
+                                    color = pal.secondaryInk,
+                                    fontSize = 14.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    contact.phone,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = pal.primaryInk,
+                                    fontSize = 14.5.sp
+                                ),
+                                cursorBrush = SolidColor(pal.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                keyboardActions = KeyboardActions(onGo = { submitQuery() }),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.primaryInk.copy(alpha = 0.10f))
+                                    .clickable { query = "" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = null,
+                                    tint = pal.primaryInk,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            LiquidGlassButton(
-                onClick = {
-                    val clean = query.trim()
-                    if (clean.isNotEmpty()) {
-                        val matched = filteredContacts.firstOrNull()
-                        if (matched != null && clean.any { it.isLetter() }) {
-                            onOpenChat(matched.phone, matched.name)
-                        } else {
-                            onOpenChat(clean, clean)
+
+                if (looksLikeDirectNumber) {
+                    Surface(
+                        onClick = {
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            onOpenChat(cleanQuery, cleanQuery)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = pal.accent.copy(alpha = if (pal.isDark) 0.16f else 0.11f),
+                        border = BorderStroke(0.9.dp, pal.accent.copy(alpha = 0.42f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = null,
+                                    tint = pal.onAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isEnglish) "Send to number" else "شروع گفتگو با این شماره",
+                                    color = pal.accent,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = cleanQuery,
+                                    color = pal.primaryInk,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = pal.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                },
-                enabled = query.isNotBlank(),
-                tinted = true,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Text(strings.nextAction, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = pal.canvasBg.copy(alpha = if (pal.isDark) 0.55f else 0.72f),
+                    border = BorderStroke(0.7.dp, pal.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    when {
+                        isLoadingContacts -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = pal.accent,
+                                    strokeWidth = 2.2.dp,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                        filteredContacts.isEmpty() -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 26.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PersonSearch,
+                                    contentDescription = null,
+                                    tint = pal.secondaryInk.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = if (isEnglish) "No matching contacts" else "مخاطبی با این مشخصات پیدا نشد",
+                                    color = pal.secondaryInk,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (cleanQuery.isNotEmpty()) {
+                                    Text(
+                                        text = if (isEnglish) "Tap Next to message "$cleanQuery" directly"
+                                        else "برای ارسال مستقیم به «$cleanQuery» دکمه بعدی را بزنید",
+                                        color = pal.secondaryInk.copy(alpha = 0.75f),
+                                        fontSize = 11.5.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 300.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                itemsIndexed(filteredContacts, key = { idx, c -> "${c.phone}_$idx" }) { idx, contact ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                                onOpenChat(contact.phone, contact.name)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        ContactAvatarCircle(
+                                            displayName = contact.name,
+                                            avatarBitmap = null,
+                                            size = 42.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            HighlightedMatchText(
+                                                text = contact.name,
+                                                query = cleanQuery,
+                                                color = pal.primaryInk,
+                                                fontSize = 14.8.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            HighlightedMatchText(
+                                                text = contact.phone,
+                                                query = cleanQuery,
+                                                color = pal.secondaryInk,
+                                                fontSize = 12.5.sp
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = pal.chevronTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    if (idx < filteredContacts.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = pal.dividerColor,
+                                            modifier = Modifier.padding(start = 66.dp, end = 12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = {
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            onDismiss()
+                        }
+                    ) {
+                        Text(
+                            text = strings.cancel,
+                            color = pal.secondaryInk,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                            submitQuery()
+                        },
+                        enabled = cleanQuery.isNotEmpty(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accent,
+                            contentColor = pal.onAccent,
+                            disabledContainerColor = pal.chipBg,
+                            disabledContentColor = pal.secondaryInk.copy(alpha = 0.55f)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = strings.nextAction,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
-    )
+        }
+    }
 }
 
 private fun copyToClipboard(context: Context, text: String) {
@@ -6898,7 +7341,10 @@ private fun HighlightedMatchText(
         )
         return
     }
-    val annotated = remember(text, q) {
+    val pal = LocalAppPaletteTokens.current
+    val highlightBg = pal.accent.copy(alpha = if (pal.isDark) 0.30f else 0.22f)
+    val highlightFg = if (pal.isDark) Color.White else pal.primaryInk
+    val annotated = remember(text, q, highlightBg, highlightFg) {
         buildAnnotatedString {
             val lowerText = text.lowercase()
             val lowerQ = q.lowercase()
@@ -6914,8 +7360,8 @@ private fun HighlightedMatchText(
                 }
                 withStyle(
                     SpanStyle(
-                        background = Color(0xFFFACC15),
-                        color = Color(0xFF111111),
+                        background = highlightBg,
+                        color = highlightFg,
                         fontWeight = FontWeight.SemiBold
                     )
                 ) {
@@ -6952,14 +7398,16 @@ private fun DedicatedSearchScreen(
     BackHandler(enabled = true) { onClose() }
 
     val context = LocalContext.current
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val screenBg = if (isDark) Color(0xFF12100E) else Color(0xFFF6F6F8)
-    val pillBg = if (isDark) Color(0xFF1E1A16) else Color.White
-    val cardBg = if (isDark) Color(0xFF1B1714) else Color.White
-    val cardSelectedBg = if (isDark) Color(0xFF2B221B) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    val iconAccent = if (isDark) Color(0xFFF2B880) else MaterialTheme.colorScheme.primary
-    val textPrimary = if (isDark) Color(0xFFF4EFEA) else Color(0xFF111827)
-    val textSecondary = if (isDark) Color(0xFFA89F96) else Color(0xFF6B7280)
+    val pal = LocalAppPaletteTokens.current
+    val isDark = pal.isDark
+    val screenBg = pal.canvasBg
+    val pillBg = pal.chipBg
+    val cardBg = pal.cardBg
+    val cardBorderCol = pal.cardBorder
+    val cardSelectedBg = pal.accent.copy(alpha = if (isDark) 0.20f else 0.14f)
+    val iconAccent = pal.accent
+    val textPrimary = pal.primaryInk
+    val textSecondary = pal.secondaryInk
 
     var query by remember { mutableStateOf(initialQuery) }
     var selectedCategory by remember { mutableStateOf<SearchFilterCategory?>(null) }
@@ -7128,7 +7576,10 @@ private fun DedicatedSearchScreen(
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = pillBg,
-                border = if (!isDark) BorderStroke(0.8.dp, Color.Black.copy(alpha = 0.08f)) else null,
+                border = BorderStroke(
+                    width = if (query.isNotEmpty()) 1.1.dp else 0.85.dp,
+                    color = if (query.isNotEmpty()) iconAccent.copy(alpha = 0.55f) else cardBorderCol
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -7269,7 +7720,7 @@ private fun DedicatedSearchScreen(
                                     onClick = { onOpenConversation(conv) },
                                     shape = cardShape,
                                     color = cardBg,
-                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    border = BorderStroke(0.65.dp, cardBorderCol),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 2.dp)
@@ -7365,7 +7816,7 @@ private fun DedicatedSearchScreen(
                                     onClick = { onOpenContact(contact.phone, contact.name) },
                                     shape = cardShape,
                                     color = cardBg,
-                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    border = BorderStroke(0.65.dp, cardBorderCol),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 2.dp)
@@ -7427,10 +7878,10 @@ private fun DedicatedSearchScreen(
                                     shape = RoundedCornerShape(18.dp),
                                     color = if (isSelected) cardSelectedBg else cardBg,
                                     border = if (isSelected) {
-                                        BorderStroke(1.2.dp, iconAccent.copy(alpha = 0.75f))
-                                    } else if (!isDark) {
-                                        BorderStroke(0.7.dp, Color.Black.copy(alpha = 0.06f))
-                                    } else null,
+                                        BorderStroke(1.2.dp, iconAccent.copy(alpha = 0.78f))
+                                    } else {
+                                        BorderStroke(0.8.dp, cardBorderCol)
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(58.dp)
@@ -7499,7 +7950,7 @@ private fun DedicatedSearchScreen(
                                     onClick = { onOpenConversation(conv) },
                                     shape = groupedCardShape(idx, conversationMatches.size),
                                     color = cardBg,
-                                    border = if (!isDark) BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.06f)) else null,
+                                    border = BorderStroke(0.65.dp, cardBorderCol),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 2.dp)

@@ -842,6 +842,17 @@ object OfflineSmsAgent {
             }
         }
 
+        // Global Glass Marble Magnifier
+        if (matchesAny(text, listOf("تیله", "ذره بین", "ذره‌بین", "عدسی", "marble", "magnifier"))) {
+            val turnOff = matchesAny(text, listOf("خاموش", "ببند", "غیرفعال", "حذف", "off", "disable", "hide"))
+            val turnOn = matchesAny(text, listOf("روشن", "فعال", "باز", "نشون", "on", "enable", "show"))
+            if (turnOff) {
+                return SettingChange("GLASS_MARBLE", "false", "تیله شیشه‌ای ذره‌بین خاموش شد.")
+            } else if (turnOn) {
+                return SettingChange("GLASS_MARBLE", "true", "تیله شیشه‌ای ذره‌بین در کل برنامه فعال شد — با کشیدن آن روی هر متنی می‌توانید بزرگ‌نمایی کنید.")
+            }
+        }
+
         // Tab Bar Icon Pack (all 9 beUI Icon styles)
         if (matchesAny(text, listOf("آیکون تب", "ایکن تب", "آیکون های تب", "آیکون‌های تب", "مدل آیکون", "icon pack", "بلوپرینت", "blueprint"))) {
             return when {

@@ -65,14 +65,16 @@ object OfflineBackupManager {
         context: Context,
         uri: Uri,
         includeMessages: Boolean,
-        includeSettingsAndData: Boolean
+        includeSettingsAndData: Boolean,
+        onProgress: (percent: Float, step: Int, totalSteps: Int, stageFa: String, stageEn: String) -> Unit = { _, _, _, _, _ -> }
     ): BackupExportResult {
         return try {
+            onProgress(4f, 0, 4, "آماده‌سازی پایگاه داده...", "Preparing local archive...")
             val db = PayamGuardDatabase.getInstance(context)
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "2.0.7")
+                put("appVersion", "2.0.9")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -103,6 +105,9 @@ object OfflineBackupManager {
                     val seenIdx = c.getColumnIndex(Telephony.Sms.SEEN)
                     val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
 
+                    val totalCursor = c.count.coerceAtLeast(1)
+                    val reportStep = (totalCursor / 25).coerceAtLeast(1)
+                    onProgress(8f, 0, 4, "خواندن پیامک‌ها (۰ / $totalCursor)...", "Reading SMS (0 / $totalCursor)...")
                     while (c.moveToNext()) {
                         val obj = JSONObject().apply {
                             put("a", if (addrIdx >= 0) c.getString(addrIdx) ?: "" else "")
@@ -115,6 +120,10 @@ object OfflineBackupManager {
                         }
                         smsArr.put(obj)
                         smsCount++
+                        if (smsCount % reportStep == 0 || smsCount == totalCursor) {
+                            val pct = 8f + (smsCount.toFloat() / totalCursor.toFloat()) * 42f
+                            onProgress(pct, 0, 4, "خواندن پیامک‌ها ($smsCount / $totalCursor)...", "Reading SMS ($smsCount / $totalCursor)...")
+                        }
                     }
                 }
                 root.put("messages", smsArr)
@@ -125,6 +134,7 @@ object OfflineBackupManager {
             var starredCount = 0
             var cardsCount = 0
 
+            onProgress(52f, 1, 4, "جمع‌آوری تنظیمات، قوانین و کارت‌ها...", "Packing settings, rules & cards...")
             if (includeSettingsAndData) {
                 val settings = SettingsPrefs(context).load()
                 root.put("settings", serializeSettings(settings))
@@ -214,6 +224,7 @@ object OfflineBackupManager {
                 root.put("bankCards", cardsArr)
             }
 
+            onProgress(74f, 2, 4, "فشرده‌سازی فایل پشتیبان (.ambak)...", "Compressing .ambak archive...")
             val rawBytes = root.toString().toByteArray(Charsets.UTF_8)
             val compressedOut = ByteArrayOutputStream()
             GZIPOutputStream(compressedOut).use { gz ->
@@ -221,10 +232,12 @@ object OfflineBackupManager {
             }
             val finalBytes = compressedOut.toByteArray()
 
+            onProgress(90f, 3, 4, "ذخیره فایل روی حافظه گوشی...", "Writing backup file to storage...")
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(finalBytes)
                 out.flush()
             } ?: return BackupExportResult(false, errorMessage = "امکان نوشتن در فایل انتخابی وجود نداشت")
+            onProgress(100f, 4, 4, "نسخه پشتیبان آماده شد", "Backup completed")
 
             BackupExportResult(
                 success = true,
@@ -278,10 +291,13 @@ object OfflineBackupManager {
         context: Context,
         uri: Uri,
         restoreMessages: Boolean,
-        restoreSettingsAndData: Boolean
+        restoreSettingsAndData: Boolean,
+        onProgress: (percent: Float, step: Int, totalSteps: Int, stageFa: String, stageEn: String) -> Unit = { _, _, _, _, _ -> }
     ): BackupRestoreResult {
         return try {
+            onProgress(8f, 0, 4, "خواندن و بازگشایی فایل پشتیبان...", "Reading & decompressing backup...")
             val root = readJsonFromUri(context, uri)
+            onProgress(18f, 1, 4, "بررسی پیامک‌ها و حذف تکراری‌ها...", "Checking & restoring SMS messages...")
             val db = PayamGuardDatabase.getInstance(context)
 
             var smsRestored = 0
@@ -315,7 +331,13 @@ object OfflineBackupManager {
                             }
                         }
 
+                        val totalToRestore = msgArr.length().coerceAtLeast(1)
+                        val restoreStep = (totalToRestore / 25).coerceAtLeast(1)
                         for (i in 0 until msgArr.length()) {
+                            if (i % restoreStep == 0 || i == msgArr.length() - 1) {
+                                val pct = 20f + ((i + 1).toFloat() / totalToRestore.toFloat()) * 48f
+                                onProgress(pct, 1, 4, "بازیابی پیامک‌ها (${i + 1} / $totalToRestore)...", "Restoring SMS (${i + 1} / $totalToRestore)...")
+                            }
                             val m = msgArr.optJSONObject(i) ?: continue
                             val addr = m.optString("a")
                             val body = m.optString("b")
@@ -363,6 +385,7 @@ object OfflineBackupManager {
             var starredRestored = 0
             var cardsRestored = 0
 
+            onProgress(72f, 2, 4, "بازیابی تنظیمات، قوانین و کارت‌ها...", "Restoring settings, rules & cards...")
             if (restoreSettingsAndData) {
                 root.optJSONObject("settings")?.let { sObj ->
                     val current = SettingsPrefs(context).load()
@@ -480,6 +503,7 @@ object OfflineBackupManager {
                                 SavedBankCard(
                                     id = id,
                                     bankName = bankName,
+                                    holderName = o.optString("holderName"),
                                     cardNumber = o.optString("cardNumber"),
                                     accountNumber = o.optString("accountNumber"),
                                     shebaNumber = o.optString("shebaNumber"),
@@ -493,6 +517,7 @@ object OfflineBackupManager {
                 }
             }
 
+            onProgress(95f, 3, 4, "بروزرسانی صندوق پیام‌ها...", "Finalizing & refreshing inbox...")
             BackupRestoreResult(
                 success = true,
                 smsRestored = smsRestored,
@@ -528,6 +553,9 @@ object OfflineBackupManager {
         put("tabBarIconPack", s.tabBarIconPack)
         put("inboxSortOrder", s.inboxSortOrder)
         put("pinnedOrderCsv", s.pinnedOrderCsv)
+        put("glassMarbleEnabled", s.glassMarbleEnabled)
+        put("glassMarbleZoom", s.glassMarbleZoom.toDouble())
+        put("glassMarbleSizeDp", s.glassMarbleSizeDp.toDouble())
         put("autoCleanOtpEnabled", s.autoCleanOtpEnabled)
         put("autoCleanOtpHours", s.autoCleanOtpHours)
         put("autoCleanQuarantineDays", s.autoCleanQuarantineDays)
@@ -621,6 +649,9 @@ object OfflineBackupManager {
         tabBarIconPack = o.optString("tabBarIconPack", fallback.tabBarIconPack),
         inboxSortOrder = o.optString("inboxSortOrder", fallback.inboxSortOrder),
         pinnedOrderCsv = o.optString("pinnedOrderCsv", fallback.pinnedOrderCsv),
+        glassMarbleEnabled = o.optBoolean("glassMarbleEnabled", fallback.glassMarbleEnabled),
+        glassMarbleZoom = o.optDouble("glassMarbleZoom", fallback.glassMarbleZoom.toDouble()).toFloat(),
+        glassMarbleSizeDp = o.optDouble("glassMarbleSizeDp", fallback.glassMarbleSizeDp.toDouble()).toFloat(),
         autoCleanOtpEnabled = o.optBoolean("autoCleanOtpEnabled", fallback.autoCleanOtpEnabled),
         autoCleanOtpHours = o.optInt("autoCleanOtpHours", fallback.autoCleanOtpHours),
         autoCleanQuarantineDays = o.optInt("autoCleanQuarantineDays", fallback.autoCleanQuarantineDays),

@@ -27,6 +27,9 @@ data class AppSettings(
     val tabBarIconPack: String = "ADAPTIVE_MINIMAL", // "ADAPTIVE_MINIMAL", "BLUEPRINT", "METALLIC_GLASS", "GLASS", "DITHER", "OUTLINE", "SOLID", "DUOTONE", "STICKER", "CLAY"
     val inboxSortOrder: String = "RECENT",  // "RECENT", "CONTACTS_FIRST", "UNREAD_FIRST", "BANK_FIRST", "NAME_ASC"
     val pinnedOrderCsv: String = "",
+    val glassMarbleEnabled: Boolean = false,
+    val glassMarbleZoom: Float = 1.60f,
+    val glassMarbleSizeDp: Float = 112f,
     // مرکز پاک‌سازی هوشمند و سطل زباله (آفلاین)
     val autoCleanOtpEnabled: Boolean = false,
     val autoCleanOtpHours: Int = 24,
@@ -163,6 +166,9 @@ class SettingsPrefs(context: Context) {
         tabBarIconPack = storedTabIconPack,
         inboxSortOrder = prefs.getString("inbox_sort_order", "RECENT") ?: "RECENT",
         pinnedOrderCsv = prefs.getString("pinned_order_csv", "") ?: "",
+        glassMarbleEnabled = prefs.getBoolean("glass_marble_enabled", false),
+        glassMarbleZoom = prefs.getFloat("glass_marble_zoom", 1.60f),
+        glassMarbleSizeDp = prefs.getFloat("glass_marble_size_dp", 112f),
         autoCleanOtpEnabled = prefs.getBoolean("cleaner_auto_otp", false),
         autoCleanOtpHours = prefs.getInt("cleaner_auto_otp_hours", 24),
         autoCleanQuarantineDays = prefs.getInt("cleaner_auto_quarantine_days", 0),
@@ -269,6 +275,9 @@ class SettingsPrefs(context: Context) {
             .putBoolean("tab_bar_icons_v206_migrated", true)
             .putString("inbox_sort_order", s.inboxSortOrder)
             .putString("pinned_order_csv", s.pinnedOrderCsv)
+            .putBoolean("glass_marble_enabled", s.glassMarbleEnabled)
+            .putFloat("glass_marble_zoom", s.glassMarbleZoom)
+            .putFloat("glass_marble_size_dp", s.glassMarbleSizeDp)
             .putBoolean("cleaner_auto_otp", s.autoCleanOtpEnabled)
             .putInt("cleaner_auto_otp_hours", s.autoCleanOtpHours)
             .putInt("cleaner_auto_quarantine_days", s.autoCleanQuarantineDays)

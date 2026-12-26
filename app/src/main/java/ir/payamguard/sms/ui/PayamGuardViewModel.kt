@@ -62,6 +62,13 @@ data class AgentChatMessage(
 
 data class BackupUiState(
     val isBusy: Boolean = false,
+    val operation: String = "IDLE",
+    val progress: Float = 0f,
+    val indeterminate: Boolean = false,
+    val currentStep: Int = 0,
+    val totalSteps: Int = 4,
+    val stageLabel: String = "",
+    val isCompleted: Boolean = false,
     val lastMessage: String? = null,
     val isError: Boolean = false
 )
@@ -1125,7 +1132,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun clearBackupStatus() {
-        _backupState.value = _backupState.value.copy(lastMessage = null, isError = false)
+        _backupState.value = BackupUiState()
     }
 
     fun exportOfflineBackup(
@@ -1135,9 +1142,33 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         onDone: (BackupExportResult) -> Unit = {}
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            _backupState.value = BackupUiState(isBusy = true)
-            val res = OfflineBackupManager.exportToUri(context, uri, includeMessages, includeSettings)
             val isEn = _settings.value.language == "en"
+            _backupState.value = BackupUiState(
+                isBusy = true,
+                operation = "EXPORT",
+                progress = 4f,
+                indeterminate = false,
+                currentStep = 0,
+                totalSteps = 4,
+                stageLabel = if (isEn) "Preparing local archive..." else "آماده‌سازی نسخه پشتیبان..."
+            )
+            val res = OfflineBackupManager.exportToUri(
+                context = context,
+                uri = uri,
+                includeMessages = includeMessages,
+                includeSettingsAndData = includeSettings,
+                onProgress = { pct, step, total, fa, en ->
+                    _backupState.value = _backupState.value.copy(
+                        isBusy = true,
+                        operation = "EXPORT",
+                        progress = pct.coerceIn(0f, 100f),
+                        indeterminate = false,
+                        currentStep = step,
+                        totalSteps = total,
+                        stageLabel = if (isEn) en else fa
+                    )
+                }
+            )
             val msg = if (res.success) {
                 val kb = (res.bytesWritten / 1024L).coerceAtLeast(1L)
                 if (isEn) {
@@ -1148,14 +1179,39 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 res.errorMessage ?: if (isEn) "Backup failed" else "خطا در تهیه فایل پشتیبان"
             }
-            _backupState.value = BackupUiState(isBusy = false, lastMessage = msg, isError = !res.success)
+            _backupState.value = BackupUiState(
+                isBusy = false,
+                operation = "EXPORT",
+                progress = if (res.success) 100f else _backupState.value.progress,
+                indeterminate = false,
+                currentStep = if (res.success) 4 else _backupState.value.currentStep,
+                totalSteps = 4,
+                stageLabel = if (res.success) {
+                    if (isEn) "Backup saved cleanly" else "پشتیبان‌گیری با موفقیت انجام شد"
+                } else {
+                    if (isEn) "Backup failed" else "خطا در پشتیبان‌گیری"
+                },
+                isCompleted = res.success,
+                lastMessage = msg,
+                isError = !res.success
+            )
             launch(Dispatchers.Main) { onDone(res) }
         }
     }
 
     fun inspectOfflineBackup(uri: Uri, onResult: (BackupPreviewInfo) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
+            val isEn = _settings.value.language == "en"
+            _backupState.value = BackupUiState(
+                isBusy = true,
+                operation = "INSPECT",
+                indeterminate = true,
+                currentStep = 0,
+                totalSteps = 4,
+                stageLabel = if (isEn) "Inspecting backup file..." else "بررسی ساختار فایل پشتیبان..."
+            )
             val info = OfflineBackupManager.inspectUri(context, uri)
+            _backupState.value = BackupUiState()
             launch(Dispatchers.Main) { onResult(info) }
         }
     }
@@ -1167,9 +1223,33 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         onDone: (BackupRestoreResult) -> Unit = {}
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            _backupState.value = BackupUiState(isBusy = true)
-            val res = OfflineBackupManager.restoreFromUri(context, uri, restoreMessages, restoreSettings)
             val isEn = _settings.value.language == "en"
+            _backupState.value = BackupUiState(
+                isBusy = true,
+                operation = "RESTORE",
+                progress = 6f,
+                indeterminate = false,
+                currentStep = 0,
+                totalSteps = 4,
+                stageLabel = if (isEn) "Opening backup archive..." else "بازگشایی فایل پشتیبان..."
+            )
+            val res = OfflineBackupManager.restoreFromUri(
+                context = context,
+                uri = uri,
+                restoreMessages = restoreMessages,
+                restoreSettingsAndData = restoreSettings,
+                onProgress = { pct, step, total, fa, en ->
+                    _backupState.value = _backupState.value.copy(
+                        isBusy = true,
+                        operation = "RESTORE",
+                        progress = pct.coerceIn(0f, 100f),
+                        indeterminate = false,
+                        currentStep = step,
+                        totalSteps = total,
+                        stageLabel = if (isEn) en else fa
+                    )
+                }
+            )
             if (res.success) {
                 if (res.settingsRestored) {
                     _settings.value = settingsPrefs.load()
@@ -1188,7 +1268,22 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 res.errorMessage ?: if (isEn) "Restore failed" else "خطا در بازیابی فایل پشتیبان"
             }
-            _backupState.value = BackupUiState(isBusy = false, lastMessage = msg, isError = !res.success)
+            _backupState.value = BackupUiState(
+                isBusy = false,
+                operation = "RESTORE",
+                progress = if (res.success) 100f else _backupState.value.progress,
+                indeterminate = false,
+                currentStep = if (res.success) 4 else _backupState.value.currentStep,
+                totalSteps = 4,
+                stageLabel = if (res.success) {
+                    if (isEn) "Restore complete" else "بازیابی با موفقیت انجام شد"
+                } else {
+                    if (isEn) "Restore failed" else "خطا در بازیابی فایل"
+                },
+                isCompleted = res.success,
+                lastMessage = msg,
+                isError = !res.success
+            )
             launch(Dispatchers.Main) { onDone(res) }
         }
     }
@@ -2058,6 +2153,7 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
                 "INBOX_SORT" -> s.copy(inboxSortOrder = sc.value)
                 "TAB_BAR_ICONS" -> s.copy(tabBarIconPack = sc.value)
                 "TAB_BAR_STYLE" -> s.copy(tabBarStyle = sc.value)
+                "GLASS_MARBLE" -> s.copy(glassMarbleEnabled = sc.value == "true")
                 else -> s
             }
         }

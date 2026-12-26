@@ -13,8 +13,8 @@ android {
         applicationId = "ir.amessages.sms"
         minSdk = 24
         targetSdk = 35
-        versionCode = 33
-        versionName = "2.0.7"
+        versionCode = 35
+        versionName = "2.0.9"
     }
 
     signingConfigs {
@@ -52,10 +52,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
     }
@@ -64,6 +60,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
