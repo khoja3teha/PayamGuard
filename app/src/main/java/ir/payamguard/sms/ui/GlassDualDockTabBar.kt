@@ -339,10 +339,10 @@ fun GlassDualDockTabBar(
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(horizontal = if (isSelected) 10.dp else 2.dp)
                             ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
+                                BeuiTabBarGlyph(
+                                    item = item,
                                     tint = tint,
+                                    isSelected = isSelected,
                                     modifier = Modifier
                                         .size(22.dp)
                                         .graphicsLayer {

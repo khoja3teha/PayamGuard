@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "2.0.4")
+                put("appVersion", "2.0.6")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -203,7 +203,10 @@ object OfflineBackupManager {
                     cardsArr.put(JSONObject().apply {
                         put("id", card.id)
                         put("bankName", card.bankName)
+                        put("holderName", card.holderName)
                         put("cardNumber", card.cardNumber)
+                        put("expiryDate", card.expiryDate)
+                        put("cvv2", card.cvv2)
                         put("accountNumber", card.accountNumber)
                         put("shebaNumber", card.shebaNumber)
                         put("accentIndex", card.accentIndex)
@@ -526,6 +529,7 @@ object OfflineBackupManager {
         put("tabBarGlassMonochrome", s.tabBarGlassMonochrome)
         put("tabBarIconPack", s.tabBarIconPack)
         put("inboxSortOrder", s.inboxSortOrder)
+        put("pinnedOrderCsv", s.pinnedOrderCsv)
         put("autoCleanOtpEnabled", s.autoCleanOtpEnabled)
         put("autoCleanOtpHours", s.autoCleanOtpHours)
         put("autoCleanQuarantineDays", s.autoCleanQuarantineDays)
@@ -619,6 +623,7 @@ object OfflineBackupManager {
         tabBarGlassMonochrome = o.optBoolean("tabBarGlassMonochrome", fallback.tabBarGlassMonochrome),
         tabBarIconPack = o.optString("tabBarIconPack", fallback.tabBarIconPack),
         inboxSortOrder = o.optString("inboxSortOrder", fallback.inboxSortOrder),
+        pinnedOrderCsv = o.optString("pinnedOrderCsv", fallback.pinnedOrderCsv),
         autoCleanOtpEnabled = o.optBoolean("autoCleanOtpEnabled", fallback.autoCleanOtpEnabled),
         autoCleanOtpHours = o.optInt("autoCleanOtpHours", fallback.autoCleanOtpHours),
         autoCleanQuarantineDays = o.optInt("autoCleanQuarantineDays", fallback.autoCleanQuarantineDays),

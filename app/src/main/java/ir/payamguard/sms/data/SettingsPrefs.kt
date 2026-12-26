@@ -24,8 +24,9 @@ data class AppSettings(
     val tabBarStyle: String = "GLASS_DUAL_DOCK", // "GLASS_DUAL_DOCK", "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
     val tabBarAutoCollapseOnScroll: Boolean = true,
     val tabBarGlassMonochrome: Boolean = true,
-    val tabBarIconPack: String = "ROUNDED", // "ROUNDED", "OUTLINED", "FILLED", "TWO_TONE", "SHARP"
+    val tabBarIconPack: String = "BLUEPRINT", // "BLUEPRINT", "METALLIC_GLASS", "GLASS", "DITHER", "OUTLINE", "SOLID", "DUOTONE", "STICKER", "CLAY"
     val inboxSortOrder: String = "RECENT",  // "RECENT", "CONTACTS_FIRST", "UNREAD_FIRST", "BANK_FIRST", "NAME_ASC"
+    val pinnedOrderCsv: String = "",
     // مرکز پاک‌سازی هوشمند و سطل زباله (آفلاین)
     val autoCleanOtpEnabled: Boolean = false,
     val autoCleanOtpHours: Int = 24,
@@ -139,6 +140,16 @@ class SettingsPrefs(context: Context) {
                 prefs.edit().putBoolean("tab_bar_v204_migrated", true).apply()
             }
         }
+        var storedTabIconPack = prefs.getString("tab_bar_icon_pack", "BLUEPRINT") ?: "BLUEPRINT"
+        if (!prefs.getBoolean("tab_bar_icons_v206_migrated", false)) {
+            if (storedTabIconPack == "ROUNDED") {
+                storedTabIconPack = "BLUEPRINT"
+            }
+            prefs.edit()
+                .putString("tab_bar_icon_pack", storedTabIconPack)
+                .putBoolean("tab_bar_icons_v206_migrated", true)
+                .apply()
+        }
         return AppSettings(
         smartFilterEnabled = prefs.getBoolean("smart_filter", true),
         protectContacts = prefs.getBoolean("protect_contacts", true),
@@ -155,8 +166,9 @@ class SettingsPrefs(context: Context) {
         tabBarStyle = storedTabStyle,
         tabBarAutoCollapseOnScroll = prefs.getBoolean("tab_bar_auto_collapse", true),
         tabBarGlassMonochrome = prefs.getBoolean("tab_bar_glass_monochrome", true),
-        tabBarIconPack = prefs.getString("tab_bar_icon_pack", "ROUNDED") ?: "ROUNDED",
+        tabBarIconPack = storedTabIconPack,
         inboxSortOrder = prefs.getString("inbox_sort_order", "RECENT") ?: "RECENT",
+        pinnedOrderCsv = prefs.getString("pinned_order_csv", "") ?: "",
         autoCleanOtpEnabled = prefs.getBoolean("cleaner_auto_otp", false),
         autoCleanOtpHours = prefs.getInt("cleaner_auto_otp_hours", 24),
         autoCleanQuarantineDays = prefs.getInt("cleaner_auto_quarantine_days", 0),
@@ -261,7 +273,9 @@ class SettingsPrefs(context: Context) {
             .putBoolean("tab_bar_glass_monochrome", s.tabBarGlassMonochrome)
             .putBoolean("tab_bar_v204_migrated", true)
             .putString("tab_bar_icon_pack", s.tabBarIconPack)
+            .putBoolean("tab_bar_icons_v206_migrated", true)
             .putString("inbox_sort_order", s.inboxSortOrder)
+            .putString("pinned_order_csv", s.pinnedOrderCsv)
             .putBoolean("cleaner_auto_otp", s.autoCleanOtpEnabled)
             .putInt("cleaner_auto_otp_hours", s.autoCleanOtpHours)
             .putInt("cleaner_auto_quarantine_days", s.autoCleanQuarantineDays)

@@ -43,8 +43,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ScheduleSend
@@ -61,9 +59,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,12 +76,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -619,75 +622,380 @@ private fun ScheduledSmsCardItem(
 }
 
 @Composable
-private fun ScheduleDateTimeCard(scheduledAtMs: Long, onScheduledAtChange: (Long) -> Unit, settings: AppSettings, isEnglish: Boolean) {
+private fun ScheduleDateTimeCard(
+    scheduledAtMs: Long,
+    onScheduledAtChange: (Long) -> Unit,
+    settings: AppSettings,
+    isEnglish: Boolean
+) {
     val context = LocalContext.current
     val accent = LocalAppPaletteTokens.current.accent
-    val cal = remember(scheduledAtMs) { Calendar.getInstance().apply { timeInMillis = scheduledAtMs; set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) } }
+    val onAccent = LocalAppPaletteTokens.current.onAccent
 
-    fun shiftField(field: Int, delta: Int) {
-        SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
-        val c = Calendar.getInstance().apply { timeInMillis = scheduledAtMs; set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); add(field, delta) }
-        onScheduledAtChange(c.timeInMillis)
+    // Local calendar mode toggle (starts synced with settings.calendarType, toggleable inline between Jalali & Gregorian)
+    var useJalali by remember(settings.calendarType) {
+        mutableStateOf(settings.calendarType == "JALALI")
+    }
+    var tickSoundEnabled by remember { mutableStateOf(true) }
+
+    val activeCalType = if (useJalali) "JALALI" else "GREGORIAN"
+    val cal = remember(scheduledAtMs) {
+        Calendar.getInstance().apply {
+            timeInMillis = scheduledAtMs
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
     }
 
-    val dateFormatted = remember(scheduledAtMs, settings.calendarType, settings.jalaliDayOffset, settings.language) {
-        CalibratedDateFormatter.formatDayHeader(scheduledAtMs, settings.calendarType, settings.jalaliDayOffset, settings.language)
-    }
-    val hourVal = cal.get(Calendar.HOUR_OF_DAY)
-    val minVal = cal.get(Calendar.MINUTE)
-    val timeFormatted = String.format(Locale.US, "%02d:%02d", hourVal, minVal)
+    val curGy = cal.get(Calendar.YEAR)
+    val curGm = cal.get(Calendar.MONTH) + 1 // 1..12
+    val curGd = cal.get(Calendar.DAY_OF_MONTH)
+    val curHour = cal.get(Calendar.HOUR_OF_DAY)
+    val curMinute = cal.get(Calendar.MINUTE)
 
-    Surface(shape = RoundedCornerShape(18.dp), color = BeuiSettingsTokens.cardBg(), border = BorderStroke(0.9.dp, accent.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val jDate = remember(curGy, curGm, curGd) {
+        CalibratedDateFormatter.gregorianToJalali(curGy, curGm, curGd)
+    }
+
+    // Year range: current year .. current year + 5
+    val nowCal = remember { Calendar.getInstance() }
+    val baseYear = remember(useJalali) {
+        if (useJalali) {
+            CalibratedDateFormatter.gregorianToJalali(
+                nowCal.get(Calendar.YEAR),
+                nowCal.get(Calendar.MONTH) + 1,
+                nowCal.get(Calendar.DAY_OF_MONTH)
+            ).year
+        } else {
+            nowCal.get(Calendar.YEAR)
+        }
+    }
+    val yearNumbers = remember(baseYear) { (baseYear..(baseYear + 5)).toList() }
+    val yearLabels = remember(yearNumbers) { yearNumbers.map { it.toString() } }
+    val monthLabels = remember(activeCalType, settings.language) {
+        CalibratedDateFormatter.monthNames(activeCalType, settings.language)
+    }
+
+    val selYear = if (useJalali) jDate.year else curGy
+    val selMonth1 = if (useJalali) jDate.month else curGm
+    val selDay = if (useJalali) jDate.day else curGd
+
+    val maxDaysInSelMonth = remember(useJalali, selYear, selMonth1) {
+        if (useJalali) CalibratedDateFormatter.jalaliDaysInMonth(selYear, selMonth1)
+        else CalibratedDateFormatter.gregorianDaysInMonth(selYear, selMonth1)
+    }
+    val dayLabels = remember(maxDaysInSelMonth) { (1..maxDaysInSelMonth).map { it.toString() } }
+    val hourLabels = remember { (0..23).map { String.format(Locale.US, "%02d", it) } }
+    val minuteLabels = remember { (0..59).map { String.format(Locale.US, "%02d", it) } }
+
+    val yearIdx = yearNumbers.indexOf(selYear).coerceIn(0, yearNumbers.lastIndex)
+    val monthIdx = (selMonth1 - 1).coerceIn(0, 11)
+    val dayIdx = (selDay - 1).coerceIn(0, (maxDaysInSelMonth - 1).coerceAtLeast(0))
+
+    fun commitDateTime(
+        newYear: Int = selYear,
+        newMonth1: Int = selMonth1,
+        newDay: Int = selDay,
+        newHour: Int = curHour,
+        newMinute: Int = curMinute
+    ) {
+        val clampedDay = if (useJalali) {
+            newDay.coerceIn(1, CalibratedDateFormatter.jalaliDaysInMonth(newYear, newMonth1))
+        } else {
+            newDay.coerceIn(1, CalibratedDateFormatter.gregorianDaysInMonth(newYear, newMonth1))
+        }
+        val (gy, gm, gd) = if (useJalali) {
+            val g = CalibratedDateFormatter.jalaliToGregorian(newYear, newMonth1, clampedDay)
+            Triple(g.year, g.month, g.day)
+        } else {
+            Triple(newYear, newMonth1, clampedDay)
+        }
+        val nextCal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, gy)
+            set(Calendar.MONTH, gm - 1)
+            set(Calendar.DAY_OF_MONTH, gd)
+            set(Calendar.HOUR_OF_DAY, newHour.coerceIn(0, 23))
+            set(Calendar.MINUTE, newMinute.coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        onScheduledAtChange(nextCal.timeInMillis)
+    }
+
+    val dateFormatted = remember(scheduledAtMs, activeCalType, settings.jalaliDayOffset, settings.language) {
+        CalibratedDateFormatter.formatDayHeader(scheduledAtMs, activeCalType, settings.jalaliDayOffset, settings.language)
+    }
+    val timeFormatted = String.format(Locale.US, "%02d:%02d", curHour, curMinute)
+
+    val wheelTrayBg = if (BeuiSettingsTokens.isDark()) Color(0xFF0E1015) else Color(0xFFF6F7FA)
+    val highlightPillBg = if (BeuiSettingsTokens.isDark()) Color.White.copy(alpha = 0.085f) else Color.Black.copy(alpha = 0.055f)
+    val highlightPillBorder = accent.copy(alpha = 0.35f)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = BeuiSettingsTokens.cardBg(),
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Live Formatted Summary Header + Countdown
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Icon(Icons.Default.CalendarMonth, null, tint = accent, modifier = Modifier.size(19.dp))
-                    Text("$dateFormatted  ·  $timeFormatted", color = BeuiSettingsTokens.primaryInk(), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "$dateFormatted  ·  $timeFormatted",
+                        color = BeuiSettingsTokens.primaryInk(),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                Text(formatRelativeCountdown(scheduledAtMs, isEnglish), color = accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = formatRelativeCountdown(scheduledAtMs, isEnglish),
+                    color = accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
+
+            // 2. Quick Time Presets Strip
             val presets = listOf(
                 (if (isEnglish) "+15 min" else "+۱۵ دقیقه") to { System.currentTimeMillis() + 15L * 60_000L },
                 (if (isEnglish) "+1 hour" else "+۱ ساعت") to { System.currentTimeMillis() + 60L * 60_000L },
                 (if (isEnglish) "Tonight 21:00" else "امشب ۲۱:۰۰") to {
                     Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, 21); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
+                        set(Calendar.HOUR_OF_DAY, 21); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                         if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
                     }.timeInMillis
                 },
                 (if (isEnglish) "Tomorrow 09:00" else "فردا ۰۹:۰۰") to {
-                    Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
+                    Calendar.getInstance().apply {
+                        add(Calendar.DAY_OF_YEAR, 1)
+                        set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    }.timeInMillis
                 }
             )
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 presets.forEach { (label, computeMs) ->
                     Box(
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(BeuiSettingsTokens.iconBadgeBg()).border(0.8.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(999.dp))
-                            .clickable { SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT); onScheduledAtChange(computeMs()) }
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(BeuiSettingsTokens.iconBadgeBg())
+                            .border(0.8.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(999.dp))
+                            .clickable {
+                                SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                onScheduledAtChange(computeMs())
+                            }
                             .padding(horizontal = 11.dp, vertical = 6.dp)
-                    ) { Text(label, color = BeuiSettingsTokens.primaryInk(), fontSize = 11.5.sp, fontWeight = FontWeight.Medium) }
+                    ) {
+                        Text(label, color = BeuiSettingsTokens.primaryInk(), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ScheduleStepperColumn(if (isEnglish) "Day" else "روز", if (isEnglish) "+/- 1d" else "روز ±", { shiftField(Calendar.DAY_OF_YEAR, 1) }, { shiftField(Calendar.DAY_OF_YEAR, -1) }, Modifier.weight(1f))
-                ScheduleStepperColumn(if (isEnglish) "Month" else "ماه", if (isEnglish) "+/- 1m" else "ماه ±", { shiftField(Calendar.MONTH, 1) }, { shiftField(Calendar.MONTH, -1) }, Modifier.weight(1f))
-                ScheduleStepperColumn(if (isEnglish) "Hour" else "ساعت", String.format(Locale.US, "%02d", hourVal), { shiftField(Calendar.HOUR_OF_DAY, 1) }, { shiftField(Calendar.HOUR_OF_DAY, -1) }, Modifier.weight(1f))
-                ScheduleStepperColumn(if (isEnglish) "Minute" else "دقیقه", String.format(Locale.US, "%02d", minVal), { shiftField(Calendar.MINUTE, 5) }, { shiftField(Calendar.MINUTE, -5) }, Modifier.weight(1f))
+
+            // 3. Date 3D WheelPicker Tray (Month · Day · Year — exact Motion WheelPicker design)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(wheelTrayBg)
+                    .border(0.9.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Unified center selection band across Month · Day · Year
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(highlightPillBg)
+                        .border(0.8.dp, highlightPillBorder, RoundedCornerShape(13.dp))
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MotionWheelPicker(
+                        options = monthLabels,
+                        selectedIndex = monthIdx,
+                        onSelectedIndexChange = { newIdx ->
+                            commitDateTime(newMonth1 = newIdx + 1)
+                        },
+                        visibleCount = 5,
+                        itemHeight = 38.dp,
+                        soundEnabled = tickSoundEnabled,
+                        fadeBgColor = wheelTrayBg,
+                        modifier = Modifier.weight(1.45f)
+                    )
+                    MotionWheelPicker(
+                        options = dayLabels,
+                        selectedIndex = dayIdx,
+                        onSelectedIndexChange = { newIdx ->
+                            commitDateTime(newDay = newIdx + 1)
+                        },
+                        visibleCount = 5,
+                        itemHeight = 38.dp,
+                        soundEnabled = tickSoundEnabled,
+                        tabularNums = true,
+                        fadeBgColor = wheelTrayBg,
+                        modifier = Modifier.weight(0.75f)
+                    )
+                    MotionWheelPicker(
+                        options = yearLabels,
+                        selectedIndex = yearIdx,
+                        onSelectedIndexChange = { newIdx ->
+                            val pickedYear = yearNumbers.getOrElse(newIdx) { selYear }
+                            commitDateTime(newYear = pickedYear)
+                        },
+                        visibleCount = 5,
+                        itemHeight = 38.dp,
+                        soundEnabled = tickSoundEnabled,
+                        tabularNums = true,
+                        fadeBgColor = wheelTrayBg,
+                        modifier = Modifier.weight(1.0f)
+                    )
+                }
+            }
+
+            // 4. Time 3D WheelPicker Tray (Hour : Minute in LTR numerical order)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(wheelTrayBg)
+                        .border(0.9.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(highlightPillBg)
+                            .border(0.8.dp, highlightPillBorder, RoundedCornerShape(13.dp))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        MotionWheelPicker(
+                            options = hourLabels,
+                            selectedIndex = curHour,
+                            onSelectedIndexChange = { h -> commitDateTime(newHour = h) },
+                            visibleCount = 3,
+                            itemHeight = 40.dp,
+                            soundEnabled = tickSoundEnabled,
+                            tabularNums = true,
+                            fadeBgColor = wheelTrayBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = ":",
+                            color = accent,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        MotionWheelPicker(
+                            options = minuteLabels,
+                            selectedIndex = curMinute,
+                            onSelectedIndexChange = { m -> commitDateTime(newMinute = m) },
+                            visibleCount = 3,
+                            itemHeight = 40.dp,
+                            soundEnabled = tickSoundEnabled,
+                            tabularNums = true,
+                            fadeBgColor = wheelTrayBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // 5. Footer Controls: Tick Sound Switch + Inline Jalali/Gregorian Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { tickSoundEnabled = !tickSoundEnabled }
+                        .padding(end = 6.dp)
+                ) {
+                    Switch(
+                        checked = tickSoundEnabled,
+                        onCheckedChange = { tickSoundEnabled = it },
+                        modifier = Modifier.scale(0.80f)
+                    )
+                    Text(
+                        text = if (isEnglish) "Tick sound" else "صدای تیک",
+                        color = BeuiSettingsTokens.secondaryInk(),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                // Inline Jalali / Gregorian calendar switch pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BeuiSettingsTokens.iconBadgeBg())
+                        .border(0.7.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(999.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(
+                        true to (if (isEnglish) "Jalali" else "شمسی"),
+                        false to (if (isEnglish) "Gregorian" else "میلادی")
+                    ).forEach { (jalaliOpt, label) ->
+                        val isSel = useJalali == jalaliOpt
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isSel) accent else Color.Transparent)
+                                .clickable {
+                                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+                                    useJalali = jalaliOpt
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSel) onAccent else BeuiSettingsTokens.secondaryInk(),
+                                fontSize = 11.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun ScheduleStepperColumn(label: String, valueText: String, onUp: () -> Unit, onDown: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(BeuiSettingsTokens.iconBadgeBg()).border(0.7.dp, BeuiSettingsTokens.cardBorder(), RoundedCornerShape(14.dp)).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(label, color = BeuiSettingsTokens.secondaryInk(), fontSize = 10.sp)
-        IconButton(onClick = onUp, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, null, tint = BeuiSettingsTokens.primaryInk(), modifier = Modifier.size(20.dp)) }
-        Text(valueText, color = BeuiSettingsTokens.primaryInk(), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-        IconButton(onClick = onDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, null, tint = BeuiSettingsTokens.primaryInk(), modifier = Modifier.size(20.dp)) }
     }
 }
 

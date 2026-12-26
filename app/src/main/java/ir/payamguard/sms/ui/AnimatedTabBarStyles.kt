@@ -155,15 +155,24 @@ enum class HomeTabBarIconPack(
     val descEn: String,
     val descFa: String
 ) {
-    ROUNDED("ROUNDED", "Rounded", "گرد مدرن", "Soft rounded corners across all 5 tabs", "آیکون‌های یکدست با گوشه‌های نرم و مدرن"),
-    OUTLINED("OUTLINED", "Outlined", "خطی مینیمال", "Clean hollow stroke icons from one uniform line family", "آیکون‌های خطی ظریف و مینیمال از یک خانواده یکسان"),
-    FILLED("FILLED", "Filled", "توپر کلاسیک", "Bold solid Material icons with high contrast", "آیکون‌های توپر کلاسیک با خوانایی بالا"),
-    TWO_TONE("TWO_TONE", "Two-Tone", "دورنگ شیشه‌ای", "Layered semi-filled two-tone icons", "آیکون‌های لایه‌ای و دورنگ با حس شیشه‌ای"),
-    SHARP("SHARP", "Sharp", "هندسی تیز", "Crisp architectural sharp-corner icons", "آیکون‌های هندسی با لبه‌های تیز و دقیق");
+    BLUEPRINT("BLUEPRINT", "Blueprint", "بلوپرینت فنی", "24×24 technical drafting keylines, diagonals & crisp 1px vectors", "طراحی فنی ۲۴×۲۴ با خطوط راهنما، دایره کلید و بردار ظریف (beUI Blueprint)"),
+    METALLIC_GLASS("METALLIC_GLASS", "Metallic Glass", "شیشه متالیک", "Brushed metallic specular bevel with diagonal glass sheen", "حاشیه فلزی براق همراه با درخشش مورب شیشه‌ای"),
+    GLASS("GLASS", "Glass", "شیشه‌ای مات", "Frosted translucent glass layers with soft top-left specular rim", "لایه‌های شیشه‌ای نیمه‌شفاف با انعکاس نور بالا-چپ"),
+    DITHER("DITHER", "Dither", "دیتر پیکسلی", "Retro ordered halftone dot-matrix shading inside crisp silhouettes", "سایه‌زنی نقطه‌ای/پیکسلی کلاسیک داخل خطوط تمیز آیکون"),
+    OUTLINE("OUTLINE", "Outline", "خطی مینیمال", "Pure geometric uniform stroke icons on the beUI 24×24 grid", "آیکون‌های خطی هندسی با ضخامت یکدست و مینیمال"),
+    SOLID("SOLID", "Solid", "توپر خالص", "High-contrast filled silhouettes with crisp negative-space cuts", "آیکون‌های توپر با کنتراست بالا و برش‌های داخلی دقیق"),
+    DUOTONE("DUOTONE", "Duotone", "دورنگ", "Soft translucent tinted body paired with crisp foreground strokes", "پس‌زمینه نیمه‌شفاف هماهنگ با خطوط اصلی پررنگ"),
+    STICKER("STICKER", "Sticker", "استیکر", "Die-cut white vinyl outline with vibrant category fills", "استایل برچسب با حاشیه سفید ضخیم و رنگ‌بندی زنده"),
+    CLAY("CLAY", "Clay", "خمیری سه‌بعدی", "Soft inflated 3D claymorphic volume with pillow highlights", "حجم سه‌بعدی نرم و خمیری با نورپردازی لطیف");
 
     companion object {
-        fun fromId(raw: String?): HomeTabBarIconPack =
-            entries.firstOrNull { it.id == raw } ?: ROUNDED
+        fun fromId(raw: String?): HomeTabBarIconPack = when (raw) {
+            "ROUNDED", "OUTLINED" -> OUTLINE
+            "FILLED" -> SOLID
+            "TWO_TONE" -> DUOTONE
+            "SHARP" -> BLUEPRINT
+            else -> entries.firstOrNull { it.id == raw } ?: BLUEPRINT
+        }
     }
 }
 
@@ -177,43 +186,13 @@ fun buildHomeTabBarItems(
     val labelStarred = if (isEnglish) "Starred" else "ستاره‌دار"
     val labelSpam = if (isEnglish) "Spam" else "اسپم"
     val labelArchive = if (isEnglish) "Archive" else "آرشیو"
-    return when (pack) {
-        HomeTabBarIconPack.ROUNDED -> listOf(
-            MagnifyingDockItem("ALL", labelAll, Icons.Rounded.Inbox),
-            MagnifyingDockItem("UNREAD", labelUnread, Icons.Rounded.MarkEmailUnread),
-            MagnifyingDockItem("STARRED", labelStarred, Icons.Rounded.Star),
-            MagnifyingDockItem("SPAM", labelSpam, Icons.Rounded.Block),
-            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Rounded.Archive)
-        )
-        HomeTabBarIconPack.OUTLINED -> listOf(
-            MagnifyingDockItem("ALL", labelAll, Icons.Outlined.Inbox),
-            MagnifyingDockItem("UNREAD", labelUnread, Icons.Outlined.MarkEmailUnread),
-            MagnifyingDockItem("STARRED", labelStarred, Icons.Outlined.Grade),
-            MagnifyingDockItem("SPAM", labelSpam, Icons.Outlined.Block),
-            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Outlined.Archive)
-        )
-        HomeTabBarIconPack.FILLED -> listOf(
-            MagnifyingDockItem("ALL", labelAll, Icons.Filled.Inbox),
-            MagnifyingDockItem("UNREAD", labelUnread, Icons.Filled.MarkEmailUnread),
-            MagnifyingDockItem("STARRED", labelStarred, Icons.Filled.Star),
-            MagnifyingDockItem("SPAM", labelSpam, Icons.Filled.Block),
-            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Filled.Archive)
-        )
-        HomeTabBarIconPack.TWO_TONE -> listOf(
-            MagnifyingDockItem("ALL", labelAll, Icons.TwoTone.Inbox),
-            MagnifyingDockItem("UNREAD", labelUnread, Icons.TwoTone.MarkEmailUnread),
-            MagnifyingDockItem("STARRED", labelStarred, Icons.TwoTone.Star),
-            MagnifyingDockItem("SPAM", labelSpam, Icons.TwoTone.Block),
-            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.TwoTone.Archive)
-        )
-        HomeTabBarIconPack.SHARP -> listOf(
-            MagnifyingDockItem("ALL", labelAll, Icons.Sharp.Inbox),
-            MagnifyingDockItem("UNREAD", labelUnread, Icons.Sharp.MarkEmailUnread),
-            MagnifyingDockItem("STARRED", labelStarred, Icons.Sharp.Star),
-            MagnifyingDockItem("SPAM", labelSpam, Icons.Sharp.Block),
-            MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Sharp.Archive)
-        )
-    }
+    return listOf(
+        MagnifyingDockItem("ALL", labelAll, Icons.Rounded.Inbox, pack.id),
+        MagnifyingDockItem("UNREAD", labelUnread, Icons.Rounded.MarkEmailUnread, pack.id),
+        MagnifyingDockItem("STARRED", labelStarred, Icons.Rounded.Star, pack.id),
+        MagnifyingDockItem("SPAM", labelSpam, Icons.Rounded.Block, pack.id),
+        MagnifyingDockItem("ARCHIVE", labelArchive, Icons.Rounded.Archive, pack.id)
+    )
 }
 
 private val VioletGlow = Color(0xFF7C3AED)
@@ -389,9 +368,10 @@ private fun Flip3DTabBar(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = item.icon, contentDescription = item.label,
+                            BeuiTabBarGlyph(
+                                item = item,
                                 tint = if (showBackFace || isCenter) Color.White else pal.inactiveIcon,
+                                isSelected = isActive || showBackFace,
                                 modifier = Modifier.size(22.dp).graphicsLayer { if (showBackFace) scaleX = -1f }
                             )
                         }
@@ -483,10 +463,10 @@ private fun GlowTrailTabBar(
                         Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                             if (isCenter) {
                                 CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    BeuiTabBarGlyph(item = item, tint = Color.White, isSelected = isActive, modifier = Modifier.size(22.dp))
                                 }
                             } else {
-                                Icon(item.icon, item.label, tint = iconTint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                                BeuiTabBarGlyph(item = item, tint = iconTint, isSelected = isActive, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
                             }
                         }
                         DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)
@@ -601,10 +581,10 @@ private fun ParticleGatherTabBar(
                         Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                             if (isCenter) {
                                 CenterDetachedHubCircle(isActive = isActive, pal = pal, modifier = Modifier.graphicsLayer { alpha = iconAlpha }) {
-                                    Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    BeuiTabBarGlyph(item = item, tint = Color.White, isSelected = isActive, modifier = Modifier.size(22.dp))
                                 }
                             } else {
-                                Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale; alpha = iconAlpha })
+                                BeuiTabBarGlyph(item = item, tint = tint, isSelected = isActive, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale; alpha = iconAlpha })
                             }
                         }
                         DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)
@@ -696,10 +676,10 @@ private fun ElasticStringTabBar(
                     Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                         if (isCenter) {
                             CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                                Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
+                                BeuiTabBarGlyph(item = item, tint = Color.White, isSelected = isActive, modifier = Modifier.size(22.dp))
                             }
                         } else {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                            BeuiTabBarGlyph(item = item, tint = tint, isSelected = isActive, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
                         }
                     }
                     DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)
@@ -766,7 +746,7 @@ private fun SeesawTiltTabBar(
                 ) {
                     if (isCenter) {
                         CenterDetachedHubCircle(isActive = isActive, pal = pal) {
-                            Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(22.dp))
+                            BeuiTabBarGlyph(item = item, tint = Color.White, isSelected = isActive, modifier = Modifier.size(22.dp))
                         }
                     } else {
                         Box(
@@ -777,7 +757,7 @@ private fun SeesawTiltTabBar(
                                 .border(if (isActive) 0.9.dp else 0.dp, if (isActive) pal.activeSlotBorder else Color.Transparent, RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp))
+                            BeuiTabBarGlyph(item = item, tint = tint, isSelected = isActive, modifier = Modifier.size(22.dp))
                         }
                     }
                     DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)
@@ -858,10 +838,11 @@ private fun SlotReelTabBar(
                             reelIcons.forEachIndexed { rIdx, iconVec ->
                                 val deltaSlots = rIdx - currentPos
                                 if (abs(deltaSlots) < 1.25f) {
-                                    Icon(
-                                        imageVector = iconVec,
-                                        contentDescription = if (rIdx == 3) item.label else null,
+                                    val reelItem = if (rIdx == 3) item else items.firstOrNull { it.icon == iconVec } ?: item
+                                    BeuiTabBarGlyph(
+                                        item = reelItem,
                                         tint = if (rIdx == 3) tint else if (isCenter) Color.White.copy(alpha = 0.78f) else pal.glowPrimary.copy(alpha = 0.75f),
+                                        isSelected = rIdx == 3 && isActive,
                                         modifier = Modifier.size(22.dp).graphicsLayer {
                                             translationY = deltaSlots * slotHeightPx * 0.85f
                                             rotationX = -deltaSlots * 48f
@@ -872,7 +853,7 @@ private fun SlotReelTabBar(
                                 }
                             }
                         } else {
-                            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp))
+                            BeuiTabBarGlyph(item = item, tint = tint, isSelected = isActive, modifier = Modifier.size(22.dp))
                         }
                     }
                     DetachedTabLabel(text = item.label, isActive = isActive, pal = pal)

@@ -507,30 +507,13 @@ fun BeuiSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit
 ) {
-    val isDark = BeuiSettingsTokens.isDark()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = title,
-            color = BeuiSettingsTokens.primaryInk(),
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = BeuiSettingsTokens.activeAccent(),
-                inactiveTrackColor = if (isDark) Color(0xFF2C2C30) else Color(0xFFE5E7EB)
-            )
-        )
-    }
+    BeuiWaveSliderRow(
+        title = title,
+        value = value,
+        range = range,
+        onChange = onChange,
+        soundEnabled = true
+    )
 }
 
 @Composable

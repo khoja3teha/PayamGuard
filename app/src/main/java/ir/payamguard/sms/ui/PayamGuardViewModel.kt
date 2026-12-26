@@ -48,6 +48,7 @@ data class AgentChatMessage(
     val id: Long = System.nanoTime(),
     val isUser: Boolean,
     val text: String,
+    val timestamp: Long = System.currentTimeMillis(),
     val searchHits: List<OfflineSmsAgent.AgentSearchHit> = emptyList(),
     val otpHits: List<OfflineSmsAgent.OtpHit> = emptyList(),
     val bankSummary: OfflineSmsAgent.BankSummary? = null,
@@ -162,6 +163,20 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
     val agentNavTarget: StateFlow<OfflineSmsAgent.NavigationTarget?> = _agentNavTarget.asStateFlow()
 
     private var agentMemory = OfflineSmsAgent.ConversationMemory()
+    private var agentJob: Job? = null
+
+    fun stopAgentCommand() {
+        val job = agentJob
+        if (job != null && job.isActive) {
+            job.cancel()
+            agentJob = null
+            _isAgentThinking.value = false
+            _agentMessages.value = _agentMessages.value + AgentChatMessage(
+                isUser = false,
+                text = "پاسخ‌دهی متوقف شد."
+            )
+        }
+    }
 
     fun consumeAgentNavigation() {
         _agentNavTarget.value = null
@@ -719,23 +734,54 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun updatePinnedOrder(orderedNormalizedAddresses: List<String>) {
+        val csv = orderedNormalizedAddresses
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(",")
+        updateSettings { it.copy(pinnedOrderCsv = csv) }
+    }
+
+    private fun syncPinnedOrderCsv(normAddresses: List<String>, pinned: Boolean) {
+        val currentOrder = _settings.value.pinnedOrderCsv
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        if (pinned) {
+            for (norm in normAddresses.reversed()) {
+                currentOrder.remove(norm)
+                currentOrder.add(0, norm)
+            }
+        } else {
+            currentOrder.removeAll(normAddresses.toSet())
+        }
+        updateSettings { it.copy(pinnedOrderCsv = currentOrder.distinct().joinToString(",")) }
+    }
+
     fun togglePin(address: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val norm = SpamFilterEngine.normalizePhone(address)
             val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
-            contactPrefDao.upsert(current.copy(isPinned = !current.isPinned))
+            val nextPinned = !current.isPinned
+            contactPrefDao.upsert(current.copy(isPinned = nextPinned))
+            syncPinnedOrderCsv(listOf(norm), nextPinned)
             refreshAll()
         }
     }
 
     fun setPinnedForAddresses(addresses: List<String>, pinned: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
+            val norms = mutableListOf<String>()
             for (addr in addresses) {
                 if (addr.isBlank()) continue
                 val norm = SpamFilterEngine.normalizePhone(addr)
                 val current = contactPrefDao.getByAddress(norm) ?: ContactPreferenceEntity(norm)
                 contactPrefDao.upsert(current.copy(isPinned = pinned))
+                norms.add(norm)
             }
+            if (norms.isNotEmpty()) syncPinnedOrderCsv(norms, pinned)
             refreshAll()
         }
     }
@@ -1203,15 +1249,20 @@ class PayamGuardViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun sendAgentCommand(rawInput: String) {
+    fun sendAgentCommand(rawInput: String, modelMode: String = "fast") {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return
 
         _agentMessages.value = _agentMessages.value + AgentChatMessage(isUser = true, text = trimmed)
 
-        viewModelScope.launch(Dispatchers.IO) {
+        agentJob?.cancel()
+        agentJob = viewModelScope.launch(Dispatchers.IO) {
             _isAgentThinking.value = true
-            val naturalThinkingMs = (1150L + (trimmed.length * 18L)).coerceIn(1150L, 2600L)
+            val naturalThinkingMs = if (modelMode == "thinking") {
+                (1350L + (trimmed.length * 20L)).coerceIn(1350L, 2500L)
+            } else {
+                (340L + (trimmed.length * 6L)).coerceIn(340L, 680L)
+            }
             delay(naturalThinkingMs)
             val contacts = DeviceContactsHelper.loadAllContacts(context)
             val convMap = (_conversations.value + _archivedConversations.value)

@@ -842,19 +842,27 @@ object OfflineSmsAgent {
             }
         }
 
-        // Tab Bar Icon Pack
-        if (matchesAny(text, listOf("آیکون تب", "ایکن تب", "آیکون های تب", "آیکون‌های تب", "مدل آیکون", "icon pack"))) {
+        // Tab Bar Icon Pack (all 9 beUI Icon styles)
+        if (matchesAny(text, listOf("آیکون تب", "ایکن تب", "آیکون های تب", "آیکون‌های تب", "مدل آیکون", "icon pack", "بلوپرینت", "blueprint"))) {
             return when {
-                matchesAny(text, listOf("خطی", "مینیمال", "outlined")) ->
-                    SettingChange("TAB_BAR_ICONS", "OUTLINED", "مدل آیکون‌های نوار تب به «خطی مینیمال (Outlined)» تغییر کرد.")
-                matchesAny(text, listOf("گرد", "مدرن", "rounded")) ->
-                    SettingChange("TAB_BAR_ICONS", "ROUNDED", "مدل آیکون‌های نوار تب به «گرد مدرن (Rounded)» تغییر کرد.")
-                matchesAny(text, listOf("توپر", "کلاسیک", "filled")) ->
-                    SettingChange("TAB_BAR_ICONS", "FILLED", "مدل آیکون‌های نوار تب به «توپر کلاسیک (Filled)» تغییر کرد.")
-                matchesAny(text, listOf("دورنگ", "شیشه ای", "شیشه‌ای", "two tone")) ->
-                    SettingChange("TAB_BAR_ICONS", "TWO_TONE", "مدل آیکون‌های نوار تب به «دورنگ شیشه‌ای (Two-Tone)» تغییر کرد.")
-                matchesAny(text, listOf("تیز", "هندسی", "sharp")) ->
-                    SettingChange("TAB_BAR_ICONS", "SHARP", "مدل آیکون‌های نوار تب به «هندسی تیز (Sharp)» تغییر کرد.")
+                matchesAny(text, listOf("بلوپرینت", "فنی", "معماری", "blueprint")) ->
+                    SettingChange("TAB_BAR_ICONS", "BLUEPRINT", "آیکون‌های نوار تب به استایل «بلوپرینت فنی (Blueprint)» تغییر کرد.")
+                matchesAny(text, listOf("متالیک", "فلزی", "metallic")) ->
+                    SettingChange("TAB_BAR_ICONS", "METALLIC_GLASS", "آیکون‌های نوار تب به استایل «شیشه متالیک (Metallic Glass)» تغییر کرد.")
+                matchesAny(text, listOf("شیشه", "شیشه‌ای", "مات", "glass")) ->
+                    SettingChange("TAB_BAR_ICONS", "GLASS", "آیکون‌های نوار تب به استایل «شیشه‌ای مات (Glass)» تغییر کرد.")
+                matchesAny(text, listOf("دیتر", "پیکسلی", "نقطه", "dither")) ->
+                    SettingChange("TAB_BAR_ICONS", "DITHER", "آیکون‌های نوار تب به استایل «دیتر پیکسلی (Dither)» تغییر کرد.")
+                matchesAny(text, listOf("استیکر", "برچسب", "sticker")) ->
+                    SettingChange("TAB_BAR_ICONS", "STICKER", "آیکون‌های نوار تب به استایل «استیکر (Sticker)» تغییر کرد.")
+                matchesAny(text, listOf("خمیری", "سه بعدی", "سه‌بعدی", "clay")) ->
+                    SettingChange("TAB_BAR_ICONS", "CLAY", "آیکون‌های نوار تب به استایل «خمیری سه‌بعدی (Clay)» تغییر کرد.")
+                matchesAny(text, listOf("خطی", "مینیمال", "outline", "outlined")) ->
+                    SettingChange("TAB_BAR_ICONS", "OUTLINE", "آیکون‌های نوار تب به استایل «خطی مینیمال (Outline)» تغییر کرد.")
+                matchesAny(text, listOf("توپر", "کلاسیک", "solid", "filled")) ->
+                    SettingChange("TAB_BAR_ICONS", "SOLID", "آیکون‌های نوار تب به استایل «توپر خالص (Solid)» تغییر کرد.")
+                matchesAny(text, listOf("دورنگ", "duotone", "two tone")) ->
+                    SettingChange("TAB_BAR_ICONS", "DUOTONE", "آیکون‌های نوار تب به استایل «دورنگ (Duotone)» تغییر کرد.")
                 else -> null
             }
         }

@@ -33,7 +33,8 @@ enum class AmessagesSound {
     PLATEN_BELL_DING,
     MASCOT_POKE,
     MASCOT_CHOMP,
-    MASCOT_HAPPY_JUMP
+    MASCOT_HAPPY_JUMP,
+    WHEEL_TICK
 }
 
 object SoundEffectsManager {
@@ -366,6 +367,17 @@ object SoundEffectsManager {
                         (sin(2.0 * PI * 987.77 * lt) + 0.30 * sin(2.0 * PI * 1479.98 * lt)) * sin(PI * p) * exp(-lt * 14.0)
                     } else 0.0
                     (n1 + n2).coerceIn(-1.0, 1.0)
+                }
+            )
+            // Ultra-crisp mechanical watch-detent click for 3D WheelPicker scrolling
+            AmessagesSound.WHEEL_TICK -> genTone(
+                durationMs = 15,
+                amp = 0.34,
+                fn = { t, _, idx ->
+                    val env = exp(-t * 280.0)
+                    val tone = sin(2.0 * PI * 1950.0 * t) * 0.58 + sin(2.0 * PI * 3650.0 * t) * 0.24
+                    val click = mechNoise(idx, 137) * 0.38 * exp(-t * 420.0)
+                    (tone * env + click).coerceIn(-1.0, 1.0)
                 }
             )
         }

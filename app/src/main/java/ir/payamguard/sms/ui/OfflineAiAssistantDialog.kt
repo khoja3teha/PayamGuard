@@ -114,7 +114,7 @@ fun OfflineAiAssistantDialog(
 
     var inputText by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showQuickCommands by remember { mutableStateOf(false) }
+    var selectedModel by remember { mutableStateOf("fast") }
     var drawerOpen by remember { mutableStateOf(false) }
     var drawerSearch by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -132,7 +132,7 @@ fun OfflineAiAssistantDialog(
                 ?.firstOrNull()
                 ?.trim()
             if (!spoken.isNullOrBlank()) {
-                viewModel.sendAgentCommand(spoken)
+                viewModel.sendAgentCommand(spoken, selectedModel)
             }
         }
     }
@@ -559,7 +559,6 @@ fun OfflineAiAssistantDialog(
                                     .clip(CircleShape)
                                     .clickable {
                                         viewModel.clearAgentChat()
-                                        showQuickCommands = false
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -661,28 +660,29 @@ fun OfflineAiAssistantDialog(
                             Spacer(Modifier.height(16.dp))
                         }
                     } else {
+                        val userAvatarInitial = remember(settings.profileDisplayName, isEnglish) {
+                            settings.profileDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString()
+                                ?: if (isEnglish) "Y" else "ش"
+                        }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             items(messages, key = { it.id }) { msg ->
-                                AnimatedVisibility(
-                                    visible = true,
-                                    enter = fadeIn(tween(220)) + slideInVertically { it / 8 }
-                                ) {
-                                    HaloAgentMessageItem(
-                                        msg = msg,
-                                        isDark = isDark,
-                                        isEnglish = isEnglish,
-                                        textPrimary = textPrimary,
-                                        textSecondary = textSecondary,
-                                        surfaceBg = surfaceBg,
-                                        borderSubtle = borderSubtle,
-                                        accentBlue = accentBlue,
+                                HaloAgentMessageItem(
+                                    msg = msg,
+                                    userAvatarInitial = userAvatarInitial,
+                                    isDark = isDark,
+                                    isEnglish = isEnglish,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    surfaceBg = surfaceBg,
+                                    borderSubtle = borderSubtle,
+                                    accentBlue = accentBlue,
                                         onCopyText = { textToCopy, label ->
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText(label, textToCopy))
@@ -723,211 +723,54 @@ fun OfflineAiAssistantDialog(
                                             onDismiss()
                                         }
                                     )
-                                }
                             }
 
                             if (isThinking) {
                                 item(key = "thinking_indicator") {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    AgentMessageRow(
+                                        role = AgentMessageRole.ASSISTANT,
+                                        avatarLabel = "AI",
+                                        senderName = if (isEnglish) "Assistant" else "دستیار هوشمند",
+                                        timeLabel = if (isEnglish) "Just now" else "در حال پاسخ...",
+                                        isDark = isDark,
+                                        animateIn = true
                                     ) {
-                                        ThinkingOrb(
-                                            state = activeOrbState,
-                                            size = 24.dp,
-                                            speed = 1.15f,
-                                            dark = isDark
-                                        )
-                                        HaloThinkingText(
-                                            label = thinkingStatusLabel,
-                                            color = textSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Collapsible Quick Commands Tray (toggled via '+')
-                    AnimatedVisibility(
-                        visible = showQuickCommands,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp)
-                                .padding(bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                tabLabels.forEachIndexed { idx, label ->
-                                    val selected = idx == selectedTab
-                                    Surface(
-                                        onClick = { selectedTab = idx },
-                                        shape = CircleShape,
-                                        color = if (selected) accentBlue else surfaceBg,
-                                        border = if (!selected) BorderStroke(0.7.dp, borderSubtle) else null
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (selected) Color.White else textSecondary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(chipsForTab) { chip ->
-                                    Surface(
-                                        onClick = {
-                                            viewModel.sendAgentCommand(chip)
-                                            showQuickCommands = false
-                                        },
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = surfaceBg,
-                                        border = BorderStroke(0.7.dp, borderSubtle)
-                                    ) {
-                                        Text(
-                                            text = chip,
-                                            fontSize = 13.sp,
-                                            color = textPrimary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Bottom Floating Pill Input Bar (always cleanly above navigation bar & keyboard)
-                    Surface(
-                        shape = RoundedCornerShape(30.dp),
-                        color = if (isDark) Color(0xFF121215) else Color(0xFFF3F4F6),
-                        border = BorderStroke(0.9.dp, borderSubtle),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(top = 6.dp, bottom = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(surfaceElevated)
-                                    .clickable { showQuickCommands = !showQuickCommands },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (showQuickCommands) Icons.Default.Close else Icons.Default.Add,
-                                    contentDescription = if (isEnglish) "Quick commands" else "دستورات سریع",
-                                    tint = textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 4.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (inputText.isEmpty()) {
-                                    Text(
-                                        text = if (isEnglish) "Type or hold to talk" else "بنویس یا با صدا بگو...",
-                                        fontSize = 15.5.sp,
-                                        color = textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = inputText,
-                                    onValueChange = { inputText = it },
-                                    maxLines = 4,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = textPrimary,
-                                        fontSize = 15.5.sp
-                                    ),
-                                    cursorBrush = SolidColor(accentBlue),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(
-                                        onSend = {
-                                            if (inputText.isNotBlank()) {
-                                                viewModel.sendAgentCommand(inputText)
-                                                inputText = ""
-                                                showQuickCommands = false
+                                        AgentMessageBubble(
+                                            variant = AgentMessageBubbleVariant.SOFT,
+                                            role = AgentMessageRole.ASSISTANT,
+                                            isDark = isDark
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                ThinkingOrb(state = activeOrbState, size = 22.dp, speed = 1.15f, dark = isDark)
+                                                HaloThinkingText(label = thinkingStatusLabel, color = textSecondary)
                                             }
                                         }
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            // Trailing Halo Blue Circle (Waveform Voice / Up Arrow Send / Stop Square)
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(accentBlue)
-                                    .clickable {
-                                        when {
-                                            isThinking -> { /* busy */ }
-                                            inputText.isNotBlank() -> {
-                                                viewModel.sendAgentCommand(inputText)
-                                                inputText = ""
-                                                showQuickCommands = false
-                                            }
-                                            else -> launchVoiceInput()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    isThinking -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(Color.White)
-                                        )
-                                    }
-                                    inputText.isNotBlank() -> {
-                                        Icon(
-                                            imageVector = Icons.Default.ArrowUpward,
-                                            contentDescription = if (isEnglish) "Send" else "ارسال",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    else -> {
-                                        Icon(
-                                            imageVector = Icons.Default.GraphicEq,
-                                            contentDescription = if (isEnglish) "Voice" else "فرمان صوتی",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
                                     }
                                 }
                             }
                         }
                     }
+
+                    // Redesigned Agent PromptInput Composer (Models: Fast/Thinking, '+' Actions, '/' Slash Commands, Voice & Stop)
+                    AgentPromptInputComposer(
+                        inputText = inputText,
+                        onInputChange = { inputText = it },
+                        selectedModel = selectedModel,
+                        onSelectModel = { selectedModel = it },
+                        isLoading = isThinking,
+                        isDark = isDark,
+                        isEnglish = isEnglish,
+                        tabLabels = tabLabels,
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it },
+                        chipsForTab = chipsForTab,
+                        onSubmit = { prompt, model -> viewModel.sendAgentCommand(prompt, model) },
+                        onStop = { viewModel.stopAgentCommand() },
+                        onLaunchVoice = { launchVoiceInput() }
+                    )
                 }
 
                 // Scrim over main chat pane when drawer is open (tap to close drawer)
@@ -1096,6 +939,7 @@ private fun HaloDrawerNavRow(
 @Composable
 private fun HaloAgentMessageItem(
     msg: AgentChatMessage,
+    userAvatarInitial: String,
     isDark: Boolean,
     isEnglish: Boolean,
     textPrimary: Color,
@@ -1111,41 +955,61 @@ private fun HaloAgentMessageItem(
     onDismissAction: () -> Unit,
     onOpenHit: (OfflineSmsAgent.AgentSearchHit) -> Unit
 ) {
+    val timeLabel = remember(msg.id, msg.timestamp, msg.isUser, isEnglish) {
+        formatAgentMessageTime(msg.timestamp, msg.isUser, isEnglish)
+    }
+
     if (msg.isUser) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = AbsoluteAlignment.CenterRight
+        val onAccent = LocalAppPaletteTokens.current.onAccent
+        AgentMessageRow(
+            role = AgentMessageRole.USER,
+            avatarLabel = userAvatarInitial,
+            senderName = if (isEnglish) "You" else "شما",
+            timeLabel = timeLabel,
+            isDark = isDark,
+            animateIn = true,
+            footer = { AgentUserDeliveredFooter(isEnglish = isEnglish, isDark = isDark) }
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = surfaceBg,
-                border = BorderStroke(0.6.dp, borderSubtle),
-                modifier = Modifier.widthIn(max = 310.dp)
+            AgentMessageBubble(
+                variant = AgentMessageBubbleVariant.SOLID,
+                role = AgentMessageRole.USER,
+                isDark = isDark
             ) {
-                Text(
-                    text = msg.text,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                    color = textPrimary,
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp)
-                )
+                Text(text = msg.text, fontSize = 14.5.sp, lineHeight = 22.sp, color = onAccent)
             }
         }
         return
     }
 
-    var feedbackVote by remember(msg.id) { mutableIntStateOf(0) } // 1 = up, -1 = down
+    var feedbackVote by remember(msg.id) { mutableIntStateOf(0) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    AgentMessageRow(
+        role = AgentMessageRole.ASSISTANT,
+        avatarLabel = "AI",
+        senderName = if (isEnglish) "Assistant" else "دستیار هوشمند",
+        timeLabel = timeLabel,
+        isDark = isDark,
+        animateIn = true,
+        footer = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Icon(Icons.Default.ContentCopy, if (isEnglish) "Copy" else "کپی", tint = textSecondary, modifier = Modifier.size(15.dp).clickable { onCopyText(msg.text, "AIResponse") })
+                Icon(Icons.Default.Refresh, if (isEnglish) "Retry" else "تلاش مجدد", tint = textSecondary, modifier = Modifier.size(16.dp).clickable { onRegenerate() })
+                Icon(Icons.Default.ThumbUpOffAlt, "Like", tint = if (feedbackVote == 1) accentBlue else textSecondary, modifier = Modifier.size(15.dp).clickable { feedbackVote = if (feedbackVote == 1) 0 else 1 })
+                Icon(Icons.Default.ThumbDownOffAlt, "Dislike", tint = if (feedbackVote == -1) Color(0xFFFF453A) else textSecondary, modifier = Modifier.size(15.dp).clickable { feedbackVote = if (feedbackVote == -1) 0 else -1 })
+            }
+        }
     ) {
-        Text(
-            text = msg.text,
-            fontSize = 15.5.sp,
-            lineHeight = 24.5.sp,
-            color = textPrimary.copy(alpha = 0.93f)
-        )
+        AgentMessageBubble(
+            variant = AgentMessageBubbleVariant.SOFT,
+            role = AgentMessageRole.ASSISTANT,
+            isDark = isDark
+        ) {
+            Text(text = msg.text, fontSize = 14.5.sp, lineHeight = 23.sp, color = textPrimary.copy(alpha = 0.94f))
+        }
 
         // Visual Bank Financial Summary Card (with Halo Ready header bar)
         msg.bankSummary?.let { bank ->
@@ -1427,46 +1291,6 @@ private fun HaloAgentMessageItem(
                     }
                 }
             }
-        }
-
-        // Halo Action Toolbar under AI reply (Copy • Regenerate • Thumbs Up • Thumbs Down)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.padding(top = 2.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.ContentCopy,
-                contentDescription = if (isEnglish) "Copy" else "کپی",
-                tint = textSecondary,
-                modifier = Modifier
-                    .size(16.dp)
-                    .clickable { onCopyText(msg.text, "AIResponse") }
-            )
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = if (isEnglish) "Retry" else "تلاش مجدد",
-                tint = textSecondary,
-                modifier = Modifier
-                    .size(17.dp)
-                    .clickable { onRegenerate() }
-            )
-            Icon(
-                imageVector = Icons.Default.ThumbUpOffAlt,
-                contentDescription = "Like",
-                tint = if (feedbackVote == 1) accentBlue else textSecondary,
-                modifier = Modifier
-                    .size(16.dp)
-                    .clickable { feedbackVote = if (feedbackVote == 1) 0 else 1 }
-            )
-            Icon(
-                imageVector = Icons.Default.ThumbDownOffAlt,
-                contentDescription = "Dislike",
-                tint = if (feedbackVote == -1) Color(0xFFFF453A) else textSecondary,
-                modifier = Modifier
-                    .size(16.dp)
-                    .clickable { feedbackVote = if (feedbackVote == -1) 0 else -1 }
-            )
         }
 
         // Dynamic Contextual Follow-Up Chips

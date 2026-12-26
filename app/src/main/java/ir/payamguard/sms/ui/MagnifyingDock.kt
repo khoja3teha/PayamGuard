@@ -85,7 +85,8 @@ import kotlin.math.roundToInt
 data class MagnifyingDockItem(
     val key: String,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val iconPackId: String = "BLUEPRINT"
 )
 
 /**
@@ -363,10 +364,10 @@ fun MagnifyingDock(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
+                        BeuiTabBarGlyph(
+                            item = item,
                             tint = itemTint,
+                            isSelected = isActive,
                             modifier = Modifier.size(22.dp)
                         )
                     }

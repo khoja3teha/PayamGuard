@@ -13,8 +13,8 @@ android {
         applicationId = "ir.amessages.sms"
         minSdk = 24
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.0.4"
+        versionCode = 32
+        versionName = "2.0.6"
     }
 
     signingConfigs {

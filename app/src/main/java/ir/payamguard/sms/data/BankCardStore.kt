@@ -8,7 +8,10 @@ import java.util.UUID
 data class SavedBankCard(
     val id: String = UUID.randomUUID().toString(),
     val bankName: String,
+    val holderName: String = "",
     val cardNumber: String = "",
+    val expiryDate: String = "",
+    val cvv2: String = "",
     val accountNumber: String = "",
     val shebaNumber: String = "",
     val accentIndex: Int = 0
@@ -34,7 +37,10 @@ object BankCardStore {
                     SavedBankCard(
                         id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
                         bankName = obj.optString("bankName"),
+                        holderName = obj.optString("holderName"),
                         cardNumber = obj.optString("cardNumber"),
+                        expiryDate = obj.optString("expiryDate"),
+                        cvv2 = obj.optString("cvv2"),
                         accountNumber = obj.optString("accountNumber"),
                         shebaNumber = obj.optString("shebaNumber"),
                         accentIndex = obj.optInt("accentIndex", 0)
@@ -53,7 +59,10 @@ object BankCardStore {
             val obj = JSONObject().apply {
                 put("id", card.id)
                 put("bankName", card.bankName)
+                put("holderName", card.holderName)
                 put("cardNumber", card.cardNumber)
+                put("expiryDate", card.expiryDate)
+                put("cvv2", card.cvv2)
                 put("accountNumber", card.accountNumber)
                 put("shebaNumber", card.shebaNumber)
                 put("accentIndex", card.accentIndex)
@@ -95,6 +104,19 @@ object BankCardStore {
         return if (digits.length >= 4) "•••• ${digits.takeLast(4)}"
         else if (digits.isNotEmpty()) digits
         else "•••• ••••"
+    }
+
+    fun maskedFullCardNumber(raw: String): String {
+        val digits = normalizeDigits(raw).filter { it.isDigit() }
+        return when {
+            digits.length >= 16 -> "•••• •••• •••• ${digits.takeLast(4)}"
+            digits.length >= 4 -> {
+                val maskedPrefix = "•".repeat(digits.length - 4) + digits.takeLast(4)
+                maskedPrefix.chunked(4).joinToString(" ")
+            }
+            digits.isNotEmpty() -> digits
+            else -> "•••• •••• •••• ••••"
+        }
     }
 
     fun formatSheba(raw: String): String {
