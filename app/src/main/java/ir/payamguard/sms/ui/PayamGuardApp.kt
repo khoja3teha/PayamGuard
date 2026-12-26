@@ -7101,7 +7101,7 @@ private fun NewMessageDialog(
                                 )
                                 if (cleanQuery.isNotEmpty()) {
                                     Text(
-                                        text = if (isEnglish) "Tap Next to message "$cleanQuery" directly"
+                                        text = if (isEnglish) "Tap Next to message \"$cleanQuery\" directly"
                                         else "برای ارسال مستقیم به «$cleanQuery» دکمه بعدی را بزنید",
                                         color = pal.secondaryInk.copy(alpha = 0.75f),
                                         fontSize = 11.5.sp,
