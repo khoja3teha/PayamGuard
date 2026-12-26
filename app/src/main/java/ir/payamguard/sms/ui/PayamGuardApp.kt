@@ -113,6 +113,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import ir.payamguard.sms.data.AppSettings
 import ir.payamguard.sms.data.BackupPreviewInfo
 import ir.payamguard.sms.data.BankCardStore
 import ir.payamguard.sms.data.OfflineBackupManager
@@ -981,7 +982,7 @@ fun PayamGuardApp(
                         val isEnFab = settings.language == "en"
                         val liquidActions = remember(isEnFab, pendingScheduledCount, trashedSmsList.size) {
                             listOf(
-                                LiquidActionItem(
+                                LiquidFabMenuItem(
                                     id = "new_sms",
                                     label = if (isEnFab) "New Message" else "پیام جدید",
                                     subtitle = if (isEnFab) "Start a direct SMS chat" else "ارسال پیامک به مخاطب یا شماره",
@@ -989,7 +990,7 @@ fun PayamGuardApp(
                                     tint = Color(0xFF38BDF8),
                                     onSelect = { showNewMessageDialog = true }
                                 ),
-                                LiquidActionItem(
+                                LiquidFabMenuItem(
                                     id = "scheduled_sms",
                                     label = if (isEnFab) "Scheduled SMS" else "پیام زمان‌بندی‌شده",
                                     subtitle = if (isEnFab) "Send automatically at exact time" else "ارسال خودکار در تاریخ و ساعت دقیق",
@@ -998,7 +999,7 @@ fun PayamGuardApp(
                                     badge = if (pendingScheduledCount > 0) "$pendingScheduledCount" else null,
                                     onSelect = { subView = HomeSubView.SCHEDULED }
                                 ),
-                                LiquidActionItem(
+                                LiquidFabMenuItem(
                                     id = "bulk_sms",
                                     label = if (isEnFab) "Bulk / Group SMS" else "پیام گروهی",
                                     subtitle = if (isEnFab) "Send to multiple contacts cleanly" else "ارسال هم‌زمان به چند مخاطب",
@@ -1006,7 +1007,7 @@ fun PayamGuardApp(
                                     tint = Color(0xFF34D399),
                                     onSelect = { subView = HomeSubView.BULK_SMS }
                                 ),
-                                LiquidActionItem(
+                                LiquidFabMenuItem(
                                     id = "smart_cleaner",
                                     label = if (isEnFab) "Smart Cleaner" else "پاک‌سازی هوشمند",
                                     subtitle = if (isEnFab) "Clear expired OTPs & ads safely" else "حذف امن رمزهای پویا و تبلیغات",
@@ -1398,6 +1399,14 @@ private fun ConversationListScreen(
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
     val unreadConvsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+    val pinnedOrderIndexMap = remember(settings.pinnedOrderCsv) {
+        settings.pinnedOrderCsv
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .withIndex()
+            .associate { it.value to it.index }
+    }
 
     val filtered = remember(conversations, searchQuery, quickFilter, isArchiveFolder) {
         val base = if (isArchiveFolder) conversations else when (quickFilter) {
@@ -1585,14 +1594,6 @@ private fun ConversationListScreen(
                 cal.timeInMillis
             }
             val activeSortMode = if (isArchiveFolder) "RECENT" else settings.inboxSortOrder
-            val pinnedOrderIndexMap = remember(settings.pinnedOrderCsv) {
-                settings.pinnedOrderCsv
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .withIndex()
-                    .associate { it.value to it.index }
-            }
             val pinnedGroup = filtered
                 .filter { it.isPinned }
                 .sortedWith(

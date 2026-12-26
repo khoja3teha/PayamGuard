@@ -331,8 +331,8 @@ private fun buildBeuiPrimaryPath(tabKey: String, s: Float, ox: Float, oy: Float)
                 addRoundRect(
                     RoundRect(
                         rect = Rect(x(4.4f), y(9.0f), x(19.6f), y(19.4f)),
-                        bottomLeftCornerRadius = CornerRadius(2.4f * s, 2.4f * s),
-                        bottomRightCornerRadius = CornerRadius(2.4f * s, 2.4f * s)
+                        bottomLeft = CornerRadius(2.4f * s, 2.4f * s),
+                        bottomRight = CornerRadius(2.4f * s, 2.4f * s)
                     )
                 )
             }

@@ -56,7 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class LiquidActionItem(
+data class LiquidFabMenuItem(
     val id: String,
     val label: String,
     val subtitle: String = "",
@@ -68,7 +68,7 @@ data class LiquidActionItem(
 
 @Composable
 fun LiquidActionMenuOverlay(
-    items: List<LiquidActionItem>,
+    items: List<LiquidFabMenuItem>,
     modifier: Modifier = Modifier,
     triggerModifier: Modifier = Modifier
 ) {
