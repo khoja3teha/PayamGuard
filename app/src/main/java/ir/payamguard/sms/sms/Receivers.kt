@@ -2,6 +2,7 @@ package ir.payamguard.sms.sms
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.os.PowerManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -101,22 +102,23 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         val wantsOverlay = popupMode == "MASCOT_ISLAND" || popupMode == "CLASSIC"
                         if (shouldNotify) {
                             val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                            val isLocked = keyguard?.isKeyguardLocked == true
-                            if (!isLocked && wantsOverlay && NotificationHelper.canDrawOverlays(context)) {
-                                FloatingSmsOverlayService.show(
-                                    context = context,
-                                    address = address,
-                                    displayName = displayName,
-                                    body = body,
-                                    startAsBubble = settings.floatingBubbleIconEnabled,
-                                    popupStyle = popupMode,
-                                    mascotPosition = settings.popupMascotPosition,
-                                    timestamp = timestamp
-                                )
-                            } else if (isLocked && settings.popupShowOnLockScreen && settings.lockScreenNotifMode != "HIDDEN") {
-                                launchIncomingPopup(context, address, displayName, body, timestamp)
-                            } else if (!isLocked && wantsOverlay) {
-                                launchIncomingPopup(context, address, displayName, body, timestamp)
+                            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                            val isLockedOrScreenOff = keyguard?.isKeyguardLocked == true || powerManager?.isInteractive == false
+                            if (!isLockedOrScreenOff && wantsOverlay) {
+                                if (NotificationHelper.canDrawOverlays(context)) {
+                                    FloatingSmsOverlayService.show(
+                                        context = context,
+                                        address = address,
+                                        displayName = displayName,
+                                        body = body,
+                                        startAsBubble = settings.floatingBubbleIconEnabled,
+                                        popupStyle = popupMode,
+                                        mascotPosition = settings.popupMascotPosition,
+                                        timestamp = timestamp
+                                    )
+                                } else {
+                                    launchIncomingPopup(context, address, displayName, body, timestamp)
+                                }
                             }
                         }
                     }

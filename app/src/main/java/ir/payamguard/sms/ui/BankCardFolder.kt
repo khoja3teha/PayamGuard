@@ -161,15 +161,13 @@ fun BankCardContourArtwork(
     modifier: Modifier = Modifier
 ) {
     val gradColors = bankFolderGradients[card.accentIndex.coerceIn(0, bankFolderGradients.lastIndex)]
-    val topLabel = remember(card.holderName, card.bankName, isEnglish) {
+    val topLabel = remember(card.holderName, isEnglish) {
         card.holderName.trim().ifBlank {
-            card.bankName.trim().ifBlank { if (isEnglish) "BANK CARD" else "کارت بانکی" }
+            if (isEnglish) "CARD NUMBER" else "شماره کارت"
         }.uppercase()
     }
-    val bottomBrand = remember(card.bankName, card.holderName) {
-        if (card.holderName.isNotBlank() && card.bankName.isNotBlank()) card.bankName.trim()
-        else if (card.bankName.isNotBlank()) card.bankName.trim()
-        else "Amessages"
+    val bottomBrand = remember(card.bankName, isEnglish) {
+        card.bankName.trim().ifBlank { if (isEnglish) "Bank Card" else "کارت بانکی" }
     }
 
     val rawDigits = remember(card.cardNumber) { card.cardNumber.filter { it.isDigit() } }
@@ -182,9 +180,16 @@ fun BankCardContourArtwork(
     }
     val suffixLen = if (rawDigits.length >= 4) 4 else 0
 
-    val expiryText = card.expiryDate.trim().ifBlank { "••/••" }
-    val cvvRevealed = card.cvv2.trim().ifBlank { "•••" }
-    val cvvMasked = "•".repeat(cvvRevealed.length.coerceIn(3, 4))
+    val cleanAcc = remember(card.accountNumber) { card.accountNumber.trim() }
+    val maskedAcc = remember(cleanAcc) {
+        if (cleanAcc.length >= 4) "••••${cleanAcc.takeLast(4)}" else cleanAcc
+    }
+    val formattedSheba = remember(card.shebaNumber) {
+        if (card.shebaNumber.isNotBlank()) BankCardStore.formatSheba(card.shebaNumber) else ""
+    }
+    val shortSheba = remember(formattedSheba) {
+        if (formattedSheba.length >= 6) "IR…${formattedSheba.takeLast(4)}" else formattedSheba
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
@@ -294,46 +299,47 @@ fun BankCardContourArtwork(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = cardW * 0.07f, bottom = cardH * 0.10f),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = if (isEnglish) "EXPIRY" else "انقضا",
-                        color = Color.White.copy(alpha = 0.42f),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.4.sp
-                    )
-                    Text(
-                        text = expiryText,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "CVV2",
-                        color = Color.White.copy(alpha = 0.42f),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.4.sp
-                    )
-                    BankDigitSwapText(
-                        value = if (detailsVisible) cvvRevealed else cvvMasked,
-                        revealed = detailsVisible,
-                        suffixLength = 0,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.2.sp,
-                        prefixColor = Color.White.copy(alpha = 0.92f),
-                        suffixColor = Color.White.copy(alpha = 0.92f)
-                    )
+            if (cleanAcc.isNotBlank() || shortSheba.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = cardW * 0.07f, bottom = cardH * 0.10f),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (cleanAcc.isNotBlank()) {
+                        Text(
+                            text = if (isEnglish) "ACCOUNT" else "شماره حساب",
+                            color = Color.White.copy(alpha = 0.44f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.2.sp
+                        )
+                        BankDigitSwapText(
+                            value = if (detailsVisible) cleanAcc else maskedAcc,
+                            revealed = detailsVisible,
+                            suffixLength = if (cleanAcc.length >= 4) 4 else 0,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 0.8.sp,
+                            prefixColor = Color.White.copy(alpha = 0.88f),
+                            suffixColor = Color.White.copy(alpha = 0.92f)
+                        )
+                    } else {
+                        Text(
+                            text = if (isEnglish) "SHEBA" else "شماره شبا",
+                            color = Color.White.copy(alpha = 0.44f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.2.sp
+                        )
+                        Text(
+                            text = shortSheba,
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -420,7 +426,7 @@ fun BankCardFolderHero(
         label = "folder_flap_y"
     )
     val frontFlapAlpha by animateFloatAsState(
-        targetValue = if (detailsVisible) 0.14f else 1f,
+        targetValue = if (detailsVisible) 0f else 1f,
         animationSpec = tween(durationMillis = 260),
         label = "folder_flap_alpha"
     )

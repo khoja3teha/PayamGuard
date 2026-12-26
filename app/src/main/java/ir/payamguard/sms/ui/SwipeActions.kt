@@ -347,6 +347,7 @@ fun MailSwipeActionsRow(
                         val slop = viewConfiguration.touchSlop.coerceAtLeast(24f)
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            if (down.isConsumed) return@awaitEachGesture
                             var lockedAxis = 0 // 0 = undecided, 1 = horizontal swipe, 2 = vertical scroll
                             var totalDx = 0f
                             var totalDy = 0f

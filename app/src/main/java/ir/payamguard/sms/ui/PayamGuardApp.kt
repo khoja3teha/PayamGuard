@@ -942,6 +942,7 @@ fun PayamGuardApp(
                                 isEnglish = isEn,
                                 isCollapsed = settings.tabBarAutoCollapseOnScroll && isDockCollapsedByScroll,
                                 monochromeGlass = settings.tabBarGlassMonochrome,
+                                hasUnreadBadge = conversations.any { it.unreadCount > 0 },
                                 composeButtonModifier = Modifier.onGloballyPositioned {
                                     if (isDualGlassDock) tourAnchors["fab_compose"] = it.boundsInRoot()
                                 },
@@ -1396,6 +1397,7 @@ private fun ConversationListScreen(
     val scope = rememberCoroutineScope()
 
     var archiveRevealed by remember { mutableStateOf(false) }
+    var isDraggingPinned by remember { mutableStateOf(false) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
     val unreadConvsCount = remember(conversations) { conversations.count { it.unreadCount > 0 } }
@@ -1508,11 +1510,12 @@ private fun ConversationListScreen(
 
         LazyColumn(
             state = listState,
+            userScrollEnabled = !isDraggingPinned,
             contentPadding = PaddingValues(top = if (!isArchiveFolder) 26.dp else 6.dp, bottom = if (HomeTabBarStyle.fromId(settings.tabBarStyle) == HomeTabBarStyle.GLASS_DUAL_DOCK) 136.dp else 108.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull) {
-                    if (!settings.archiveOnTopPull || isArchiveFolder) return@pointerInput
+                .pointerInput(listState.firstVisibleItemIndex, settings.archiveOnTopPull, isDraggingPinned) {
+                    if (!settings.archiveOnTopPull || isArchiveFolder || isDraggingPinned) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -1725,7 +1728,11 @@ private fun ConversationListScreen(
                             itemLabel = { it.displayName },
                             reorderEnabled = selectedAddresses.isEmpty() && searchQuery.isBlank(),
                             isEnglish = isEnList,
-                            onReorderCommit = { orderedNorms -> viewModel.updatePinnedOrder(orderedNorms) }
+                            onReorderCommit = { orderedNorms -> viewModel.updatePinnedOrder(orderedNorms) },
+                            onDraggingChange = { dragging ->
+                                isDraggingPinned = dragging
+                                if (dragging) openSwipeRowKey = null
+                            }
                         ) { item, isDraggingItem, dragHandle ->
                             InboxConversationItemRow(
                                 item = item,
@@ -1737,7 +1744,7 @@ private fun ConversationListScreen(
                                 strings = strings,
                                 openSwipeRowKey = openSwipeRowKey,
                                 onOpenSwipeRowChange = { openSwipeRowKey = it },
-                                swipeEnabled = selectedAddresses.isEmpty() && !isDraggingItem,
+                                swipeEnabled = selectedAddresses.isEmpty() && !isDraggingPinned && !isDraggingItem,
                                 dragHandle = dragHandle,
                                 onToggleSelect = {
                                     if (selectedAddresses.contains(item.address)) selectedAddresses.remove(item.address)
@@ -2695,26 +2702,11 @@ fun ConversationScreen(
                                 if (isDarkTheme) Color(0xFFF3ECE6) else Color(0xFF111111)
                             }
                             val showMinimalCopyBtn = msg.body.isNotBlank() && multiSelectedMsgIds.isEmpty()
-                            val putBubbleFirst = (isSent && isRtlLayout) || (!isSent && !isRtlLayout)
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                            if (showMinimalCopyBtn && !putBubbleFirst) {
-                                MotionCopyButton(
-                                    value = msg.body,
-                                    isDarkTheme = isDarkTheme,
-                                    isEnglish = settings.language == "en",
-                                    sound = true,
-                                    showLabel = true,
-                                    modifier = Modifier.padding(top = 3.dp)
-                                )
-                            }
                             Column(
                                 horizontalAlignment = if (isSent) AbsoluteAlignment.Right else AbsoluteAlignment.Left,
-                                modifier = Modifier.widthIn(max = 278.dp)
+                                modifier = Modifier.widthIn(max = 310.dp)
                             ) {
-                            Box(modifier = Modifier.widthIn(max = 278.dp)) {
+                            Box(modifier = Modifier.widthIn(max = 310.dp)) {
                             Surface(
                                 color = finalBubbleBg,
                                 contentColor = finalBubbleTextColor,
@@ -2734,7 +2726,15 @@ fun ConversationScreen(
                                         onLongClick = { selectedMessageForMenu = msg }
                                     )
                             ) {
-                                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                                Box {
+                                Column(
+                                    Modifier.padding(
+                                        start = 14.dp,
+                                        end = if (showMinimalCopyBtn) 25.dp else 14.dp,
+                                        top = 9.dp,
+                                        bottom = 9.dp
+                                    )
+                                ) {
                                     InteractiveSmsBodyText(
                                         body = msg.body,
                                         textColor = finalBubbleTextColor,
@@ -2862,6 +2862,20 @@ fun ConversationScreen(
                                         Icon(Icons.Default.Star, null, modifier = Modifier.size(14.dp))
                                     }
                                 }
+                                if (showMinimalCopyBtn) {
+                                    MotionCopyButton(
+                                        value = msg.body,
+                                        isDarkTheme = isDarkTheme,
+                                        isEnglish = settings.language == "en",
+                                        bubbleInkColor = finalBubbleTextColor,
+                                        sound = true,
+                                        showLabel = true,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 4.dp, end = 4.dp)
+                                    )
+                                }
+                                }
                             }
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = isHearted,
@@ -2905,17 +2919,6 @@ fun ConversationScreen(
                                     timeText = shortTime,
                                     isDarkTheme = isDarkTheme,
                                     isEnglish = settings.language == "en"
-                                )
-                            }
-                            }
-                            if (showMinimalCopyBtn && putBubbleFirst) {
-                                MotionCopyButton(
-                                    value = msg.body,
-                                    isDarkTheme = isDarkTheme,
-                                    isEnglish = settings.language == "en",
-                                    sound = true,
-                                    showLabel = true,
-                                    modifier = Modifier.padding(top = 3.dp)
                                 )
                             }
                             }
@@ -3980,7 +3983,7 @@ private fun CategorizedSettingsScreen(
                         }
                     }
                     Text(
-                        text = if (isEn) "Version 2.0.6" else "نسخه ۲.۰.۶",
+                        text = if (isEn) "Version 2.0.7" else "نسخه ۲.۰.۷",
                         color = BeuiSettingsTokens.secondaryInk(),
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
@@ -4421,6 +4424,7 @@ private fun CategorizedSettingsScreen(
                                 isEnglish = isEn,
                                 isCollapsed = previewCollapsed,
                                 monochromeGlass = settings.tabBarGlassMonochrome,
+                                hasUnreadBadge = true,
                                 onNewMessage = {
                                     SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
                                     previewCollapsed = !previewCollapsed
@@ -5119,14 +5123,6 @@ private fun CategorizedSettingsScreen(
                                     checked = settings.floatingBubbleIconEnabled
                                 ) { v -> viewModel.updateSettings { it.copy(floatingBubbleIconEnabled = v) } }
                             }
-
-                            BeuiRowDivider()
-                            BeuiToggleRow(
-                                icon = Icons.Default.Lock,
-                                title = if (isEn) "Show on Lock Screen" else "نمایش پاپ‌آپ روی صفحه قفل",
-                                subtitle = if (isEn) "Wake screen and show incoming popup while locked" else "نمایش پنجره پیامک جدید روی صفحه قفل",
-                                checked = settings.popupShowOnLockScreen
-                            ) { v -> viewModel.updateSettings { it.copy(popupShowOnLockScreen = v) } }
 
                             if (isOverlayMode) {
                                 BeuiRowDivider()

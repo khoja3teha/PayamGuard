@@ -110,7 +110,7 @@ fun BeuiWaveSlider(
             lastTickBar = currentBar
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (latestSound) {
-                SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK, forcePreview = true)
+                SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK)
             }
         }
         latestOnChange(nextVal)
@@ -151,9 +151,13 @@ fun BeuiWaveSlider(
                     },
                     onDragEnd = {
                         isPressed = false
+                        SoundEffectsManager.cancelPendingTicks()
                         latestOnFinished()
                     },
-                    onDragCancel = { isPressed = false }
+                    onDragCancel = {
+                        isPressed = false
+                        SoundEffectsManager.cancelPendingTicks()
+                    }
                 )
             }
     ) {

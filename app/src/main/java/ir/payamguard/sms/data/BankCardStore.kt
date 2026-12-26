@@ -10,8 +10,6 @@ data class SavedBankCard(
     val bankName: String,
     val holderName: String = "",
     val cardNumber: String = "",
-    val expiryDate: String = "",
-    val cvv2: String = "",
     val accountNumber: String = "",
     val shebaNumber: String = "",
     val accentIndex: Int = 0
@@ -39,8 +37,6 @@ object BankCardStore {
                         bankName = obj.optString("bankName"),
                         holderName = obj.optString("holderName"),
                         cardNumber = obj.optString("cardNumber"),
-                        expiryDate = obj.optString("expiryDate"),
-                        cvv2 = obj.optString("cvv2"),
                         accountNumber = obj.optString("accountNumber"),
                         shebaNumber = obj.optString("shebaNumber"),
                         accentIndex = obj.optInt("accentIndex", 0)
@@ -61,8 +57,6 @@ object BankCardStore {
                 put("bankName", card.bankName)
                 put("holderName", card.holderName)
                 put("cardNumber", card.cardNumber)
-                put("expiryDate", card.expiryDate)
-                put("cvv2", card.cvv2)
                 put("accountNumber", card.accountNumber)
                 put("shebaNumber", card.shebaNumber)
                 put("accentIndex", card.accentIndex)

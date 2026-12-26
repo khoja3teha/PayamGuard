@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tag
@@ -447,23 +446,6 @@ fun BankCardsManagementScreen(
                         onCopy = { copyTextToClipboard(context, "Holder", activeCard.holderName, isEnglish) }
                     )
                 }
-                if (activeCard.expiryDate.isNotBlank() || activeCard.cvv2.isNotBlank()) {
-                    BeuiRowDivider()
-                    CardDetailCopyRow(
-                        icon = Icons.Default.Lock,
-                        label = if (isEnglish) "Expiry · CVV2" else "انقضا · CVV2",
-                        value = buildString {
-                            append(activeCard.expiryDate.ifBlank { "••/••" })
-                            append("   ·   CVV2: ")
-                            append(if (showDetails) activeCard.cvv2.ifBlank { "—" } else "•••")
-                        },
-                        onCopy = {
-                            if (activeCard.cvv2.isNotBlank()) {
-                                copyTextToClipboard(context, "CVV2", activeCard.cvv2, isEnglish)
-                            }
-                        }
-                    )
-                }
             }
 
             // Manage Card Actions (Edit / Delete / Add New)
@@ -777,8 +759,6 @@ private fun AddEditBankCardDialog(
     var bankName by remember(initial) { mutableStateOf(initial?.bankName.orEmpty()) }
     var holderName by remember(initial) { mutableStateOf(initial?.holderName.orEmpty()) }
     var cardNumber by remember(initial) { mutableStateOf(initial?.cardNumber.orEmpty()) }
-    var expiryDate by remember(initial) { mutableStateOf(initial?.expiryDate.orEmpty()) }
-    var cvv2 by remember(initial) { mutableStateOf(initial?.cvv2.orEmpty()) }
     var accountNumber by remember(initial) { mutableStateOf(initial?.accountNumber.orEmpty()) }
     var shebaNumber by remember(initial) { mutableStateOf(initial?.shebaNumber.orEmpty()) }
     var accentIndex by remember(initial) { mutableIntStateOf(initial?.accentIndex ?: 0) }
@@ -833,28 +813,6 @@ private fun AddEditBankCardDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = expiryDate,
-                        onValueChange = { expiryDate = it.filter { ch -> ch.isDigit() || ch == '/' }.take(7) },
-                        label = { Text(if (isEnglish) "Expiry" else "انقضا") },
-                        placeholder = { Text("08/29") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = cvv2,
-                        onValueChange = { cvv2 = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = { Text("CVV2") },
-                        placeholder = { Text("123") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(0.9f)
-                    )
-                }
                 OutlinedTextField(
                     value = accountNumber,
                     onValueChange = { accountNumber = it.filter { ch -> ch.isDigit() || ch == '-' || ch == '.' }.take(28) },
@@ -916,8 +874,6 @@ private fun AddEditBankCardDialog(
                                 bankName = bankName.trim(),
                                 holderName = holderName.trim(),
                                 cardNumber = cardNumber.trim(),
-                                expiryDate = expiryDate.trim(),
-                                cvv2 = cvv2.trim(),
                                 accountNumber = accountNumber.trim(),
                                 shebaNumber = shebaNumber.trim(),
                                 accentIndex = accentIndex

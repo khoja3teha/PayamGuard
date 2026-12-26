@@ -86,7 +86,7 @@ data class MagnifyingDockItem(
     val key: String,
     val label: String,
     val icon: ImageVector,
-    val iconPackId: String = "BLUEPRINT"
+    val iconPackId: String = "ADAPTIVE_MINIMAL"
 )
 
 /**

@@ -208,8 +208,8 @@ fun ChatMessageScrollerRail(
                         detectVerticalDragGestures(
                             onDragStart = { offset -> isScrubbing = true; jumpFromRailY(offset.y, smooth = false) },
                             onVerticalDrag = { change, _ -> change.consume(); jumpFromRailY(change.position.y, smooth = false) },
-                            onDragEnd = { isScrubbing = false },
-                            onDragCancel = { isScrubbing = false }
+                            onDragEnd = { isScrubbing = false; SoundEffectsManager.cancelPendingTicks() },
+                            onDragCancel = { isScrubbing = false; SoundEffectsManager.cancelPendingTicks() }
                         )
                     }
                     .padding(vertical = 12.dp)

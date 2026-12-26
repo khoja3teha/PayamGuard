@@ -161,7 +161,7 @@ fun LiquidActionMenuOverlay(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 104.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
             horizontalAlignment = Alignment.Start
         ) {
             if (clampedP > 0.02f) {

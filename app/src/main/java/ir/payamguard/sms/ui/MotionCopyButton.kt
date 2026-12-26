@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -58,6 +59,7 @@ fun MotionCopyButton(
     isDarkTheme: Boolean,
     isEnglish: Boolean,
     modifier: Modifier = Modifier,
+    bubbleInkColor: Color? = null,
     sound: Boolean = true,
     showLabel: Boolean = true,
     alwaysShowLabel: Boolean = false,
@@ -72,41 +74,35 @@ fun MotionCopyButton(
     LaunchedEffect(copyNonce) {
         if (copyNonce > 0) {
             copied = true
-            delay(1650L)
+            delay(1500L)
             copied = false
         }
     }
 
-    val confirmedGreen = Color(0xFF10B981)
+    val isLightInk = (bubbleInkColor?.luminance() ?: if (isDarkTheme) 0.9f else 0.1f) > 0.5f
+    val confirmedGreen = if (isLightInk) Color(0xFF34D399) else Color(0xFF059669)
+    val confirmedBg = if (isLightInk) Color(0xD9111827) else Color(0xE6FFFFFF)
+
     val containerBg by animateColorAsState(
-        targetValue = when {
-            copied -> confirmedGreen.copy(alpha = if (isDarkTheme) 0.22f else 0.14f)
-            isDarkTheme -> Color.White.copy(alpha = 0.06f)
-            else -> Color.Black.copy(alpha = 0.045f)
-        },
-        animationSpec = tween(200),
+        targetValue = if (copied) confirmedBg else Color.Transparent,
+        animationSpec = tween(180),
         label = "copy_btn_bg"
     )
     val containerBorder by animateColorAsState(
-        targetValue = when {
-            copied -> confirmedGreen.copy(alpha = 0.55f)
-            isDarkTheme -> Color.White.copy(alpha = 0.11f)
-            else -> Color.Black.copy(alpha = 0.08f)
-        },
-        animationSpec = tween(200),
+        targetValue = if (copied) confirmedGreen.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(180),
         label = "copy_btn_border"
     )
+    val idleTint = bubbleInkColor?.copy(alpha = 0.36f)
+        ?: if (isDarkTheme) Color.White.copy(alpha = 0.42f) else Color(0xFF4B5563).copy(alpha = 0.55f)
+
     val contentTint by animateColorAsState(
-        targetValue = when {
-            copied -> confirmedGreen
-            isDarkTheme -> Color.White.copy(alpha = 0.52f)
-            else -> Color(0xFF4B5563).copy(alpha = 0.68f)
-        },
-        animationSpec = tween(180),
+        targetValue = if (copied) confirmedGreen else idleTint,
+        animationSpec = tween(160),
         label = "copy_btn_tint"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (copied) 1.04f else 1f,
+        targetValue = if (copied) 1.05f else 1f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 480f),
         label = "copy_btn_scale"
     )
@@ -115,12 +111,12 @@ fun MotionCopyButton(
 
     Row(
         modifier = modifier
-            .height(25.dp)
+            .height(19.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clip(CircleShape)
             .background(containerBg)
-            .border(0.65.dp, containerBorder, CircleShape)
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f))
+            .border(if (copied) 0.6.dp else 0.dp, containerBorder, CircleShape)
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -133,15 +129,15 @@ fun MotionCopyButton(
                 copyNonce++
                 onCopied()
             }
-            .padding(horizontal = if (labelVisible) 8.dp else 6.dp),
+            .padding(horizontal = if (labelVisible) 6.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         AnimatedContent(
             targetState = copied,
             transitionSpec = {
-                (scaleIn(initialScale = 0.55f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f)) + fadeIn(tween(140))) togetherWith
-                    (scaleOut(targetScale = 0.55f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                (scaleIn(initialScale = 0.55f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f)) + fadeIn(tween(130))) togetherWith
+                    (scaleOut(targetScale = 0.55f, animationSpec = tween(100)) + fadeOut(tween(100)))
             },
             label = "copy_btn_icon"
         ) { isDone ->
@@ -149,19 +145,19 @@ fun MotionCopyButton(
                 imageVector = if (isDone) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                 contentDescription = if (isDone) (if (isEnglish) "Copied" else "کپی شد") else (if (isEnglish) "Copy" else "کپی"),
                 tint = contentTint,
-                modifier = Modifier.size(12.5.dp)
+                modifier = Modifier.size(10.5.dp)
             )
         }
 
         AnimatedVisibility(
             visible = labelVisible,
-            enter = fadeIn(tween(150)) + expandHorizontally(animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f), expandFrom = Alignment.Start),
-            exit = fadeOut(tween(110)) + shrinkHorizontally(animationSpec = tween(150), shrinkTowards = Alignment.Start)
+            enter = fadeIn(tween(140)) + expandHorizontally(animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f), expandFrom = Alignment.Start),
+            exit = fadeOut(tween(100)) + shrinkHorizontally(animationSpec = tween(140), shrinkTowards = Alignment.Start)
         ) {
             Text(
                 text = if (copied) (if (isEnglish) "Copied" else "کپی شد") else (if (isEnglish) "Copy" else "کپی"),
                 color = contentTint,
-                fontSize = 10.5.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )

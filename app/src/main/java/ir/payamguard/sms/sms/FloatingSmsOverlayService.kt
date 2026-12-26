@@ -1,6 +1,8 @@
 package ir.payamguard.sms.sms
 
+import android.app.KeyguardManager
 import android.app.Service
+import android.os.PowerManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -140,6 +142,15 @@ class FloatingSmsOverlayService : Service() {
 
         val startAsBubble = intent.getBooleanExtra(EXTRA_START_AS_BUBBLE, false)
         val isDemoStack = intent.getBooleanExtra(EXTRA_DEMO_STACK, false)
+
+        if (!isDemoStack) {
+            val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (keyguard?.isKeyguardLocked == true || powerManager?.isInteractive == false) {
+                if (pendingQueue.isEmpty()) stopSelf()
+                return START_NOT_STICKY
+            }
+        }
 
         if (isDemoStack) {
             pendingQueue.clear()

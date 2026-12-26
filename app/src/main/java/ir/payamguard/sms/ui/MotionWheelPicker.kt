@@ -110,7 +110,7 @@ fun MotionWheelPicker(
                     lastReportedIdx = idx
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     if (latestSound) {
-                        SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK, forcePreview = true)
+                        SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK)
                     }
                     latestOnChange(idx)
                 }

@@ -27,6 +27,7 @@ fun BeuiTabBarGlyph(
     item: MagnifyingDockItem,
     tint: Color,
     isSelected: Boolean = false,
+    showStaticUnreadDot: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     BeuiTabIcon(
@@ -34,6 +35,7 @@ fun BeuiTabBarGlyph(
         pack = HomeTabBarIconPack.fromId(item.iconPackId),
         tint = tint,
         isSelected = isSelected,
+        showStaticUnreadDot = showStaticUnreadDot,
         modifier = modifier
     )
 }
@@ -44,6 +46,7 @@ fun BeuiTabIcon(
     pack: HomeTabBarIconPack,
     tint: Color,
     isSelected: Boolean = false,
+    showStaticUnreadDot: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -67,11 +70,30 @@ fun BeuiTabIcon(
 
         val primaryPath = buildBeuiPrimaryPath(tabKey, s, ox, oy)
         val detailPaths = buildBeuiDetailPaths(tabKey, s, ox, oy)
-        val hasUnreadBadge = tabKey == "UNREAD"
+        val hasUnreadBadge = tabKey == "UNREAD" && showStaticUnreadDot
         val badgeCenter = pt(19.2f, 5.4f)
         val badgeRadius = 2.4f * s
 
         when (pack) {
+            HomeTabBarIconPack.ADAPTIVE_MINIMAL -> {
+                if (isSelected) {
+                    drawPath(primaryPath, color = tint)
+                    val innerCut = Stroke(width = 1.75f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    detailPaths.forEach { dp -> drawPath(dp, color = cutoutCol, style = innerCut) }
+                    if (hasUnreadBadge) {
+                        drawCircle(cutoutCol, badgeRadius * 1.32f, badgeCenter)
+                        drawCircle(tint, badgeRadius * 0.90f, badgeCenter)
+                    }
+                } else {
+                    val cleanStroke = Stroke(width = 1.78f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    drawPath(primaryPath, color = tint, style = cleanStroke)
+                    detailPaths.forEach { dp -> drawPath(dp, color = tint, style = cleanStroke) }
+                    if (hasUnreadBadge) {
+                        drawCircle(tint, badgeRadius * 0.85f, badgeCenter)
+                    }
+                }
+            }
+
             HomeTabBarIconPack.BLUEPRINT -> {
                 val guideSquare = Stroke(width = 0.55f * s)
                 val guideThin = Stroke(width = 0.45f * s)

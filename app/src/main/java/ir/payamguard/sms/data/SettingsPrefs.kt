@@ -20,11 +20,11 @@ data class AppSettings(
     val fontFamily: String = "DEFAULT",
     val fontScale: Float = 1.0f,
     val chatFontScale: Float = 1.0f,
-    val tabBarOpacity: Float = 0.72f,
-    val tabBarStyle: String = "GLASS_DUAL_DOCK", // "GLASS_DUAL_DOCK", "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
+    val tabBarOpacity: Float = 0.94f,
+    val tabBarStyle: String = "MINIMAL_PILL", // "MINIMAL_PILL", "GLASS_DUAL_DOCK", "FLIP_3D", "GLOW_TRAIL", "PARTICLE_GATHER", "ELASTIC_STRING", "SEESAW_TILT", "SLOT_REEL", "MAGNIFYING"
     val tabBarAutoCollapseOnScroll: Boolean = true,
     val tabBarGlassMonochrome: Boolean = true,
-    val tabBarIconPack: String = "BLUEPRINT", // "BLUEPRINT", "METALLIC_GLASS", "GLASS", "DITHER", "OUTLINE", "SOLID", "DUOTONE", "STICKER", "CLAY"
+    val tabBarIconPack: String = "ADAPTIVE_MINIMAL", // "ADAPTIVE_MINIMAL", "BLUEPRINT", "METALLIC_GLASS", "GLASS", "DITHER", "OUTLINE", "SOLID", "DUOTONE", "STICKER", "CLAY"
     val inboxSortOrder: String = "RECENT",  // "RECENT", "CONTACTS_FIRST", "UNREAD_FIRST", "BANK_FIRST", "NAME_ASC"
     val pinnedOrderCsv: String = "",
     // مرکز پاک‌سازی هوشمند و سطل زباله (آفلاین)
@@ -57,7 +57,6 @@ data class AppSettings(
     val notificationShowOtpAction: Boolean = true,
     val notificationDirectReplyEnabled: Boolean = true,
     val popupOnIncomingSms: Boolean = true,
-    val popupShowOnLockScreen: Boolean = false,
     val lockScreenNotifMode: String = "FULL", // "FULL", "SENDER_ONLY", "MINIMAL", "HIDDEN"
     val floatingBubbleIconEnabled: Boolean = false,
     val popupStyle: String = "SYSTEM_BANNER",     // "SYSTEM_BANNER", "MASCOT_ISLAND", "CLASSIC", "SHADE_ONLY"
@@ -131,23 +130,18 @@ class SettingsPrefs(context: Context) {
         val sysLang = defaultSystemLanguage()
         val defaultCal = if (sysLang == "fa") "JALALI" else "GREGORIAN"
         val defaultVoice = if (sysLang == "fa") "fa-IR" else "en-US"
-        var storedTabStyle = prefs.getString("tab_bar_style", "GLASS_DUAL_DOCK") ?: "GLASS_DUAL_DOCK"
-        if (!prefs.getBoolean("tab_bar_v204_migrated", false)) {
-            if (storedTabStyle == "FLIP_3D") {
-                storedTabStyle = "GLASS_DUAL_DOCK"
-                prefs.edit().putString("tab_bar_style", storedTabStyle).putBoolean("tab_bar_v204_migrated", true).apply()
-            } else {
-                prefs.edit().putBoolean("tab_bar_v204_migrated", true).apply()
-            }
-        }
-        var storedTabIconPack = prefs.getString("tab_bar_icon_pack", "BLUEPRINT") ?: "BLUEPRINT"
-        if (!prefs.getBoolean("tab_bar_icons_v206_migrated", false)) {
-            if (storedTabIconPack == "ROUNDED") {
-                storedTabIconPack = "BLUEPRINT"
-            }
+        var storedTabStyle = prefs.getString("tab_bar_style", "MINIMAL_PILL") ?: "MINIMAL_PILL"
+        var storedTabIconPack = prefs.getString("tab_bar_icon_pack", "ADAPTIVE_MINIMAL") ?: "ADAPTIVE_MINIMAL"
+        if (!prefs.getBoolean("tab_bar_v207_minimal_migrated", false)) {
+            storedTabStyle = "MINIMAL_PILL"
+            storedTabIconPack = "ADAPTIVE_MINIMAL"
             prefs.edit()
+                .putString("tab_bar_style", storedTabStyle)
                 .putString("tab_bar_icon_pack", storedTabIconPack)
+                .putBoolean("tab_bar_v204_migrated", true)
                 .putBoolean("tab_bar_icons_v206_migrated", true)
+            .putBoolean("tab_bar_v207_minimal_migrated", true)
+                .putBoolean("tab_bar_v207_minimal_migrated", true)
                 .apply()
         }
         return AppSettings(
@@ -162,7 +156,7 @@ class SettingsPrefs(context: Context) {
         fontFamily = prefs.getString("font_family", "DEFAULT") ?: "DEFAULT",
         fontScale = prefs.getFloat("font_scale", 1.0f),
         chatFontScale = prefs.getFloat("chat_font_scale", 1.0f),
-        tabBarOpacity = prefs.getFloat("tab_bar_opacity", 0.72f),
+        tabBarOpacity = prefs.getFloat("tab_bar_opacity", 0.94f),
         tabBarStyle = storedTabStyle,
         tabBarAutoCollapseOnScroll = prefs.getBoolean("tab_bar_auto_collapse", true),
         tabBarGlassMonochrome = prefs.getBoolean("tab_bar_glass_monochrome", true),
@@ -194,7 +188,6 @@ class SettingsPrefs(context: Context) {
         notificationShowOtpAction = prefs.getBoolean("notif_otp_action", true),
         notificationDirectReplyEnabled = prefs.getBoolean("notif_direct_reply", true),
         popupOnIncomingSms = prefs.getBoolean("popup_incoming_sms", true),
-        popupShowOnLockScreen = prefs.getBoolean("popup_lock_screen", false),
         lockScreenNotifMode = prefs.getString("notif_lock_screen_mode", if (prefs.getBoolean("notif_hide_body", false)) "MINIMAL" else "FULL") ?: "FULL",
         floatingBubbleIconEnabled = prefs.getBoolean("floating_bubble_icon", false),
         popupStyle = prefs.getString("popup_style", if (prefs.getBoolean("popup_incoming_sms", true)) "CLASSIC" else "SYSTEM_BANNER") ?: "SYSTEM_BANNER",
@@ -301,7 +294,6 @@ class SettingsPrefs(context: Context) {
             .putBoolean("notif_otp_action", s.notificationShowOtpAction)
             .putBoolean("notif_direct_reply", s.notificationDirectReplyEnabled)
             .putBoolean("popup_incoming_sms", s.popupOnIncomingSms)
-            .putBoolean("popup_lock_screen", s.popupShowOnLockScreen)
             .putString("notif_lock_screen_mode", s.lockScreenNotifMode)
             .putBoolean("floating_bubble_icon", s.floatingBubbleIconEnabled)
             .putString("popup_style", s.popupStyle)

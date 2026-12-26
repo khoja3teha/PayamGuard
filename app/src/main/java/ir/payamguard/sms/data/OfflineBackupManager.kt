@@ -72,7 +72,7 @@ object OfflineBackupManager {
             val root = JSONObject().apply {
                 put("format", FORMAT_TAG)
                 put("version", FORMAT_VERSION)
-                put("appVersion", "2.0.6")
+                put("appVersion", "2.0.7")
                 put("createdAt", System.currentTimeMillis())
             }
 
@@ -205,8 +205,6 @@ object OfflineBackupManager {
                         put("bankName", card.bankName)
                         put("holderName", card.holderName)
                         put("cardNumber", card.cardNumber)
-                        put("expiryDate", card.expiryDate)
-                        put("cvv2", card.cvv2)
                         put("accountNumber", card.accountNumber)
                         put("shebaNumber", card.shebaNumber)
                         put("accentIndex", card.accentIndex)
@@ -554,7 +552,6 @@ object OfflineBackupManager {
         put("notificationShowOtpAction", s.notificationShowOtpAction)
         put("notificationDirectReplyEnabled", s.notificationDirectReplyEnabled)
         put("popupOnIncomingSms", s.popupOnIncomingSms)
-        put("popupShowOnLockScreen", s.popupShowOnLockScreen)
         put("lockScreenNotifMode", s.lockScreenNotifMode)
         put("floatingBubbleIconEnabled", s.floatingBubbleIconEnabled)
         put("popupStyle", s.popupStyle)
@@ -648,7 +645,6 @@ object OfflineBackupManager {
         notificationShowOtpAction = o.optBoolean("notificationShowOtpAction", fallback.notificationShowOtpAction),
         notificationDirectReplyEnabled = o.optBoolean("notificationDirectReplyEnabled", fallback.notificationDirectReplyEnabled),
         popupOnIncomingSms = o.optBoolean("popupOnIncomingSms", fallback.popupOnIncomingSms),
-        popupShowOnLockScreen = o.optBoolean("popupShowOnLockScreen", fallback.popupShowOnLockScreen),
         lockScreenNotifMode = o.optString("lockScreenNotifMode", fallback.lockScreenNotifMode),
         floatingBubbleIconEnabled = o.optBoolean("floatingBubbleIconEnabled", fallback.floatingBubbleIconEnabled),
         popupStyle = o.optString("popupStyle", fallback.popupStyle),

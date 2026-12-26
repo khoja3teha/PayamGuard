@@ -13,7 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -44,13 +46,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,29 +75,52 @@ fun <T> SortablePinnedList(
     reorderEnabled: Boolean,
     isEnglish: Boolean,
     onReorderCommit: (List<String>) -> Unit,
+    onDraggingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     rowContent: @Composable (item: T, isDragging: Boolean, dragHandle: (@Composable () -> Unit)?) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val accent = LocalAppPaletteTokens.current.accent
 
     val latestOnCommit by rememberUpdatedState(onReorderCommit)
+    val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
+    val latestItemKey by rememberUpdatedState(itemKey)
+    val latestItemLabel by rememberUpdatedState(itemLabel)
 
     var workingItems by remember { mutableStateOf(items) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragDeltaY by remember { mutableFloatStateOf(0f) }
-    var orderBeforeDrag by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingCommittedOrder by remember { mutableStateOf<List<String>?>(null) }
 
     var undoPreviousOrder by remember { mutableStateOf<List<String>?>(null) }
     var undoMovedName by remember { mutableStateOf("") }
     var undoNonce by remember { mutableIntStateOf(0) }
 
+    var containerRootPos by remember { mutableStateOf(Offset.Zero) }
     val itemHeightsPx = remember { mutableStateMapOf<String, Float>() }
+    val handleRootRects = remember { mutableStateMapOf<String, Rect>() }
 
-    LaunchedEffect(items, draggingKey) {
-        if (draggingKey == null) workingItems = items
+    LaunchedEffect(items, draggingKey, pendingCommittedOrder) {
+        if (draggingKey != null) return@LaunchedEffect
+        val pending = pendingCommittedOrder
+        if (pending != null) {
+            val upstreamKeys = items.map(latestItemKey)
+            if (upstreamKeys == pending) {
+                pendingCommittedOrder = null
+                workingItems = items
+            } else if (upstreamKeys.toSet() != pending.toSet()) {
+                pendingCommittedOrder = null
+                workingItems = items
+            } else {
+                val byKey = items.associateBy(latestItemKey)
+                workingItems = pending.mapNotNull { byKey[it] }
+            }
+        } else {
+            workingItems = items
+        }
     }
 
     LaunchedEffect(undoNonce) {
@@ -100,11 +131,116 @@ fun <T> SortablePinnedList(
     }
 
     val canDragNow = reorderEnabled && workingItems.size >= 2
+    val hitPadX = with(density) { 12.dp.toPx() }
+    val hitPadY = with(density) { 10.dp.toPx() }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords -> containerRootPos = coords.positionInRoot() }
+            .pointerInput(canDragNow) {
+                if (!canDragNow) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    val downRootX = containerRootPos.x + down.position.x
+                    val downRootY = containerRootPos.y + down.position.y
+
+                    val matchedItem = workingItems.firstOrNull { candidate ->
+                        val rect = handleRootRects[latestItemKey(candidate)] ?: return@firstOrNull false
+                        downRootX >= (rect.left - hitPadX) &&
+                            downRootX <= (rect.right + hitPadX) &&
+                            downRootY >= (rect.top - hitPadY) &&
+                            downRootY <= (rect.bottom + hitPadY)
+                    } ?: return@awaitEachGesture
+
+                    val k = latestItemKey(matchedItem)
+                    val label = latestItemLabel(matchedItem)
+                    val orderBeforeDrag = workingItems.map(latestItemKey)
+
+                    down.consume()
+                    draggingKey = k
+                    dragDeltaY = 0f
+                    latestOnDraggingChange(true)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
+
+                    var anchorY = down.position.y
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+
+                            val curY = change.position.y
+                            dragDeltaY = curY - anchorY
+
+                            val list = workingItems.toMutableList()
+                            var idx = list.indexOfFirst { latestItemKey(it) == k }
+                            if (idx >= 0) {
+                                while (idx < list.lastIndex) {
+                                    val nextKey = latestItemKey(list[idx + 1])
+                                    val nextH = (itemHeightsPx[nextKey] ?: 160f).coerceAtLeast(48f)
+                                    if (dragDeltaY > nextH * 0.45f) {
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx + 1, moved)
+                                        workingItems = list.toList()
+                                        anchorY += nextH
+                                        dragDeltaY = curY - anchorY
+                                        idx++
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK)
+                                    } else break
+                                }
+                                while (idx > 0) {
+                                    val prevKey = latestItemKey(list[idx - 1])
+                                    val prevH = (itemHeightsPx[prevKey] ?: 160f).coerceAtLeast(48f)
+                                    if (dragDeltaY < -prevH * 0.45f) {
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx - 1, moved)
+                                        workingItems = list.toList()
+                                        anchorY -= prevH
+                                        dragDeltaY = curY - anchorY
+                                        idx--
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK)
+                                    } else break
+                                }
+                            }
+                        }
+                    } finally {
+                        SoundEffectsManager.cancelPendingTicks()
+                        val finalOrder = workingItems.map(latestItemKey)
+                        draggingKey = null
+                        dragDeltaY = 0f
+                        latestOnDraggingChange(false)
+                        if (orderBeforeDrag.isNotEmpty() && finalOrder != orderBeforeDrag) {
+                            pendingCommittedOrder = finalOrder
+                            undoPreviousOrder = orderBeforeDrag
+                            undoMovedName = label
+                            undoNonce++
+                            latestOnCommit(finalOrder)
+                        }
+                    }
+                }
+            }
+    ) {
         workingItems.forEach { item ->
             val k = itemKey(item)
             key(k) {
+                DisposableEffect(k) {
+                    onDispose {
+                        handleRootRects.remove(k)
+                        itemHeightsPx.remove(k)
+                    }
+                }
+
                 val isDragging = draggingKey == k
 
                 val scale by animateFloatAsState(
@@ -121,82 +257,16 @@ fun <T> SortablePinnedList(
                 val dragBg = if (isDragging) {
                     if (isDark) Color(0xFF1A1D26) else Color.White
                 } else Color.Transparent
-                val dragBorder = if (isDragging) accent.copy(alpha = 0.45f) else Color.Transparent
+                val dragBorder = if (isDragging) accent.copy(alpha = 0.48f) else Color.Transparent
 
                 val handleComposable: (@Composable () -> Unit)? = if (canDragNow) {
                     {
                         Box(
                             modifier = Modifier
-                                .size(width = 28.dp, height = 44.dp)
+                                .size(width = 34.dp, height = 50.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .pointerInput(k) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            draggingKey = k
-                                            dragDeltaY = 0f
-                                            orderBeforeDrag = workingItems.map(itemKey)
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            if (draggingKey != k) return@detectVerticalDragGestures
-                                            dragDeltaY += dragAmount
-
-                                            val list = workingItems.toMutableList()
-                                            var idx = list.indexOfFirst { itemKey(it) == k }
-                                            if (idx < 0) return@detectVerticalDragGestures
-
-                                            while (idx < list.lastIndex) {
-                                                val nextKey = itemKey(list[idx + 1])
-                                                val nextH = (itemHeightsPx[nextKey] ?: 160f).coerceAtLeast(48f)
-                                                if (dragDeltaY > nextH * 0.50f) {
-                                                    val moved = list.removeAt(idx)
-                                                    list.add(idx + 1, moved)
-                                                    workingItems = list.toList()
-                                                    dragDeltaY -= nextH
-                                                    idx++
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK, forcePreview = true)
-                                                } else break
-                                            }
-
-                                            while (idx > 0) {
-                                                val prevKey = itemKey(list[idx - 1])
-                                                val prevH = (itemHeightsPx[prevKey] ?: 160f).coerceAtLeast(48f)
-                                                if (dragDeltaY < -prevH * 0.50f) {
-                                                    val moved = list.removeAt(idx)
-                                                    list.add(idx - 1, moved)
-                                                    workingItems = list.toList()
-                                                    dragDeltaY += prevH
-                                                    idx--
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    SoundEffectsManager.play(context, AmessagesSound.WHEEL_TICK, forcePreview = true)
-                                                } else break
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            if (draggingKey == k) {
-                                                val finalOrder = workingItems.map(itemKey)
-                                                val prevOrder = orderBeforeDrag
-                                                draggingKey = null
-                                                dragDeltaY = 0f
-                                                if (prevOrder.isNotEmpty() && finalOrder != prevOrder) {
-                                                    undoPreviousOrder = prevOrder
-                                                    undoMovedName = itemLabel(item)
-                                                    undoNonce++
-                                                    latestOnCommit(finalOrder)
-                                                }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            if (draggingKey == k) {
-                                                draggingKey = null
-                                                dragDeltaY = 0f
-                                                workingItems = items
-                                            }
-                                        }
-                                    )
+                                .onGloballyPositioned { coords ->
+                                    if (draggingKey == null) handleRootRects[k] = coords.boundsInRoot()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -204,8 +274,8 @@ fun <T> SortablePinnedList(
                                 imageVector = Icons.Default.DragIndicator,
                                 contentDescription = if (isEnglish) "Reorder pinned chat" else "جابه‌جایی ترتیب سنجاق",
                                 tint = if (isDragging) accent
-                                else if (isDark) Color(0xFF6B7280) else Color(0xFF9CA3AF),
-                                modifier = Modifier.size(18.dp)
+                                else if (isDark) Color(0xFF7D8590) else Color(0xFF9CA3AF),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -215,9 +285,7 @@ fun <T> SortablePinnedList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .zIndex(if (isDragging) 10f else 0f)
-                        .onGloballyPositioned { coords ->
-                            itemHeightsPx[k] = coords.size.height.toFloat()
-                        }
+                        .onGloballyPositioned { coords -> itemHeightsPx[k] = coords.size.height.toFloat() }
                         .graphicsLayer {
                             translationY = if (isDragging) dragDeltaY else 0f
                             scaleX = scale
@@ -277,6 +345,7 @@ fun <T> SortablePinnedList(
                                 .clickable {
                                     SoundEffectsManager.play(context, AmessagesSound.TAP_SOFT)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    pendingCommittedOrder = prevKeys
                                     latestOnCommit(prevKeys)
                                     undoPreviousOrder = null
                                 }

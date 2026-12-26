@@ -1,6 +1,8 @@
 package ir.payamguard.sms
 
+import android.app.KeyguardManager
 import android.content.ClipData
+import android.os.PowerManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -90,19 +92,18 @@ class IncomingSmsPopupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val settings = SettingsPrefs(this).load()
-        if (settings.popupShowOnLockScreen) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                setShowWhenLocked(true)
-                setTurnScreenOn(true)
-            } else {
-                @Suppress("DEPRECATION")
-                window.addFlags(
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                )
-            }
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
         }
+        if (keyguard?.isKeyguardLocked == true || powerManager?.isInteractive == false) {
+            finish()
+            return
+        }
+
+        val settings = SettingsPrefs(this).load()
 
         enqueueFromIntent(intent)
         if (entries.isEmpty()) {

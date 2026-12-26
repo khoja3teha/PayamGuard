@@ -100,6 +100,11 @@ enum class HomeTabBarStyle(
     val descEn: String,
     val descFa: String
 ) {
+    MINIMAL_PILL(
+        id = "MINIMAL_PILL", titleEn = "Minimal Pill", titleFa = "مینیمال شناور (اینستاگرامی)",
+        descEn = "Ultra-clean single-row floating capsule with soft gliding pill & crisp active/inactive icons.",
+        descFa = "کپسول تک‌ردیفه فوق‌مینیمال و خلوت مشابه اینستاگرام با پس‌زمینه لغزنده نرم و نقطه خوانده‌نشده زنده."
+    ),
     GLASS_DUAL_DOCK(
         id = "GLASS_DUAL_DOCK", titleEn = "Glass Dual Dock", titleFa = "داک شیشه‌ای دوردیفه",
         descEn = "Frosted two-row dock with sliding pill, New Message action & Sun/Moon theme switch.",
@@ -143,7 +148,7 @@ enum class HomeTabBarStyle(
 
     companion object {
         fun fromId(raw: String?): HomeTabBarStyle =
-            entries.firstOrNull { it.id == raw } ?: GLASS_DUAL_DOCK
+            entries.firstOrNull { it.id == raw } ?: MINIMAL_PILL
     }
 }
 
@@ -155,6 +160,7 @@ enum class HomeTabBarIconPack(
     val descEn: String,
     val descFa: String
 ) {
+    ADAPTIVE_MINIMAL("ADAPTIVE_MINIMAL", "Minimal Adaptive", "مینیمال هوشمند (اینستاگرامی)", "Crisp thin outline when inactive, bold solid fill when active", "آیکون خطی ظریف در حالت عادی و توپر واضح در حالت فعال (مشابه اینستاگرام)"),
     BLUEPRINT("BLUEPRINT", "Blueprint", "بلوپرینت فنی", "24×24 technical drafting keylines, diagonals & crisp 1px vectors", "طراحی فنی ۲۴×۲۴ با خطوط راهنما، دایره کلید و بردار ظریف (beUI Blueprint)"),
     METALLIC_GLASS("METALLIC_GLASS", "Metallic Glass", "شیشه متالیک", "Brushed metallic specular bevel with diagonal glass sheen", "حاشیه فلزی براق همراه با درخشش مورب شیشه‌ای"),
     GLASS("GLASS", "Glass", "شیشه‌ای مات", "Frosted translucent glass layers with soft top-left specular rim", "لایه‌های شیشه‌ای نیمه‌شفاف با انعکاس نور بالا-چپ"),
@@ -171,7 +177,7 @@ enum class HomeTabBarIconPack(
             "FILLED" -> SOLID
             "TWO_TONE" -> DUOTONE
             "SHARP" -> BLUEPRINT
-            else -> entries.firstOrNull { it.id == raw } ?: BLUEPRINT
+            else -> entries.firstOrNull { it.id == raw } ?: ADAPTIVE_MINIMAL
         }
     }
 }
@@ -213,12 +219,22 @@ fun AdaptiveHomeTabBar(
     isEnglish: Boolean = false,
     isCollapsed: Boolean = false,
     monochromeGlass: Boolean = true,
+    hasUnreadBadge: Boolean = false,
     onNewMessage: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     composeButtonModifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
     when (HomeTabBarStyle.fromId(styleId)) {
+        HomeTabBarStyle.MINIMAL_PILL -> MinimalPillTabBar(
+            items = items,
+            activeKey = activeKey,
+            isDarkTheme = isDarkTheme,
+            barOpacity = barOpacity,
+            hasUnreadBadge = hasUnreadBadge,
+            onSelect = onSelect,
+            modifier = modifier
+        )
         HomeTabBarStyle.GLASS_DUAL_DOCK -> GlassDualDockTabBar(
             items = items,
             activeKey = activeKey,

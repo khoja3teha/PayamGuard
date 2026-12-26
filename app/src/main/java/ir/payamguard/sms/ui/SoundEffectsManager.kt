@@ -5,8 +5,10 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.SystemClock
 import ir.payamguard.sms.data.AppSettings
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -42,6 +44,12 @@ object SoundEffectsManager {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "AmessagesSoundThread").apply { isDaemon = true }
     }
+    private val tickExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "AmessagesTickThread").apply { isDaemon = true }
+    }
+    private val tickSeq = AtomicLong(0L)
+    private val lastTickRequestMs = AtomicLong(0L)
+    private var reusableTickTrack: AudioTrack? = null
 
     @Volatile private var enabled: Boolean = true
     @Volatile private var volume: Float = 0.7f
@@ -86,6 +94,25 @@ object SoundEffectsManager {
         }
 
         val gain = volume.coerceIn(0.08f, 1.0f)
+
+        if (sound == AmessagesSound.WHEEL_TICK) {
+            val nowMs = SystemClock.elapsedRealtime()
+            val prevMs = lastTickRequestMs.get()
+            if (nowMs - prevMs < 32L) return
+            if (!lastTickRequestMs.compareAndSet(prevMs, nowMs)) return
+            val mySeq = tickSeq.incrementAndGet()
+            tickExecutor.execute {
+                if (tickSeq.get() != mySeq) return@execute
+                if (SystemClock.elapsedRealtime() - nowMs > 55L) return@execute
+                try {
+                    playReusableTick(gain)
+                } catch (_: Throwable) {
+                    releaseTickTrack()
+                }
+            }
+            return
+        }
+
         executor.execute {
             try {
                 val samples = synchronized(pcmCache) {
@@ -96,6 +123,68 @@ object SoundEffectsManager {
                 // Never crash on audio hardware quirks
             }
         }
+    }
+
+    fun cancelPendingTicks() {
+        val mySeq = tickSeq.incrementAndGet()
+        tickExecutor.execute {
+            if (tickSeq.get() != mySeq) return@execute
+            try {
+                val t = reusableTickTrack
+                if (t != null && t.state == AudioTrack.STATE_INITIALIZED && t.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    t.stop()
+                }
+            } catch (_: Throwable) {
+                releaseTickTrack()
+            }
+        }
+    }
+
+    private fun releaseTickTrack() {
+        try {
+            reusableTickTrack?.release()
+        } catch (_: Throwable) {}
+        reusableTickTrack = null
+    }
+
+    private fun playReusableTick(gain: Float) {
+        var track = reusableTickTrack
+        if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+            releaseTickTrack()
+            val samples = synchronized(pcmCache) {
+                pcmCache.getOrPut(AmessagesSound.WHEEL_TICK) { synthesize(AmessagesSound.WHEEL_TICK) }
+            }
+            val byteLen = samples.size * 2
+            val minBuf = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(byteLen)
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            track = AudioTrack(
+                attrs,
+                format,
+                minBuf,
+                AudioTrack.MODE_STATIC,
+                AudioManager.AUDIO_SESSION_ID_GENERATE
+            )
+            track.write(samples, 0, samples.size)
+            reusableTickTrack = track
+        }
+        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            track.stop()
+        }
+        track.reloadStaticData()
+        track.setVolume(gain)
+        track.play()
     }
 
     private fun playPcm(samples: ShortArray, gain: Float) {
@@ -369,14 +458,14 @@ object SoundEffectsManager {
                     (n1 + n2).coerceIn(-1.0, 1.0)
                 }
             )
-            // Ultra-crisp mechanical watch-detent click for 3D WheelPicker scrolling
+            // Ultra-short dry mechanical watch-detent click (10ms, zero ring/tail)
             AmessagesSound.WHEEL_TICK -> genTone(
-                durationMs = 15,
-                amp = 0.34,
+                durationMs = 10,
+                amp = 0.30,
                 fn = { t, _, idx ->
-                    val env = exp(-t * 280.0)
-                    val tone = sin(2.0 * PI * 1950.0 * t) * 0.58 + sin(2.0 * PI * 3650.0 * t) * 0.24
-                    val click = mechNoise(idx, 137) * 0.38 * exp(-t * 420.0)
+                    val env = exp(-t * 460.0)
+                    val tone = sin(2.0 * PI * 2100.0 * t) * 0.52 + sin(2.0 * PI * 3900.0 * t) * 0.20
+                    val click = mechNoise(idx, 137) * 0.34 * exp(-t * 620.0)
                     (tone * env + click).coerceIn(-1.0, 1.0)
                 }
             )
